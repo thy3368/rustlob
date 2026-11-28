@@ -11,7 +11,7 @@ pub use pipe::settle_matched_spot_trades::{
     SettleMatchedSpotTradesError, SettleMatchedSpotTradesInput, SettleTradesPipeChanges,
 };
 pub use pipe::unfreeze_matched_spot_orders::{
-    SpotOrderHeldBalance, UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,
+    UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,
     unfreeze_matched_spot_orders,
 };
 

@@ -21,7 +21,7 @@ use crate::pipe::settle_matched_spot_trades::{
     settle_matched_spot_trades_from,
 };
 use crate::pipe::unfreeze_matched_spot_orders::{
-    SpotOrderHeldBalance, UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,
+    UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,
     unfreeze_matched_spot_orders,
 };
 
@@ -249,17 +249,14 @@ pub fn place_spot_order_pipeline_v2(
     let unfreeze_previous = last_position(&settled)
         .or_else(|| last_position(&matched))
         .unwrap_or((lsn, settle_start.saturating_sub(1)));
-    let held_by_order_id = build_held_balances(
-        frozen.order.after(),
-        maker_orders,
-        &working_base_balances,
-        &working_quote_balances,
-    )?;
+    let unfreeze_base_balances = balances_for_symbol(&working_base_balances, symbol);
+    let unfreeze_quote_balances = balances_for_symbol(&working_quote_balances, symbol);
     let unfrozen = unfreeze_matched_spot_orders(
         frozen.order.after(),
         maker_orders,
         &matched,
-        &held_by_order_id,
+        &unfreeze_quote_balances,
+        &unfreeze_base_balances,
         unfreeze_previous.0,
         unfreeze_previous.1,
         logical_ts,
@@ -474,23 +471,15 @@ fn replace_balance_snapshot(
     Ok(())
 }
 
-fn build_held_balances(
-    taker: &SpotOrderV7,
-    makers: &[SpotOrderV7],
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-) -> Result<HashMap<u64, SpotOrderHeldBalance>, PlaceSpotOrderPipelineV2Error> {
-    let mut output = HashMap::with_capacity(makers.len() + 1);
-    for order in std::iter::once(taker).chain(makers) {
-        let id = order.order_base().order_id;
-        let balance = held_balance(order, base_balances, quote_balances)?;
-        let held = match order.order_base().side {
-            OrderSide::Buy => SpotOrderHeldBalance::Quote(balance.clone()),
-            OrderSide::Sell => SpotOrderHeldBalance::Base(balance.clone()),
-        };
-        output.insert(id, held);
-    }
-    Ok(output)
+fn balances_for_symbol(
+    balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    symbol: Symbol,
+) -> BTreeMap<PartyId, BalanceV2> {
+    balances
+        .iter()
+        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
+        .map(|((party, _), balance)| (party.clone(), balance.clone()))
+        .collect()
 }
 
 fn next_command_index(

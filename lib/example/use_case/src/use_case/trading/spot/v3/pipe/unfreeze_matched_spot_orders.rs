@@ -4,17 +4,12 @@ use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, UpdatedEntityEvents,
 };
-use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, SpotOrderStatus, SpotOrderV7};
+use example_core_entity::{
+    BalanceV2, BalanceV2Command, OrderSide, PartyId, SpotOrderStatus, SpotOrderV7,
+};
 use rust_decimal::Decimal;
 
 use super::match_spot_order::MatchSpotOrderPipeChanges;
-
-/// 订单冻结资金所在的余额角色。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpotOrderHeldBalance {
-    Base(BalanceV2),
-    Quote(BalanceV2),
-}
 
 /// 撮合后释放订单冻结资金失败。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +50,8 @@ pub fn unfreeze_matched_spot_orders(
     taker_before: &SpotOrderV7,
     makers_before: &[SpotOrderV7],
     matched: &MatchSpotOrderPipeChanges,
-    balances_by_order_id: &HashMap<u64, SpotOrderHeldBalance>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
     previous_lsn: u64,
     previous_command_index: u32,
     logical_ts: u64,
@@ -111,12 +107,7 @@ pub fn unfreeze_matched_spot_orders(
         if amount == Decimal::ZERO {
             continue;
         }
-        let balance = validate_held_balance(
-            before,
-            balances_by_order_id
-                .get(&order_id)
-                .ok_or_else(|| error(format!("missing held balance for order {order_id}")))?,
-        )?;
+        let balance = select_held_balance(before, quote_balances, base_balances)?;
         let balance_id = balance.entity_id();
         match releases.get_mut(&balance_id) {
             Some(release) => {
@@ -236,25 +227,24 @@ fn validate_match_event_metadata(
     Ok(metadata)
 }
 
-fn validate_held_balance<'a>(
+fn select_held_balance<'a>(
     order: &SpotOrderV7,
-    held: &'a SpotOrderHeldBalance,
+    quote_balances: &'a BTreeMap<PartyId, BalanceV2>,
+    base_balances: &'a BTreeMap<PartyId, BalanceV2>,
 ) -> Result<&'a BalanceV2, UnfreezeMatchedSpotOrdersError> {
     let facts = order.order_base();
-    let (balance, expected_coin) = match (facts.side, held) {
-        (OrderSide::Buy, SpotOrderHeldBalance::Quote(balance)) => {
-            (balance, u64::from(facts.symbol.quote.index()))
-        }
-        (OrderSide::Sell, SpotOrderHeldBalance::Base(balance)) => {
-            (balance, u64::from(facts.symbol.base.index()))
-        }
-        _ => {
-            return Err(error(format!(
-                "held balance role mismatch for order {}",
-                facts.order_id
-            )));
-        }
+    let (balance, expected_coin) = match facts.side {
+        OrderSide::Buy => (
+            quote_balances.get(&facts.owner),
+            u64::from(facts.symbol.quote.index()),
+        ),
+        OrderSide::Sell => (
+            base_balances.get(&facts.owner),
+            u64::from(facts.symbol.base.index()),
+        ),
     };
+    let balance = balance
+        .ok_or_else(|| error(format!("missing held balance for order {}", facts.order_id)))?;
     if balance.party_id() != &facts.owner || balance.coin_idx() != expected_coin {
         return Err(error(format!(
             "held balance owner or coin mismatch for order {}",
@@ -303,12 +293,67 @@ fn error(message: impl Into<String>) -> UnfreezeMatchedSpotOrdersError {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use common_entity::fsm_v2::Fsm as FsmV2;
     use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanges, UpdatedEntityEvents};
-    use example_core_entity::{BalanceV2, BalanceV2Command, PartyId};
+    use example_core_entity::account::coin::Coin;
+    use example_core_entity::account::symbol::Symbol;
+    use example_core_entity::entity::common::common_order::OrderBase;
+    use example_core_entity::entity::common::PriceType;
+    use example_core_entity::{
+        BalanceV2, BalanceV2Command, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7,
+    };
     use rust_decimal::Decimal;
 
-    use super::UnfreezeMatchedSpotOrdersPipeChanges;
+    use super::{
+        AggregatedRelease, MatchEventMetadata, UnfreezeMatchedSpotOrdersPipeChanges,
+        select_held_balance, transition_balances,
+    };
+
+    fn symbol() -> Symbol {
+        Symbol::new(1, Coin::BTC, Coin::USDT)
+    }
+
+    fn order(owner: &str, order_id: u64, side: OrderSide) -> SpotOrderV7 {
+        SpotOrderV7::from_record(OrderBase {
+            owner: PartyId::from(owner),
+            order_id,
+            symbol: symbol(),
+            side,
+            limit_px: Decimal::from(100),
+            size: Decimal::ONE,
+            orig_size: Decimal::ONE,
+            execution: PriceType::Limit,
+            tif: OrderTif::Gtc,
+            status: SpotOrderStatus::Open,
+            buy_quote_principal_frozen: if side == OrderSide::Buy {
+                Decimal::from(100)
+            } else {
+                Decimal::ZERO
+            },
+            sell_base_principal_frozen: if side == OrderSide::Sell {
+                Decimal::ONE
+            } else {
+                Decimal::ZERO
+            },
+            lsn: 1,
+            ..OrderBase::default()
+        })
+        .expect("测试订单应有效")
+    }
+
+    fn balance(owner: &str, account_id: u64, coin: Coin, frozen: i64) -> BalanceV2 {
+        BalanceV2::new(
+            PartyId::from(owner),
+            account_id,
+            u64::from(coin.index()),
+            0,
+            frozen,
+            1,
+            1,
+        )
+    }
 
     fn updated_balance(
         party_id: u64,
@@ -379,5 +424,100 @@ mod tests {
         assert_eq!(events[0].command_index, 7);
         assert_eq!(events[1].entity_id, expected_entity_ids[1]);
         assert_eq!(events[1].command_index, 8);
+    }
+
+    #[test]
+    fn held_balance_is_selected_by_order_side_and_owner() {
+        let owner = PartyId::from("party-1");
+        let quote = balance("party-1", 10, Coin::USDT, 100);
+        let base = balance("party-1", 10, Coin::BTC, 1);
+        let quote_id = quote.entity_id();
+        let base_id = base.entity_id();
+        let quote_balances = BTreeMap::from([(owner.clone(), quote)]);
+        let base_balances = BTreeMap::from([(owner, base)]);
+
+        assert_eq!(
+            select_held_balance(
+                &order("party-1", 1, OrderSide::Buy),
+                &quote_balances,
+                &base_balances,
+            )
+            .expect("买单应选择 quote balance")
+            .entity_id(),
+            quote_id
+        );
+        assert_eq!(
+            select_held_balance(
+                &order("party-1", 2, OrderSide::Sell),
+                &quote_balances,
+                &base_balances,
+            )
+            .expect("卖单应选择 base balance")
+            .entity_id(),
+            base_id
+        );
+    }
+
+    #[test]
+    fn held_balance_rejects_missing_owner_or_wrong_binding() {
+        let buy = order("party-1", 7, OrderSide::Buy);
+        let missing = select_held_balance(&buy, &BTreeMap::new(), &BTreeMap::new())
+            .expect_err("缺少 party balance 必须失败");
+        assert!(missing.0.contains("order 7"));
+
+        let owner = PartyId::from("party-1");
+        let wrong_owner =
+            BTreeMap::from([(owner.clone(), balance("party-2", 10, Coin::USDT, 100))]);
+        let wrong_coin = BTreeMap::from([(owner, balance("party-1", 10, Coin::BTC, 100))]);
+        for quote_balances in [&wrong_owner, &wrong_coin] {
+            let error = select_held_balance(&buy, quote_balances, &BTreeMap::new())
+                .expect_err("owner 或 coin 不匹配必须失败");
+            assert!(error.0.contains("owner or coin mismatch for order 7"));
+        }
+    }
+
+    #[test]
+    fn aggregated_releases_transition_once_in_balance_id_order() {
+        let first = balance("party-2", 20, Coin::BTC, 5);
+        let second = balance("party-1", 10, Coin::BTC, 5);
+        let expected_ids = {
+            let mut ids = [first.entity_id(), second.entity_id()];
+            ids.sort_unstable();
+            ids
+        };
+        let releases = BTreeMap::from([
+            (
+                first.entity_id(),
+                AggregatedRelease {
+                    balance: first,
+                    amount: Decimal::from(3),
+                },
+            ),
+            (
+                second.entity_id(),
+                AggregatedRelease {
+                    balance: second,
+                    amount: Decimal::from(2),
+                },
+            ),
+        ]);
+
+        let changes = transition_balances(
+            releases,
+            MatchEventMetadata {
+                lsn: 9,
+                last_command_index: 4,
+                logical_ts: 10,
+                topic: 1,
+                partition: 2,
+            },
+        )
+        .expect("聚合释放应成功");
+
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].after().entity_id(), expected_ids[0]);
+        assert_eq!(changes[1].after().entity_id(), expected_ids[1]);
+        assert_eq!(changes[0].after().command_index(), 5);
+        assert_eq!(changes[1].after().command_index(), 6);
     }
 }
