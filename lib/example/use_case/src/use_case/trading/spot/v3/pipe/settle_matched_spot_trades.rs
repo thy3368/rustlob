@@ -1,12 +1,11 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, UpdatedEntityEvents,
 };
-use example_core_entity::account::symbol::Symbol;
-use example_core_entity::spot::{SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command};
-use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, PartyId, SpotOrderV7};
+use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
+use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, PartyId};
 use rust_decimal::Decimal;
 
 use super::match_spot_order::MatchSpotOrderPipeChanges;
@@ -55,109 +54,46 @@ struct AggregatedBalanceChange {
     amount: Decimal,
 }
 
-/// 原子规划并结算一次撮合产生的全部成交。
+/// 从指定 `command_index` 起结算同一 pipeline 产生的可信撮合结果。
 ///
-/// 函数在执行任何 FSM 前完成全部输入、金额、余额和位置校验；返回错误时不会暴露部分结果。
-pub fn settle_matched_spot_trades(
+/// 结算负责派生并聚合余额变化；成交与余额的不变量由各自实体 FSM 校验。
+pub(crate) fn settle_matched_spot_trades_from(
     matched: &MatchSpotOrderPipeChanges,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    input: SettleMatchedSpotTradesInput,
-) -> Result<SettleTradesPipeChanges, SettleMatchedSpotTradesError> {
-    settle_matched_spot_trades_from(matched, quote_balances, base_balances, input, 0)
-}
-
-/// 从指定 `command_index` 起结算撮合结果。
-pub fn settle_matched_spot_trades_from(
-    matched: &MatchSpotOrderPipeChanges,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
 ) -> Result<SettleTradesPipeChanges, SettleMatchedSpotTradesError> {
-    let (orders, trades) = match matched {
+    let trades = match matched {
         MatchSpotOrderPipeChanges::Resting | MatchSpotOrderPipeChanges::Rejected { .. } => {
             return Ok(empty_changes());
         }
-        MatchSpotOrderPipeChanges::PartiallyFilled {
-            taker,
-            makers,
-            trades,
-        }
-        | MatchSpotOrderPipeChanges::Filled {
-            taker,
-            makers,
-            trades,
-        }
-        | MatchSpotOrderPipeChanges::CanceledAfterPartialFill {
-            taker,
-            makers,
-            trades,
-        } => {
-            let mut orders = HashMap::with_capacity(1 + makers.len());
-            orders.insert(taker.after().order_base().order_id, taker.after());
-            for maker in makers {
-                let order_id = maker.after().order_base().order_id;
-                if orders.insert(order_id, maker.after()).is_some() {
-                    return Err(error(format!("duplicate matched order {order_id}")));
-                }
-            }
-            (orders, trades.as_slice())
-        }
+        MatchSpotOrderPipeChanges::PartiallyFilled { trades, .. }
+        | MatchSpotOrderPipeChanges::Filled { trades, .. }
+        | MatchSpotOrderPipeChanges::CanceledAfterPartialFill { trades, .. } => trades.as_slice(),
     };
     if trades.is_empty() {
         return Ok(empty_changes());
     }
 
     let mut balance_changes = BTreeMap::<u64, AggregatedBalanceChange>::new();
-    let mut trade_ids = HashSet::with_capacity(trades.len());
     for created in trades {
         let trade = created.after();
-        if !trade_ids.insert(trade.comon_trade.trade_id) {
-            return Err(error(format!(
-                "duplicate trade {}",
-                trade.comon_trade.trade_id
-            )));
-        }
-        validate_trade(
-            trade,
-            trade.lsn,
-            trade.command_index,
-            &orders,
-            input,
-            command_index_start,
-        )?;
         let facts = &trade.comon_trade;
-        let taker = orders
-            .get(&facts.taker_order_id)
-            .ok_or_else(|| error(format!("missing taker order {}", facts.taker_order_id)))?;
-        let maker = orders
-            .get(&facts.maker_order_id)
-            .ok_or_else(|| error(format!("missing maker order {}", facts.maker_order_id)))?;
         let (buyer, seller) = match facts.taker_side {
-            OrderSide::Buy => (*taker, *maker),
-            OrderSide::Sell => (*maker, *taker),
+            OrderSide::Buy => (&facts.taker_party, &facts.maker_party),
+            OrderSide::Sell => (&facts.maker_party, &facts.taker_party),
         };
-        if buyer.order_base().owner == seller.order_base().owner {
+        if buyer == seller {
             return Err(error(format!(
                 "trade {} has the same participant",
                 facts.trade_id
             )));
         }
-        let (buyer_base, buyer_quote) = validated_balances(
-            buyer,
-            quote_balances,
-            base_balances,
-            input.lsn,
-            command_index_start,
-        )?;
-        let (seller_base, seller_quote) = validated_balances(
-            seller,
-            quote_balances,
-            base_balances,
-            input.lsn,
-            command_index_start,
-        )?;
+        let (buyer_base, buyer_quote) =
+            balances_for(buyer, quote_balances, base_balances, facts.trade_id)?;
+        let (seller_base, seller_quote) =
+            balances_for(seller, quote_balances, base_balances, facts.trade_id)?;
         let amounts = trade.settlement_amounts().map_err(|cause| {
             error(format!(
                 "invalid settlement amounts for trade {}: {cause}",
@@ -193,30 +129,6 @@ pub fn settle_matched_spot_trades_from(
         }
     }
 
-    for (balance_id, change) in &balance_changes {
-        if change.amount <= Decimal::ZERO {
-            return Err(error(format!("invalid amount for balance {balance_id}")));
-        }
-        if change.operation == BalanceOperation::DebitFrozen
-            && change.balance.frozen() < change.amount
-        {
-            return Err(error(format!(
-                "insufficient frozen amount for balance {balance_id}"
-            )));
-        }
-        if change.operation == BalanceOperation::CreditAvailable
-            && change
-                .balance
-                .available()
-                .checked_add(change.amount)
-                .is_none()
-        {
-            return Err(error(format!(
-                "available amount overflow for balance {balance_id}"
-            )));
-        }
-    }
-
     let settled_trades = transition_trades(trades, input, command_index_start)?;
     let updated_balances = transition_balances(
         balance_changes,
@@ -237,95 +149,18 @@ fn empty_changes() -> SettleTradesPipeChanges {
     }
 }
 
-fn validate_trade<'a>(
-    trade: &SpotTradeV3,
-    create_lsn: u64,
-    create_command_index: u32,
-    orders: &HashMap<u64, &'a SpotOrderV7>,
-    input: SettleMatchedSpotTradesInput,
-    command_index_start: u32,
-) -> Result<(), SettleMatchedSpotTradesError> {
-    let facts = &trade.comon_trade;
-    if trade.settlement_status != SpotTradeSettlementStatus::Unsettled {
-        return Err(error(format!(
-            "trade {} is already settled",
-            facts.trade_id
-        )));
-    }
-    if (trade.lsn, trade.command_index) != (create_lsn, create_command_index)
-        || (input.lsn, command_index_start) <= (create_lsn, create_command_index)
-    {
-        return Err(error(format!(
-            "settlement lsn is not later than trade {}",
-            facts.trade_id
-        )));
-    }
-    let taker = orders
-        .get(&facts.taker_order_id)
-        .ok_or_else(|| error(format!("missing taker order {}", facts.taker_order_id)))?;
-    let maker = orders
-        .get(&facts.maker_order_id)
-        .ok_or_else(|| error(format!("missing maker order {}", facts.maker_order_id)))?;
-    let taker_facts = taker.order_base();
-    let maker_facts = maker.order_base();
-    if taker_facts.owner != facts.taker_party
-        || maker_facts.owner != facts.maker_party
-        || taker_facts.symbol != facts.symbol
-        || maker_facts.symbol != facts.symbol
-        || taker_facts.side != facts.taker_side
-        || maker_facts.side == facts.taker_side
-    {
-        return Err(error(format!("trade {} identity mismatch", facts.trade_id)));
-    }
-    Ok(())
-}
-
-fn validated_balances<'a>(
-    order: &SpotOrderV7,
-    quote_balances: &'a BTreeMap<(PartyId, Symbol), BalanceV2>,
-    base_balances: &'a BTreeMap<(PartyId, Symbol), BalanceV2>,
-    settlement_lsn: u64,
-    settlement_command_index: u32,
+fn balances_for<'a>(
+    party: &PartyId,
+    quote_balances: &'a BTreeMap<PartyId, BalanceV2>,
+    base_balances: &'a BTreeMap<PartyId, BalanceV2>,
+    trade_id: u64,
 ) -> Result<(&'a BalanceV2, &'a BalanceV2), SettleMatchedSpotTradesError> {
-    let facts = order.order_base();
-    let key = (facts.owner.clone(), facts.symbol);
     let base = base_balances
-        .get(&key)
-        .ok_or_else(|| error(format!("missing base balance for order {}", facts.order_id)))?;
-    let quote = quote_balances.get(&key).ok_or_else(|| {
-        error(format!(
-            "missing quote balance for order {}",
-            facts.order_id
-        ))
-    })?;
-    if base.party_id() != &facts.owner || quote.party_id() != &facts.owner {
-        return Err(error(format!(
-            "balance party mismatch for order {}",
-            facts.order_id
-        )));
-    }
-    if base.coin_idx() != u64::from(facts.symbol.base.index())
-        || quote.coin_idx() != u64::from(facts.symbol.quote.index())
-    {
-        return Err(error(format!(
-            "balance coin mismatch for order {}",
-            facts.order_id
-        )));
-    }
-    if base.entity_id() == quote.entity_id() {
-        return Err(error(format!(
-            "duplicate balance identity for order {}",
-            facts.order_id
-        )));
-    }
-    if (base.lsn(), base.command_index()) >= (settlement_lsn, settlement_command_index)
-        || (quote.lsn(), quote.command_index()) >= (settlement_lsn, settlement_command_index)
-    {
-        return Err(error(format!(
-            "stale settlement lsn for order {}",
-            facts.order_id
-        )));
-    }
+        .get(party)
+        .ok_or_else(|| error(format!("missing base balance for trade {trade_id}")))?;
+    let quote = quote_balances
+        .get(party)
+        .ok_or_else(|| error(format!("missing quote balance for trade {trade_id}")))?;
     Ok((base, quote))
 }
 
@@ -335,9 +170,6 @@ fn aggregate(
     operation: BalanceOperation,
     amount: Decimal,
 ) -> Result<(), SettleMatchedSpotTradesError> {
-    if amount <= Decimal::ZERO {
-        return Err(error("settlement amount must be positive"));
-    }
     let balance_id = balance.entity_id();
     match changes.get_mut(&balance_id) {
         Some(change) => {
@@ -442,62 +274,294 @@ fn error(message: impl Into<String>) -> SettleMatchedSpotTradesError {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::stable_string_entity_id;
     use example_core_entity::account::coin::Coin;
+    use example_core_entity::account::symbol::Symbol;
     use example_core_entity::common::{OrderBase, PriceType};
-    use example_core_entity::{OrderSide, OrderTif, SpotOrderStatus};
+    use example_core_entity::spot::SpotTradeSettlementStatus;
+    use example_core_entity::{OrderSide, OrderTif, SpotOrderStatus, SpotOrderV7};
 
     use super::*;
+    use crate::pipe::match_spot_order::{MatchSpotOrderInput, match_spot_order_from};
 
-    #[test]
-    fn settlement_accepts_account_id_independent_from_party_id_hash() {
-        let party_id = PartyId::from("buyer-alpha");
-        let account_id = 42;
-        assert_ne!(account_id, stable_string_entity_id(party_id.as_ref()));
+    const MATCH_LSN: u64 = 2;
+    const LOGICAL_TS: u64 = 20;
 
-        let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
-        let order = SpotOrderV7::from_record(OrderBase {
-            owner: party_id.clone(),
-            order_id: 7,
-            symbol,
-            side: OrderSide::Buy,
-            limit_px: Decimal::from(100),
-            size: Decimal::ONE,
-            orig_size: Decimal::ONE,
+    fn symbol() -> Symbol {
+        Symbol::new(1, Coin::BTC, Coin::USDT)
+    }
+
+    fn order(
+        owner: &str,
+        order_id: u64,
+        _account_id: u64,
+        side: OrderSide,
+        price: i64,
+        size: i64,
+        tif: OrderTif,
+    ) -> SpotOrderV7 {
+        let size = Decimal::from(size);
+        let limit_px = Decimal::from(price);
+        SpotOrderV7::from_record(OrderBase {
+            owner: PartyId::from(owner),
+            order_id,
+            symbol: symbol(),
+            side,
+            limit_px,
+            size,
+            orig_size: size,
             execution: PriceType::Limit,
-            tif: OrderTif::Gtc,
+            tif,
             status: SpotOrderStatus::Open,
-            lsn: 2,
+            buy_quote_principal_frozen: if side == OrderSide::Buy {
+                limit_px * size
+            } else {
+                Decimal::ZERO
+            },
+            sell_base_principal_frozen: if side == OrderSide::Sell {
+                size
+            } else {
+                Decimal::ZERO
+            },
+            lsn: 1,
             ..OrderBase::default()
         })
-        .expect("订单快照应有效");
-        let base = BalanceV2::new(
-            party_id.clone(),
-            account_id,
+        .expect("测试订单应有效")
+    }
+
+    fn matched(taker: &SpotOrderV7, makers: &[SpotOrderV7]) -> MatchSpotOrderPipeChanges {
+        match_spot_order_from(
+            taker,
+            makers,
+            MatchSpotOrderInput {
+                lsn: MATCH_LSN,
+                logical_ts: LOGICAL_TS,
+                topic: 1,
+                partition: 2,
+                trade_id_start: 100,
+                maker_fee_bps: 0,
+                taker_fee_bps: 0,
+            },
+            0,
+        )
+        .expect("撮合应成功")
+    }
+
+    fn balances(
+        parties: &[(&str, u64, i64, i64)],
+    ) -> (BTreeMap<PartyId, BalanceV2>, BTreeMap<PartyId, BalanceV2>) {
+        let mut quote = BTreeMap::new();
+        let mut base = BTreeMap::new();
+        for (party, account_id, quote_frozen, base_frozen) in parties {
+            let party = PartyId::from(*party);
+            quote.insert(
+                party.clone(),
+                BalanceV2::new(
+                    party.clone(),
+                    *account_id,
+                    u64::from(Coin::USDT.index()),
+                    0,
+                    *quote_frozen,
+                    1,
+                    1,
+                ),
+            );
+            base.insert(
+                party.clone(),
+                BalanceV2::new(
+                    party,
+                    *account_id,
+                    u64::from(Coin::BTC.index()),
+                    0,
+                    *base_frozen,
+                    1,
+                    1,
+                ),
+            );
+        }
+        (quote, base)
+    }
+
+    fn settle(
+        matched: &MatchSpotOrderPipeChanges,
+        quote: &BTreeMap<PartyId, BalanceV2>,
+        base: &BTreeMap<PartyId, BalanceV2>,
+        command_index_start: u32,
+    ) -> Result<SettleTradesPipeChanges, SettleMatchedSpotTradesError> {
+        settle_matched_spot_trades_from(
+            matched,
+            quote,
+            base,
+            SettleMatchedSpotTradesInput {
+                lsn: MATCH_LSN,
+                logical_ts: LOGICAL_TS + 1,
+                topic: 1,
+                partition: 2,
+            },
+            command_index_start,
+        )
+    }
+
+    #[test]
+    fn settles_real_match_with_stable_event_order() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
+        let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let matched = matched(&taker, &[maker]);
+        let (quote, base) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
+
+        let changes = settle(&matched, &quote, &base, 3).expect("结算应成功");
+
+        assert_eq!(changes.settled_trades.len(), 1);
+        assert_eq!(changes.updated_balances.len(), 4);
+        assert_eq!(
+            changes.settled_trades[0].after().settlement_status,
+            SpotTradeSettlementStatus::Settled
+        );
+        let positions: Vec<_> = changes
+            .replayable_events()
+            .into_iter()
+            .map(|event| event.command_index)
+            .collect();
+        assert_eq!(positions, vec![3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn aggregates_shared_buyer_balances_across_makers() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 2, OrderTif::Gtc);
+        let makers = [
+            order("seller-a", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc),
+            order("seller-b", 3, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc),
+        ];
+        let matched = matched(&taker, &makers);
+        let (quote, base) = balances(&[
+            ("buyer", 11, 200, 0),
+            ("seller-a", 22, 0, 1),
+            ("seller-b", 33, 0, 1),
+        ]);
+
+        let changes = settle(&matched, &quote, &base, 5).expect("结算应成功");
+
+        assert_eq!(changes.settled_trades.len(), 2);
+        assert_eq!(changes.updated_balances.len(), 6);
+        let buyer_quote = changes
+            .updated_balances
+            .iter()
+            .find(|change| change.after().account_id() == 11 && change.after().is_coin(0))
+            .expect("应包含买方 quote 余额");
+        assert_eq!(buyer_quote.after().frozen(), Decimal::ZERO);
+    }
+
+    #[test]
+    fn non_trade_match_results_produce_no_changes() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 99, 1, OrderTif::Gtc);
+        let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let resting = matched(&taker, &[maker]);
+        let (quote, base) = balances(&[]);
+        assert_eq!(settle(&resting, &quote, &base, 1).unwrap(), empty_changes());
+
+        let alo = order("buyer", 3, 11, OrderSide::Buy, 100, 1, OrderTif::Alo);
+        let maker = order("seller", 4, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let rejected = matched(&alo, &[maker]);
+        assert_eq!(
+            settle(&rejected, &quote, &base, 1).unwrap(),
+            empty_changes()
+        );
+    }
+
+    #[test]
+    fn rejects_missing_balance_and_same_participant() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
+        let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let match_result = matched(&taker, &[maker]);
+        let (quote, base) = balances(&[("buyer", 11, 100, 0)]);
+        assert!(
+            settle(&match_result, &quote, &base, 3)
+                .unwrap_err()
+                .0
+                .contains("missing")
+        );
+
+        let self_taker = order("same", 3, 33, OrderSide::Buy, 100, 1, OrderTif::Gtc);
+        let self_maker = order("same", 4, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let self_matched = matched(&self_taker, &[self_maker]);
+        let (quote, base) = balances(&[("same", 33, 100, 1)]);
+        assert!(
+            settle(&self_matched, &quote, &base, 3)
+                .unwrap_err()
+                .0
+                .contains("same participant")
+        );
+    }
+
+    #[test]
+    fn cumulative_frozen_shortfall_is_rejected_by_balance_fsm() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 2, OrderTif::Gtc);
+        let makers = [
+            order("seller-a", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc),
+            order("seller-b", 3, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc),
+        ];
+        let matched = matched(&taker, &makers);
+        let (quote, base) = balances(&[
+            ("buyer", 11, 150, 0),
+            ("seller-a", 22, 0, 1),
+            ("seller-b", 33, 0, 1),
+        ]);
+
+        let failure = settle(&matched, &quote, &base, 5).unwrap_err();
+        assert!(failure.0.contains("frozen balance is insufficient"));
+    }
+
+    #[test]
+    fn zero_seller_quote_receipt_does_not_create_a_balance_change() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
+        let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let matched = match_spot_order_from(
+            &taker,
+            &[maker],
+            MatchSpotOrderInput {
+                lsn: MATCH_LSN,
+                logical_ts: LOGICAL_TS,
+                topic: 1,
+                partition: 2,
+                trade_id_start: 100,
+                maker_fee_bps: 10_000,
+                taker_fee_bps: 0,
+            },
+            0,
+        )
+        .expect("撮合应成功");
+        let (quote, base) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
+
+        let changes = settle(&matched, &quote, &base, 3).expect("结算应成功");
+
+        assert_eq!(changes.updated_balances.len(), 3);
+        assert!(
+            changes.updated_balances.iter().all(
+                |change| change.after().account_id() != 22 || change.after().frozen().is_zero()
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_one_balance_assigned_to_conflicting_roles() {
+        let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
+        let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
+        let matched = matched(&taker, &[maker]);
+        let shared_base = BalanceV2::new(
+            PartyId::from("shared"),
+            99,
             u64::from(Coin::BTC.index()),
             0,
-            0,
             1,
-            1,
-        );
-        let quote = BalanceV2::new(
-            party_id.clone(),
-            account_id,
-            u64::from(Coin::USDT.index()),
-            0,
-            100,
             1,
             1,
         );
-        let key = (party_id, symbol);
-        let base_balances = BTreeMap::from([(key.clone(), base)]);
-        let quote_balances = BTreeMap::from([(key, quote)]);
+        let base = BTreeMap::from([
+            (PartyId::from("buyer"), shared_base.clone()),
+            (PartyId::from("seller"), shared_base),
+        ]);
+        let (quote, _) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
 
-        let (resolved_base, resolved_quote) =
-            validated_balances(&order, &quote_balances, &base_balances, 3, 0)
-                .expect("账户数字 ID 不应与 party ID 哈希绑定");
-
-        assert_eq!(resolved_base.account_id(), account_id);
-        assert_eq!(resolved_quote.account_id(), account_id);
+        let failure = settle(&matched, &quote, &base, 3).unwrap_err();
+        assert!(failure.0.contains("conflicting snapshot or role"));
     }
 }

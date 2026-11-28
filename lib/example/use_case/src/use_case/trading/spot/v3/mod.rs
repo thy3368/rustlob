@@ -9,7 +9,6 @@ pub use pipe::match_spot_order::{
 pub use pipe::place_spot_order::{PlaceSpotOrderPipeChanges, place_spot_order};
 pub use pipe::settle_matched_spot_trades::{
     SettleMatchedSpotTradesError, SettleMatchedSpotTradesInput, SettleTradesPipeChanges,
-    settle_matched_spot_trades, settle_matched_spot_trades_from,
 };
 pub use pipe::unfreeze_matched_spot_orders::{
     SpotOrderHeldBalance, UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,

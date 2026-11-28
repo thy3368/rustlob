@@ -215,10 +215,21 @@ pub fn place_spot_order_pipeline_v2(
     )
     .map_err(PlaceSpotOrderPipelineV2Error::Match)?;
     let settle_start = next_command_index(match_start, &matched)?;
+    let symbol = frozen.order.after().order_base().symbol;
+    let settlement_base_balances = working_base_balances
+        .iter()
+        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
+        .map(|((party, _), balance)| (party.clone(), balance.clone()))
+        .collect();
+    let settlement_quote_balances = working_quote_balances
+        .iter()
+        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
+        .map(|((party, _), balance)| (party.clone(), balance.clone()))
+        .collect();
     let settled = settle_matched_spot_trades_from(
         &matched,
-        &working_quote_balances,
-        &working_base_balances,
+        &settlement_quote_balances,
+        &settlement_base_balances,
         SettleMatchedSpotTradesInput {
             lsn,
             logical_ts,
