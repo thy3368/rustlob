@@ -299,8 +299,8 @@ mod tests {
     use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanges, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
-    use example_core_entity::entity::common::common_order::OrderBase;
     use example_core_entity::entity::common::PriceType;
+    use example_core_entity::entity::common::common_order::OrderBase;
     use example_core_entity::{
         BalanceV2, BalanceV2Command, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7,
     };
