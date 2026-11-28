@@ -442,26 +442,37 @@ fn insert_balance_pair(
     state: &State4BuildBlock,
     party_id: &PartyId,
     symbol: base_types_v2::Symbol,
-    base_balances: &mut BTreeMap<(PartyId, base_types_v2::Symbol), BalanceV2>,
-    quote_balances: &mut BTreeMap<(PartyId, base_types_v2::Symbol), BalanceV2>,
+    base_balances: &mut BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &mut BTreeMap<PartyId, BalanceV2>,
 ) -> Result<(), PlaceSpotOrderBuildBlockSourceError> {
     let key = (party_id.clone(), symbol);
-    base_balances.insert(
-        key.clone(),
-        state
-            .user_symbol_base_balance
-            .get(&key)
-            .cloned()
-            .ok_or(PlaceSpotOrderBuildBlockSourceError::BalanceNotFound)?,
-    );
-    quote_balances.insert(
-        key.clone(),
-        state
-            .user_symbol_quote_balance
-            .get(&key)
-            .cloned()
-            .ok_or(PlaceSpotOrderBuildBlockSourceError::BalanceNotFound)?,
-    );
+    let base = state
+        .user_symbol_base_balance
+        .get(&key)
+        .cloned()
+        .ok_or(PlaceSpotOrderBuildBlockSourceError::BalanceNotFound)?;
+    let quote = state
+        .user_symbol_quote_balance
+        .get(&key)
+        .cloned()
+        .ok_or(PlaceSpotOrderBuildBlockSourceError::BalanceNotFound)?;
+    insert_balance_snapshot(base_balances, party_id, base)?;
+    insert_balance_snapshot(quote_balances, party_id, quote)?;
+    Ok(())
+}
+
+fn insert_balance_snapshot(
+    balances: &mut BTreeMap<PartyId, BalanceV2>,
+    party_id: &PartyId,
+    balance: BalanceV2,
+) -> Result<(), PlaceSpotOrderBuildBlockSourceError> {
+    if let Some(existing) = balances.get(party_id) {
+        if existing != &balance {
+            return Err(PlaceSpotOrderBuildBlockSourceError::AmbiguousBalance);
+        }
+        return Ok(());
+    }
+    balances.insert(party_id.clone(), balance);
     Ok(())
 }
 
@@ -571,5 +582,42 @@ fn match_trade_count(changes: &MatchSpotOrderPipeChanges) -> usize {
         | MatchSpotOrderPipeChanges::Filled { trades, .. }
         | MatchSpotOrderPipeChanges::CanceledAfterPartialFill { trades, .. } => trades.len(),
         MatchSpotOrderPipeChanges::Resting | MatchSpotOrderPipeChanges::Rejected { .. } => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn balance(owner: &str, account_id: u64) -> BalanceV2 {
+        BalanceV2::new(PartyId::from(owner), account_id, 0, 100, 0, 1, 1)
+    }
+
+    #[test]
+    fn party_keyed_balance_snapshot_deduplicates_identical_values() {
+        let party = PartyId::from("maker");
+        let snapshot = balance("maker", 10);
+        let mut balances = BTreeMap::new();
+
+        insert_balance_snapshot(&mut balances, &party, snapshot.clone()).expect("首次插入应成功");
+        insert_balance_snapshot(&mut balances, &party, snapshot.clone()).expect("相同快照应去重");
+
+        assert_eq!(balances, BTreeMap::from([(party, snapshot)]));
+    }
+
+    #[test]
+    fn party_keyed_balance_snapshot_rejects_conflicting_values() {
+        let party = PartyId::from("maker");
+        let mut balances = BTreeMap::from([(party.clone(), balance("maker", 10))]);
+
+        let result = insert_balance_snapshot(&mut balances, &party, balance("maker", 11));
+
+        assert_eq!(
+            result,
+            Err(PlaceSpotOrderBuildBlockSourceError::AmbiguousBalance)
+        );
+        assert_eq!(balances.get(&party).map(BalanceV2::account_id), Some(10));
     }
 }

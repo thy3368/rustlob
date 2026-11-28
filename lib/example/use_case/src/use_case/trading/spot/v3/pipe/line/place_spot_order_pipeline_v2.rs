@@ -155,8 +155,8 @@ impl std::error::Error for PlaceSpotOrderPipelineV2Error {}
 pub fn place_spot_order_pipeline_v2(
     command: LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     maker_orders: &[SpotOrderV7],
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
     trade_id_start: u64,
     maker_fee_bps: u64,
     taker_fee_bps: u64,
@@ -215,21 +215,10 @@ pub fn place_spot_order_pipeline_v2(
     )
     .map_err(PlaceSpotOrderPipelineV2Error::Match)?;
     let settle_start = next_command_index(match_start, &matched)?;
-    let symbol = frozen.order.after().order_base().symbol;
-    let settlement_base_balances = working_base_balances
-        .iter()
-        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
-        .map(|((party, _), balance)| (party.clone(), balance.clone()))
-        .collect();
-    let settlement_quote_balances = working_quote_balances
-        .iter()
-        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
-        .map(|((party, _), balance)| (party.clone(), balance.clone()))
-        .collect();
     let settled = settle_matched_spot_trades_from(
         &matched,
-        &settlement_quote_balances,
-        &settlement_base_balances,
+        &working_quote_balances,
+        &working_base_balances,
         SettleMatchedSpotTradesInput {
             lsn,
             logical_ts,
@@ -249,14 +238,12 @@ pub fn place_spot_order_pipeline_v2(
     let unfreeze_previous = last_position(&settled)
         .or_else(|| last_position(&matched))
         .unwrap_or((lsn, settle_start.saturating_sub(1)));
-    let unfreeze_base_balances = balances_for_symbol(&working_base_balances, symbol);
-    let unfreeze_quote_balances = balances_for_symbol(&working_quote_balances, symbol);
     let unfrozen = unfreeze_matched_spot_orders(
         frozen.order.after(),
         maker_orders,
         &matched,
-        &unfreeze_quote_balances,
-        &unfreeze_base_balances,
+        &working_quote_balances,
+        &working_base_balances,
         unfreeze_previous.0,
         unfreeze_previous.1,
         logical_ts,
@@ -307,8 +294,8 @@ pub fn place_spot_order_pipeline_v2(
 fn validate_inputs(
     command: &PlaceSpotOrderPipelineV2Cmd,
     makers: &[SpotOrderV7],
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
     trade_id_start: u64,
     lsn: u64,
 ) -> Result<(), PlaceSpotOrderPipelineV2Error> {
@@ -350,8 +337,8 @@ pub(crate) fn validate_place_spot_order_pipeline_v2_command(
 pub(crate) fn validate_place_spot_order_pipeline_v2_state(
     command: &PlaceSpotOrderPipelineV2Cmd,
     makers: &[SpotOrderV7],
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
     trade_id_start: u64,
     lsn: u64,
 ) -> Result<(), PlaceSpotOrderPipelineV2Error> {
@@ -412,15 +399,14 @@ fn validate_balance_binding(
     order_id: u64,
     party_id: &PartyId,
     symbol: Symbol,
-    base_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
 ) -> Result<(), PlaceSpotOrderPipelineV2Error> {
-    let key = (party_id.clone(), symbol);
     let base = base_balances
-        .get(&key)
+        .get(party_id)
         .ok_or_else(|| invalid(format!("missing base balance for order {order_id}")))?;
     let quote = quote_balances
-        .get(&key)
+        .get(party_id)
         .ok_or_else(|| invalid(format!("missing quote balance for order {order_id}")))?;
     if base.party_id() != party_id
         || quote.party_id() != party_id
@@ -437,21 +423,20 @@ fn validate_balance_binding(
 
 fn held_balance<'a>(
     order: &SpotOrderV7,
-    base_balances: &'a BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &'a BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &'a BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &'a BTreeMap<PartyId, BalanceV2>,
 ) -> Result<&'a BalanceV2, PlaceSpotOrderPipelineV2Error> {
     let facts = order.order_base();
-    let key = (facts.owner.clone(), facts.symbol);
     match order.order_base().side {
-        OrderSide::Buy => quote_balances.get(&key),
-        OrderSide::Sell => base_balances.get(&key),
+        OrderSide::Buy => quote_balances.get(&facts.owner),
+        OrderSide::Sell => base_balances.get(&facts.owner),
     }
     .ok_or_else(|| invalid(format!("missing held balance for order {}", facts.order_id)))
 }
 
 fn replace_balance_snapshot(
-    base_balances: &mut BTreeMap<(PartyId, Symbol), BalanceV2>,
-    quote_balances: &mut BTreeMap<(PartyId, Symbol), BalanceV2>,
+    base_balances: &mut BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &mut BTreeMap<PartyId, BalanceV2>,
     after: &BalanceV2,
 ) -> Result<(), PlaceSpotOrderPipelineV2Error> {
     let target_id = after.entity_id();
@@ -469,17 +454,6 @@ fn replace_balance_snapshot(
         return Err(invalid(format!("unknown updated balance {target_id}")));
     }
     Ok(())
-}
-
-fn balances_for_symbol(
-    balances: &BTreeMap<(PartyId, Symbol), BalanceV2>,
-    symbol: Symbol,
-) -> BTreeMap<PartyId, BalanceV2> {
-    balances
-        .iter()
-        .filter(|((_, balance_symbol), _)| *balance_symbol == symbol)
-        .map(|((party, _), balance)| (party.clone(), balance.clone()))
-        .collect()
 }
 
 fn next_command_index(
@@ -503,4 +477,111 @@ fn last_position(changes: &impl ReplayableEntityChanges) -> Option<(u64, u32)> {
 
 fn invalid(message: impl Into<String>) -> PlaceSpotOrderPipelineV2Error {
     PlaceSpotOrderPipelineV2Error::InvalidInput(message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use example_core_entity::account::coin::Coin;
+    use example_core_entity::entity::common::PriceType;
+    use example_core_entity::entity::common::common_order::OrderBase;
+    use example_core_entity::{OrderTif, SpotOrderStatus};
+    use rust_decimal::Decimal;
+
+    use super::*;
+
+    fn symbol() -> Symbol {
+        Symbol::new(1, Coin::BTC, Coin::USDT)
+    }
+
+    fn balance(owner: &str, account_id: u64, coin: Coin) -> BalanceV2 {
+        BalanceV2::new(
+            PartyId::from(owner),
+            account_id,
+            u64::from(coin.index()),
+            1_000,
+            0,
+            1,
+            1,
+        )
+    }
+
+    fn order(owner: &str, side: OrderSide) -> SpotOrderV7 {
+        SpotOrderV7::from_record(OrderBase {
+            owner: PartyId::from(owner),
+            order_id: 1,
+            symbol: symbol(),
+            side,
+            limit_px: Decimal::from(100),
+            size: Decimal::ONE,
+            orig_size: Decimal::ONE,
+            execution: PriceType::Limit,
+            tif: OrderTif::Gtc,
+            status: SpotOrderStatus::Open,
+            lsn: 1,
+            ..OrderBase::default()
+        })
+        .expect("测试订单应有效")
+    }
+
+    #[test]
+    fn held_balance_is_selected_by_party_and_order_side() {
+        let party = PartyId::from("alice");
+        let base = balance("alice", 10, Coin::BTC);
+        let quote = balance("alice", 11, Coin::USDT);
+        let base_balances = BTreeMap::from([(party.clone(), base.clone())]);
+        let quote_balances = BTreeMap::from([(party, quote.clone())]);
+
+        assert_eq!(
+            held_balance(
+                &order("alice", OrderSide::Buy),
+                &base_balances,
+                &quote_balances
+            ),
+            Ok(&quote)
+        );
+        assert_eq!(
+            held_balance(
+                &order("alice", OrderSide::Sell),
+                &base_balances,
+                &quote_balances
+            ),
+            Ok(&base)
+        );
+    }
+
+    #[test]
+    fn balance_binding_rejects_missing_party_and_invalid_snapshot_binding() {
+        let party = PartyId::from("alice");
+        let valid_base = balance("alice", 10, Coin::BTC);
+        let valid_quote = balance("alice", 11, Coin::USDT);
+
+        let missing =
+            validate_balance_binding(1, &party, symbol(), &BTreeMap::new(), &BTreeMap::new());
+        assert!(matches!(
+            missing,
+            Err(PlaceSpotOrderPipelineV2Error::InvalidInput(_))
+        ));
+
+        let invalid_pairs = [
+            (balance("bob", 10, Coin::BTC), valid_quote.clone()),
+            (balance("alice", 10, Coin::USDT), valid_quote.clone()),
+            (valid_base.clone(), balance("alice", 11, Coin::BTC)),
+            (valid_base.clone(), balance("alice", 10, Coin::BTC)),
+        ];
+        for (base, quote) in invalid_pairs {
+            let result = validate_balance_binding(
+                1,
+                &party,
+                symbol(),
+                &BTreeMap::from([(party.clone(), base)]),
+                &BTreeMap::from([(party.clone(), quote)]),
+            );
+            assert!(matches!(
+                result,
+                Err(PlaceSpotOrderPipelineV2Error::InvalidInput(_))
+            ));
+        }
+    }
 }

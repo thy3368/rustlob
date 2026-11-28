@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use common_entity::{LogEntry, UseCaseV3};
-use example_core_entity::account::symbol::Symbol;
 use example_core_entity::{BalanceV2, PartyId, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 
 use crate::use_case::trading::spot::v3::pipe::line::place_spot_order_pipeline_v2::{
@@ -12,8 +11,8 @@ use crate::use_case::trading::spot::v3::pipe::line::place_spot_order_pipeline_v2
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceSpotOrderPipelineV2State {
     pub maker_orders: Vec<SpotOrderV7>,
-    pub base_balances: BTreeMap<(PartyId, Symbol), BalanceV2>,
-    pub quote_balances: BTreeMap<(PartyId, Symbol), BalanceV2>,
+    pub base_balances: BTreeMap<PartyId, BalanceV2>,
+    pub quote_balances: BTreeMap<PartyId, BalanceV2>,
     pub trade_id_start: u64,
     pub maker_fee_bps: u64,
     pub taker_fee_bps: u64,
