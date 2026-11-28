@@ -41,19 +41,6 @@ impl ReplayableEntityChanges for SettleTradesPipeChanges {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleMatchedSpotTradesError(pub String);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BalanceOperation {
-    DebitFrozen,
-    CreditAvailable,
-}
-
-#[derive(Debug, Clone)]
-struct AggregatedBalanceChange {
-    balance: BalanceV2,
-    operation: BalanceOperation,
-    amount: Decimal,
-}
-
 /// 从指定 `command_index` 起结算同一 pipeline 产生的可信撮合结果。
 ///
 /// 结算负责派生并聚合余额变化；成交与余额的不变量由各自实体 FSM 校验。
@@ -76,7 +63,7 @@ pub(crate) fn settle_matched_spot_trades_from(
         return Ok(empty_changes());
     }
 
-    let mut balance_changes = BTreeMap::<u64, AggregatedBalanceChange>::new();
+    let mut balance_changes = BTreeMap::<u64, (BalanceV2, BalanceV2Command)>::new();
     for created in trades {
         let trade = created.after();
         let facts = &trade.comon_trade;
@@ -104,27 +91,31 @@ pub(crate) fn settle_matched_spot_trades_from(
         aggregate(
             &mut balance_changes,
             buyer_quote,
-            BalanceOperation::DebitFrozen,
-            amounts.buyer_quote_payment,
+            BalanceV2Command::DebitFrozen {
+                amount: amounts.buyer_quote_payment,
+            },
         )?;
         aggregate(
             &mut balance_changes,
             buyer_base,
-            BalanceOperation::CreditAvailable,
-            amounts.base_amount,
+            BalanceV2Command::CreditAvailable {
+                amount: amounts.base_amount,
+            },
         )?;
         aggregate(
             &mut balance_changes,
             seller_base,
-            BalanceOperation::DebitFrozen,
-            amounts.base_amount,
+            BalanceV2Command::DebitFrozen {
+                amount: amounts.base_amount,
+            },
         )?;
         if amounts.seller_quote_receipt > Decimal::ZERO {
             aggregate(
                 &mut balance_changes,
                 seller_quote,
-                BalanceOperation::CreditAvailable,
-                amounts.seller_quote_receipt,
+                BalanceV2Command::CreditAvailable {
+                    amount: amounts.seller_quote_receipt,
+                },
             )?;
         }
     }
@@ -165,33 +156,39 @@ fn balances_for<'a>(
 }
 
 fn aggregate(
-    changes: &mut BTreeMap<u64, AggregatedBalanceChange>,
+    changes: &mut BTreeMap<u64, (BalanceV2, BalanceV2Command)>,
     balance: &BalanceV2,
-    operation: BalanceOperation,
-    amount: Decimal,
+    command: BalanceV2Command,
 ) -> Result<(), SettleMatchedSpotTradesError> {
     let balance_id = balance.entity_id();
     match changes.get_mut(&balance_id) {
-        Some(change) => {
-            if change.balance != *balance || change.operation != operation {
+        Some((planned_balance, planned_command)) => {
+            if *planned_balance != *balance {
                 return Err(error(format!(
                     "conflicting snapshot or role for balance {balance_id}"
                 )));
             }
-            change.amount = change
-                .amount
+            let (planned_amount, amount) = match (planned_command, command) {
+                (
+                    BalanceV2Command::DebitFrozen { amount: planned },
+                    BalanceV2Command::DebitFrozen { amount },
+                )
+                | (
+                    BalanceV2Command::CreditAvailable { amount: planned },
+                    BalanceV2Command::CreditAvailable { amount },
+                ) => (planned, amount),
+                _ => {
+                    return Err(error(format!(
+                        "conflicting snapshot or role for balance {balance_id}"
+                    )));
+                }
+            };
+            *planned_amount = planned_amount
                 .checked_add(amount)
                 .ok_or_else(|| error(format!("amount overflow for balance {balance_id}")))?;
         }
         None => {
-            changes.insert(
-                balance_id,
-                AggregatedBalanceChange {
-                    balance: balance.clone(),
-                    operation,
-                    amount,
-                },
-            );
+            changes.insert(balance_id, (balance.clone(), command));
         }
     }
     Ok(())
@@ -228,13 +225,13 @@ fn transition_trades(
 }
 
 fn transition_balances(
-    changes: BTreeMap<u64, AggregatedBalanceChange>,
+    changes: BTreeMap<u64, (BalanceV2, BalanceV2Command)>,
     trade_count: usize,
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
 ) -> Result<Vec<UpdatedEntityEvents<BalanceV2>>, SettleMatchedSpotTradesError> {
     let mut output = Vec::with_capacity(changes.len());
-    for (offset, change) in changes.into_values().enumerate() {
+    for (offset, (balance, command)) in changes.into_values().enumerate() {
         let index = trade_count
             .checked_add(offset)
             .ok_or_else(|| error("event position overflow"))?;
@@ -242,14 +239,6 @@ fn transition_balances(
         let command_index = command_index_start
             .checked_add(increment)
             .ok_or_else(|| error("event position overflow"))?;
-        let command = match change.operation {
-            BalanceOperation::DebitFrozen => BalanceV2Command::DebitFrozen {
-                amount: change.amount,
-            },
-            BalanceOperation::CreditAvailable => BalanceV2Command::CreditAvailable {
-                amount: change.amount,
-            },
-        };
         let command = LogEntrySequencer::from_metadata_with_topic_at(
             input.topic,
             input.partition,
@@ -258,10 +247,10 @@ fn transition_balances(
             input.logical_ts,
             0,
             0,
-            change.balance.party_id().to_string(),
+            balance.party_id().to_string(),
             command,
         );
-        let after = FsmV2::transition_v2(&change.balance, command)
+        let after = FsmV2::transition_v2(&balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after));
     }
