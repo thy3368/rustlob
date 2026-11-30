@@ -67,20 +67,23 @@ pub struct SettleHyperliquidPerpFundingChanges {
 }
 
 impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             self.created_fundings.len()
                 + self.changed_positions.len()
                 + self.changed_margin_balances.len(),
         );
         for funding in &self.created_fundings {
-            events.push(funding.track_create_event()?);
+            events.push(funding.track_create_event(metadata)?);
         }
         for pair in &self.changed_positions {
-            events.push(pair.after.track_update_event_from(&pair.before)?);
+            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
         }
         for pair in &self.changed_margin_balances {
-            events.push(pair.after.track_update_event_from(&pair.before)?);
+            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
         }
         Ok(events)
     }
@@ -265,7 +268,9 @@ mod tests {
             COMMAND_LSN
         );
 
-        let events = changes.to_replayable_events().unwrap();
+        let events = changes
+            .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
+            .unwrap();
         assert_eq!(events.len(), 3);
         assert_eq!(events[0].entity_type, UserFunding::entity_type());
         assert_eq!(events[0].previous_lsn, 0);

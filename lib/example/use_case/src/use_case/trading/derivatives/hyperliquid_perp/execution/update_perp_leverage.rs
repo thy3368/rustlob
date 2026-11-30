@@ -46,12 +46,14 @@ pub struct UpdateHyperliquidPerpLeverageChanges {
 }
 
 impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        Ok(vec![
-            self.changed_position
-                .after
-                .track_update_event_from(&self.changed_position.before)?,
-        ])
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+        Ok(vec![self.changed_position.after.track_update_event_from(
+            &self.changed_position.before,
+            metadata,
+        )?])
     }
 }
 
@@ -165,7 +167,13 @@ mod tests {
         assert_eq!(changes.changed_position.before.leverage(), Decimal::ONE);
         assert_eq!(changes.changed_position.after.leverage(), Decimal::from(5));
         assert_eq!(changes.changed_position.after.version(), 1);
-        assert_eq!(changes.to_replayable_events().unwrap().len(), 1);
+        assert_eq!(
+            changes
+                .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]

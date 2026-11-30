@@ -10,7 +10,7 @@ mod use_case;
 
 pub use entity_v2::entity::{
     AggregateRole, Entity, EntityMutationModel, FinancialClassification, FourColorArchetype,
-    TrackDiff,
+    ReplayEventMetadata, TrackDiff,
 };
 pub use entity_v2::entity_replayable_event::{
     EntityChangeType, EntityFieldChange, ReplayEventFieldParseError, ReplayFieldChange,
@@ -59,27 +59,10 @@ pub use use_case::use_case_v3::{
 /// Error raised while tracking entity state into replayable events.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntityError {
-    EntityIdMismatch {
-        expected: String,
-        actual: String,
-    },
-    EntityIdParseError {
-        entity_id: String,
-        reason: String,
-    },
-    EntityVersionMismatch {
-        expected_next: u64,
-        actual_next: u64,
-    },
-    FieldParseError {
-        field: String,
-        reason: String,
-    },
+    EntityIdMismatch { expected: String, actual: String },
+    EntityIdParseError { entity_id: String, reason: String },
+    FieldParseError { field: String, reason: String },
     NoChangesDetected,
-    VersionOverflow {
-        version: u64,
-    },
-    ClockError(String),
     Custom(String),
 }
 
@@ -96,24 +79,10 @@ impl std::fmt::Display for EntityError {
             Self::EntityIdParseError { entity_id, reason } => {
                 write!(f, "Failed to parse entity ID '{}': {}", entity_id, reason)
             }
-            Self::EntityVersionMismatch {
-                expected_next,
-                actual_next,
-            } => {
-                write!(
-                    f,
-                    "Entity version mismatch: expected next version {}, got {}",
-                    expected_next, actual_next
-                )
-            }
             Self::FieldParseError { field, reason } => {
                 write!(f, "Failed to parse field '{}': {}", field, reason)
             }
             Self::NoChangesDetected => write!(f, "No changes detected"),
-            Self::VersionOverflow { version } => {
-                write!(f, "Entity version overflow at {}", version)
-            }
-            Self::ClockError(reason) => write!(f, "Clock error: {}", reason),
             Self::Custom(message) => write!(f, "{}", message),
         }
     }

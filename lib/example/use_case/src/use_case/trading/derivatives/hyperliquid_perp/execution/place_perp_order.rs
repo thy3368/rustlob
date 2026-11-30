@@ -87,10 +87,17 @@ pub struct PlaceHyperliquidPerpOrderChanges {
 }
 
 impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = vec![self.created_order.track_create_event()?];
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+        let mut events = vec![self.created_order.track_create_event(metadata)?];
         if let Some(balance) = &self.updated_margin_balance {
-            events.push(balance.after.track_update_event_from(&balance.before)?);
+            events.push(
+                balance
+                    .after
+                    .track_update_event_from(&balance.before, metadata)?,
+            );
         }
         Ok(events)
     }

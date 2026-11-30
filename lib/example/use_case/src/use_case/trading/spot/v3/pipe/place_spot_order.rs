@@ -1,5 +1,5 @@
 use common_entity::{
-    CreatedEntityEvent, Entity, EntityError, LogEntry, ReplayableDomainEvent,
+    CreatedEntityEvent, Entity, EntityError, LogEntry, ReplayEventMetadata, ReplayableDomainEvent,
     ReplayableEntityChanges, TrackDiff,
 };
 use example_core_entity::{PlaceSpotOrderPipelineV2Cmd, SpotOrderV7, SpotOrderV7Command};
@@ -26,15 +26,9 @@ impl ReplayableEntityChanges for PlaceSpotOrderPipeChanges {
 pub fn place_spot_order(
     command: LogEntry<PlaceSpotOrderPipelineV2Cmd>,
 ) -> Result<PlaceSpotOrderPipeChanges, EntityError> {
-    let lsn = command.lsn();
-    let command_index = command.command_index();
-    let logical_ts = command.logical_ts();
-    let topic = command.topic();
-    let partition = command.partition();
+    let metadata = ReplayEventMetadata::from_log_attr(&command);
     let mut order = SpotOrderV7::create(SpotOrderV7Command::Create(command))?;
-    let mut event = order.track_create_event_at(lsn, command_index, logical_ts)?;
-    event.t = topic;
-    event.p = partition;
+    let mut event = order.track_create_event(metadata)?;
     event.domain_event_type = 1;
 
     order.append_event(event);

@@ -30,6 +30,9 @@ impl<P> LogAttr for LogEntry<P> {
     fn lsn(&self) -> u64 {
         self.lsn
     }
+    fn command_index(&self) -> u32 {
+        self.command_index
+    }
     fn logical_ts(&self) -> u64 {
         self.logical_ts
     }

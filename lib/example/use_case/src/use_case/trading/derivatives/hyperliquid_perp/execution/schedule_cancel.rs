@@ -28,12 +28,14 @@ pub struct ScheduleHyperliquidCancelChanges {
 }
 
 impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        Ok(vec![
-            self.changed_schedule
-                .after
-                .track_update_event_from(&self.changed_schedule.before)?,
-        ])
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+        Ok(vec![self.changed_schedule.after.track_update_event_from(
+            &self.changed_schedule.before,
+            metadata,
+        )?])
     }
 }
 
@@ -174,7 +176,7 @@ mod tests {
         assert_eq!(changes.changed_schedule.after.version(), 1);
         assert_eq!(
             changes
-                .to_replayable_events()
+                .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
                 .expect("应生成回放事件")
                 .len(),
             1

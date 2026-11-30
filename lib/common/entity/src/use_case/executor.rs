@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use crate::entity_v2::shard::LogAttr;
 use crate::{
-    EntityError, ReplayableChanges, ReplayableDomainEvent, SequencedDomainEvent, StateDiff,
+    EntityError, ReplayEventMetadata, ReplayableChanges, ReplayableDomainEvent,
+    SequencedDomainEvent, StateDiff,
 };
 
 /// 多聚合 MI state-machine family 的运行时编排器。
@@ -111,13 +111,10 @@ impl UseCaseExecutor {
         let changes = family
             .compute_state_diff(command, given_state)
             .map_err(ExecutionError::Business)?;
-        let mut replay_events = changes
-            .to_replayable_events()
+        let metadata = ReplayEventMetadata::from_log_attr(command);
+        let replay_events = changes
+            .to_replayable_events(metadata)
             .map_err(ExecutionError::ProjectEvents)?;
-        for event in &mut replay_events {
-            event.lsn = command.lsn();
-            event.logical_ts = command.logical_ts();
-        }
         reject_duplicate_replay_keys(&replay_events)?;
         let domain_events = changes.domain_events().to_vec();
 
@@ -179,13 +176,10 @@ impl UseCaseExecutor {
             .map_err(ExecutionError::Business)?;
 
         // 将 changes 投影为事件后，按固定顺序执行 outbound 副作用。
-        let mut events = changes
-            .to_replayable_events()
+        let metadata = ReplayEventMetadata::from_log_attr(command);
+        let events = changes
+            .to_replayable_events(metadata)
             .map_err(ExecutionError::ProjectEvents)?;
-        for event in &mut events {
-            event.lsn = command.lsn();
-            event.logical_ts = command.logical_ts();
-        }
         let mut keys = HashSet::with_capacity(events.len());
         for event in &events {
             if !keys.insert((event.lsn, event.entity_type, event.entity_id)) {

@@ -35,11 +35,14 @@ pub struct WithdrawQuoteChanges {
 }
 
 impl ReplayableChanges for WithdrawQuoteChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         Ok(vec![
             self.updated_quote_balance
                 .after
-                .track_update_event_from(&self.updated_quote_balance.before)?,
+                .track_update_event_from(&self.updated_quote_balance.before, metadata)?,
         ])
     }
 }
@@ -225,7 +228,7 @@ mod tests {
         );
         let changes = use_case.compute_state_diff(&command, sample_state())?;
         let events = changes
-            .to_replayable_events()
+            .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
             .map_err(|_| WithdrawQuoteError::ArithmeticOverflow)?;
 
         assert_eq!(events.len(), 1);

@@ -57,16 +57,23 @@ pub struct MatchHyperliquidPerpOrderChanges {
 }
 
 impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(self.created_trades.len() * 2 + 1);
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.push(trade.track_create_event()?);
-            events.push(maker.after.track_update_event_from(&maker.before)?);
+            events.push(trade.track_create_event(metadata)?);
+            events.push(
+                maker
+                    .after
+                    .track_update_event_from(&maker.before, metadata)?,
+            );
         }
         events.push(
             self.updated_taker_order
                 .after
-                .track_update_event_from(&self.updated_taker_order.before)?,
+                .track_update_event_from(&self.updated_taker_order.before, metadata)?,
         );
         Ok(events)
     }

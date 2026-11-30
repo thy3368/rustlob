@@ -1,4 +1,4 @@
-use crate::{EntityError, LogEntry, TrackDiff};
+use crate::{EntityError, LogEntry, ReplayEventMetadata, TrackDiff};
 
 /// FSM v2：只接受已定序 command envelope 的单一路径。
 ///
@@ -26,20 +26,9 @@ pub trait Fsm: TrackDiff + Sized {
         if event_type == 0 {
             return Err(EntityError::Custom("FSM event type must be non-zero".into()).into());
         }
-        let (logical_ts, lsn, command_index) =
-            (command.logical_ts(), command.lsn(), command.command_index());
-        let (topic, partition) = (command.topic(), command.partition());
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
         let mut after = self.derive_transition(command)?;
-        let mut replay_event = after.track_update_event_from_at(
-            self,
-            self.lsn(),
-            self.command_index(),
-            lsn,
-            command_index,
-            logical_ts,
-        )?;
-        replay_event.t = topic;
-        replay_event.p = partition;
+        let mut replay_event = after.track_update_event_from(self, metadata)?;
         replay_event.domain_event_type = event_type;
 
         after.append_event(replay_event);

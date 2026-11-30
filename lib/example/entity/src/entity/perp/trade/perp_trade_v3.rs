@@ -383,7 +383,14 @@ mod tests {
         assert_eq!(trade.trade_base.updated_at, 8);
         assert_eq!(trade.trade_base.version, 4);
         assert!(trade.diff(&before).len() >= 7);
-        assert!(trade.track_update_event_from(&before).is_ok());
+        assert!(
+            trade
+                .track_update_event_from(
+                    &before,
+                    common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2),
+                )
+                .is_ok()
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use super::shard::{LogAttr, Shard};
-use crate::{EntityError, ReplayableDomainEvent, TrackDiff};
+use crate::{EntityError, ReplayEventMetadata, ReplayableDomainEvent, TrackDiff};
 
 /// 已由日志定序器确定的命令元数据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +80,9 @@ impl<C: Shard> LogAttr for SequencedCommand<C> {
     fn logical_ts(&self) -> u64 {
         self.metadata.logical_ts
     }
+    fn command_index(&self) -> u32 {
+        self.metadata.command_index
+    }
 }
 
 /// use case 发布的、带命令因果位置的领域事实。
@@ -119,6 +122,9 @@ impl<E: Shard> LogAttr for SequencedDomainEvent<E> {
     fn logical_ts(&self) -> u64 {
         self.metadata.logical_ts
     }
+    fn command_index(&self) -> u32 {
+        self.metadata.command_index
+    }
 }
 
 /// 一次成功状态迁移提交后的完整结果。
@@ -149,7 +155,7 @@ impl<S, O, E> Transition<S, O, E> {
 /// 以 command envelope 驱动、可确定性回放且原子提交的实体状态机。
 pub trait Fsm: TrackDiff + Clone {
     type State;
-    type Command: Clone;
+    type Command: Clone + Shard;
     type DomainEvent: ReplayBackedDomainEvent<Self::Command>;
     type Output;
     type Error: From<EntityError>;
@@ -172,14 +178,14 @@ pub trait Fsm: TrackDiff + Clone {
         let before = self.clone();
         let mut working = before.clone();
         let (state, output) = working.transition_working(metadata, payload.clone())?;
-        let mut replay_event = working.track_update_event_from_at(
-            &before,
-            before.lsn(),
-            before.command_index(),
+        let replay_metadata = ReplayEventMetadata::new(
+            payload.topic(),
+            payload.partition(),
             metadata.lsn,
             metadata.command_index,
             metadata.logical_ts,
-        )?;
+        );
+        let mut replay_event = working.track_update_event_from(&before, replay_metadata)?;
         let domain_event_type = Self::DomainEvent::domain_event_type(&payload);
         if domain_event_type == 0 {
             return Err(

@@ -160,7 +160,9 @@ fn create_event_and_freeze_update_have_lifecycle_event_codes() {
         OrderType::Limit { tif: OrderTif::Gtc },
     ))
     .unwrap();
-    let mut create_event = created.track_create_event().unwrap();
+    let mut create_event = created
+        .track_create_event(common_entity::ReplayEventMetadata::new(0, 0, 1, 0, 1))
+        .unwrap();
     create_event.domain_event_type = 1;
     assert_eq!(create_event.domain_event_type, 1);
 

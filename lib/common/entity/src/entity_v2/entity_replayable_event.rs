@@ -1,12 +1,8 @@
 use std::borrow::Cow;
-use std::sync::LazyLock;
-use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
 use thiserror::Error;
-
-use crate::EntityError;
 
 /// Logical entity change kind used before encoding into compact replay tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -378,14 +374,6 @@ impl crate::entity_v2::shard::Shard for ReplayableDomainEvent {
     fn partition(&self) -> u8 {
         self.p
     }
-}
-
-static START_INSTANT: LazyLock<Instant> = LazyLock::new(Instant::now);
-
-#[inline]
-pub fn current_timestamp() -> Result<u64, EntityError> {
-    let nanos = START_INSTANT.elapsed().as_nanos();
-    u64::try_from(nanos).map_err(|error| EntityError::ClockError(error.to_string()))
 }
 
 /// Field-level state change produced by an entity diff.

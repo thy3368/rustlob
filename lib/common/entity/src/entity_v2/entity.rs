@@ -1,7 +1,6 @@
 use std::fmt::Debug;
 
-use crate::entity_v2::entity_replayable_event::current_timestamp;
-use crate::entity_v2::shard::Shard;
+use crate::entity_v2::shard::{LogAttr, Shard};
 use crate::{
     EntityChangeType, EntityError, EntityFieldChange, ReplayFieldChange, ReplayableDomainEvent,
 };
@@ -133,19 +132,6 @@ impl AggregateRole {
     }
 }
 
-// /// 可复用的字段级 diff 契约。
-// ///
-// /// 纯值对象可以只实现该 trait 来复用 [`EntityFieldChange`] 表达字段变化；
-// /// 只有需要 identity、version、replay、audit 或生命周期语义的对象才应实现 [`Entity`]。
-// pub trait FieldDiff {
-//     // fn diff(&self, other: &Self) -> Vec<EntityFieldChange>;
-//     //
-//     // #[inline]
-//     // fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-//     //     Vec::with_capacity(0)
-//     // }
-// }
-
 /// Enhanced entity contract for generating compact replayable entity events.
 pub trait Entity: Shard + Clone + Debug + Send + Sync + 'static {
     /// 将已成功投影的 replay event 追加到实体运行时事件历史。
@@ -250,6 +236,46 @@ pub trait Entity: Shard + Clone + Debug + Send + Sync + 'static {
     }
 }
 
+/// 已定序 command 为 replay 投影提供的确定性元数据。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReplayEventMetadata {
+    pub topic: u8,
+    pub partition: u8,
+    pub lsn: u64,
+    pub command_index: u32,
+    pub logical_ts: u64,
+}
+
+impl ReplayEventMetadata {
+    #[inline]
+    pub const fn new(
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
+    ) -> Self {
+        Self {
+            topic,
+            partition,
+            lsn,
+            command_index,
+            logical_ts,
+        }
+    }
+
+    #[inline]
+    pub fn from_log_attr(log: &impl LogAttr) -> Self {
+        Self::new(
+            log.topic(),
+            log.partition(),
+            log.lsn(),
+            log.command_index(),
+            log.logical_ts(),
+        )
+    }
+}
+
 pub trait TrackDiff: Entity {
     fn diff(&self, other: &Self) -> Vec<EntityFieldChange>;
 
@@ -259,237 +285,93 @@ pub trait TrackDiff: Entity {
     }
 
     #[inline]
-    fn track_create_event(&self) -> Result<ReplayableDomainEvent, EntityError>
-    where
-        Self: Sized,
-    {
-        let mut event = ReplayableDomainEvent::new_with_topic(
-            self.topic(),
-            self.partition(),
-            current_timestamp()?,
-            0,
-            self.lsn(),
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Created.as_tag(),
-        );
-
-        for change in self.created_field_changes() {
-            let field_type = Self::replay_field_type(change.field_name.as_ref());
-            event.add_field_change(ReplayFieldChange::from_entity_field_change(
-                &change, field_type,
-            ));
-        }
-
-        Ok(event)
-    }
-
-    /// 使用显式日志序号、command 内序号与逻辑时间确定性投影 create event。
-    fn track_create_event_at(
+    fn track_create_event(
         &self,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: ReplayEventMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
     {
-        let mut event = ReplayableDomainEvent::new_at(
-            self.topic(),
-            self.partition(),
-            logical_ts,
+        Ok(build_event::<Self>(
+            self,
+            metadata,
             0,
             0,
-            lsn,
-            command_index,
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Created.as_tag(),
-        );
-        for change in self.created_field_changes() {
-            let field_type = Self::replay_field_type(change.field_name.as_ref());
-            event.add_field_change(ReplayFieldChange::from_entity_field_change(
-                &change, field_type,
-            ));
-        }
-        Ok(event)
+            EntityChangeType::Created,
+            self.created_field_changes(),
+        ))
     }
 
     /// 使用显式前驱与当前日志位置确定性投影 update event。
-    fn track_update_event_from_at(
-        &self,
-        old_state: &Self,
-        previous_lsn: u64,
-        previous_command_index: u32,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
-    ) -> Result<ReplayableDomainEvent, EntityError>
-    where
-        Self: Sized,
-    {
-        ensure_same_entity(old_state, self)?;
-        let changes = old_state.diff(self);
-        if changes.is_empty() {
-            return Err(EntityError::NoChangesDetected);
-        }
-        let mut event = ReplayableDomainEvent::new_at(
-            self.topic(),
-            self.partition(),
-            logical_ts,
-            previous_lsn,
-            previous_command_index,
-            lsn,
-            command_index,
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Updated.as_tag(),
-        );
-        for change in changes {
-            let field_type = Self::replay_field_type(change.field_name.as_ref());
-            event.add_field_change(ReplayFieldChange::from_entity_field_change(
-                &change, field_type,
-            ));
-        }
-        Ok(event)
-    }
-
-    #[inline]
-    fn track_update_event<F>(&mut self, updater: F) -> Result<ReplayableDomainEvent, EntityError>
-    where
-        Self: Sized,
-        F: FnOnce(&mut Self),
-    {
-        let old_state = self.clone();
-        updater(self);
-        self.track_update_event_from(&old_state)
-    }
-
-    #[inline]
-    /// 从旧状态和当前状态生成单步实体版本更新事件。
-    ///
-    /// 该方法只表达同一个实体实例的一次 `version n -> n + 1` 更新，调用方必须保证
-    /// `old_state` 和 `self` 是同一实体，且当前版本正好是旧版本的下一版本。
-    ///
-    /// 如果 case-level changes 中的 before/after pair 跨越多步版本，不能直接用该方法投影；
-    /// 应从 changes 内部的有序事实记录、流水或 created records 投影出逐步 replay events。
     fn track_update_event_from(
         &self,
         old_state: &Self,
+        metadata: ReplayEventMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
     {
         ensure_same_entity(old_state, self)?;
-        if old_state.topic() != self.topic() || old_state.partition() != self.partition() {
-            return Err(EntityError::EntityIdMismatch {
-                expected: format!("{}/{}", old_state.topic(), old_state.partition()),
-                actual: format!("{}/{}", self.topic(), self.partition()),
-            });
-        }
-
-        let old_version = old_state.lsn();
-        let new_version = self.lsn();
-
         let changes = old_state.diff(self);
         if changes.is_empty() {
             return Err(EntityError::NoChangesDetected);
         }
-
-        let mut event = ReplayableDomainEvent::new_with_topic(
-            self.topic(),
-            self.partition(),
-            current_timestamp()?,
-            old_version,
-            new_version,
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Updated.as_tag(),
-        );
-
-        for change in changes {
-            let field_type = Self::replay_field_type(change.field_name.as_ref());
-            event.add_field_change(ReplayFieldChange::from_entity_field_change(
-                &change, field_type,
-            ));
-        }
-
-        Ok(event)
-    }
-
-    /// 使用 command envelope 的确定性元数据投影单步 update replay event。
-    fn track_update_event_from_command(
-        &self,
-        old_state: &Self,
-        lsn: u64,
-        logical_ts: u64,
-    ) -> Result<ReplayableDomainEvent, EntityError>
-    where
-        Self: Sized,
-    {
-        ensure_same_entity(old_state, self)?;
-        if old_state.topic() != self.topic() || old_state.partition() != self.partition() {
-            return Err(EntityError::EntityIdMismatch {
-                expected: format!("{}/{}", old_state.topic(), old_state.partition()),
-                actual: format!("{}/{}", self.topic(), self.partition()),
-            });
-        }
-        if self.lsn() != lsn {
-            return Err(EntityError::EntityVersionMismatch {
-                expected_next: lsn,
-                actual_next: self.lsn(),
-            });
-        }
-
-        let changes = old_state.diff(self);
-        if changes.is_empty() {
-            return Err(EntityError::NoChangesDetected);
-        }
-
-        let mut event = ReplayableDomainEvent::new_with_topic(
-            self.topic(),
-            self.partition(),
-            logical_ts,
+        Ok(build_event::<Self>(
+            self,
+            metadata,
             old_state.lsn(),
-            lsn,
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Updated.as_tag(),
-        );
-        for change in changes {
-            let field_type = Self::replay_field_type(change.field_name.as_ref());
-            event.add_field_change(ReplayFieldChange::from_entity_field_change(
-                &change, field_type,
-            ));
-        }
-        Ok(event)
+            old_state.command_index(),
+            EntityChangeType::Updated,
+            changes,
+        ))
     }
 
     #[inline]
-    fn track_delete_event(&self) -> Result<ReplayableDomainEvent, EntityError>
+    fn track_delete_event(
+        &self,
+        metadata: ReplayEventMetadata,
+    ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
     {
-        let old_version = self.lsn();
-        Ok(ReplayableDomainEvent::new_with_topic(
-            self.topic(),
-            self.partition(),
-            current_timestamp()?,
-            old_version,
-            increment_version(old_version)?,
-            self.entity_id(),
-            Self::entity_type(),
-            EntityChangeType::Deleted.as_tag(),
+        Ok(build_event::<Self>(
+            self,
+            metadata,
+            self.lsn(),
+            self.command_index(),
+            EntityChangeType::Deleted,
+            Vec::new(),
         ))
     }
 }
 
-///todo 应该不需要 从use case 传入就好
-#[inline]
-fn increment_version(version: u64) -> Result<u64, EntityError> {
-    version
-        .checked_add(1)
-        .ok_or(EntityError::VersionOverflow { version })
+fn build_event<T: TrackDiff>(
+    entity: &T,
+    metadata: ReplayEventMetadata,
+    previous_lsn: u64,
+    previous_command_index: u32,
+    change_type: EntityChangeType,
+    changes: Vec<EntityFieldChange>,
+) -> ReplayableDomainEvent {
+    let mut event = ReplayableDomainEvent::new_at(
+        metadata.topic,
+        metadata.partition,
+        metadata.logical_ts,
+        previous_lsn,
+        previous_command_index,
+        metadata.lsn,
+        metadata.command_index,
+        entity.entity_id(),
+        T::entity_type(),
+        change_type.as_tag(),
+    );
+    for change in changes {
+        let field_type = T::replay_field_type(change.field_name.as_ref());
+        event.add_field_change(ReplayFieldChange::from_entity_field_change(
+            &change, field_type,
+        ));
+    }
+    event
 }
 
 #[inline]
@@ -508,7 +390,105 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::EntityMutationModel;
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct TestEntity {
+        id: u64,
+        lsn: u64,
+        command_index: u32,
+        value: u64,
+        events: Vec<ReplayableDomainEvent>,
+    }
+
+    impl Shard for TestEntity {
+        fn topic(&self) -> u8 {
+            90
+        }
+
+        fn partition(&self) -> u8 {
+            91
+        }
+    }
+
+    impl Entity for TestEntity {
+        fn append_event(&mut self, event: ReplayableDomainEvent) {
+            self.events.push(event);
+        }
+
+        fn replay_events(&self) -> &[ReplayableDomainEvent] {
+            &self.events
+        }
+
+        fn entity_id(&self) -> u64 {
+            self.id
+        }
+
+        fn owner_id(&self) -> String {
+            "owner".into()
+        }
+
+        fn op_id(&self) -> String {
+            "operator".into()
+        }
+
+        fn lsn(&self) -> u64 {
+            self.lsn
+        }
+
+        fn command_index(&self) -> u32 {
+            self.command_index
+        }
+
+        fn created_at(&self) -> u64 {
+            1
+        }
+
+        fn updated_at(&self) -> u64 {
+            2
+        }
+
+        fn is_derived() -> bool {
+            false
+        }
+
+        fn entity_type() -> u8 {
+            92
+        }
+
+        fn replay_field_type(field_name: &str) -> u8 {
+            u8::from(field_name == "value") + 6
+        }
+    }
+
+    impl TrackDiff for TestEntity {
+        fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
+            (self.value != other.value)
+                .then(|| {
+                    EntityFieldChange::new("value", self.value.to_string(), other.value.to_string())
+                })
+                .into_iter()
+                .collect()
+        }
+
+        fn created_field_changes(&self) -> Vec<EntityFieldChange> {
+            vec![EntityFieldChange::new("value", "", self.value.to_string())]
+        }
+    }
+
+    fn entity(id: u64, lsn: u64, command_index: u32, value: u64) -> TestEntity {
+        TestEntity {
+            id,
+            lsn,
+            command_index,
+            value,
+            events: Vec::new(),
+        }
+    }
+
+    fn metadata() -> ReplayEventMetadata {
+        ReplayEventMetadata::new(3, 4, 20, 5, 30)
+    }
 
     #[test]
     fn mutation_model_labels_cover_the_two_supported_models() {
@@ -519,6 +499,62 @@ mod tests {
         assert_eq!(
             EntityMutationModel::AppendOnlyRecord.as_str(),
             "append_only_record"
+        );
+    }
+
+    #[test]
+    fn create_uses_complete_command_metadata_and_field_type() {
+        let event = entity(7, 99, 8, 11).track_create_event(metadata()).unwrap();
+
+        assert_eq!((event.t, event.p), (3, 4));
+        assert_eq!((event.lsn, event.command_index), (20, 5));
+        assert_eq!((event.previous_lsn, event.previous_command_index), (0, 0));
+        assert_eq!(event.logical_ts, 30);
+        assert_eq!((event.entity_id, event.entity_type), (7, 92));
+        assert!(event.is_created());
+        assert_eq!(event.field_changes[0].field_type, 7);
+    }
+
+    #[test]
+    fn update_uses_before_position_and_rejects_invalid_pairs() {
+        let before = entity(7, 10, 2, 11);
+        let after = entity(7, 20, 5, 12);
+        let event = after.track_update_event_from(&before, metadata()).unwrap();
+
+        assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
+        assert_eq!((event.lsn, event.command_index), (20, 5));
+        assert!(event.is_updated());
+        assert_eq!(event.field_changes[0].old_value_bytes(), b"11");
+        assert_eq!(event.field_changes[0].new_value_bytes(), b"12");
+        assert_eq!(
+            entity(8, 20, 5, 12).track_update_event_from(&before, metadata()),
+            Err(EntityError::EntityIdMismatch {
+                expected: "7".into(),
+                actual: "8".into(),
+            })
+        );
+        assert_eq!(
+            before.track_update_event_from(&before, metadata()),
+            Err(EntityError::NoChangesDetected)
+        );
+    }
+
+    #[test]
+    fn delete_uses_current_entity_as_predecessor() {
+        let event = entity(7, 10, 2, 11).track_delete_event(metadata()).unwrap();
+
+        assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
+        assert_eq!((event.lsn, event.command_index), (20, 5));
+        assert!(event.is_deleted());
+        assert!(event.field_changes.is_empty());
+    }
+
+    #[test]
+    fn identical_projection_inputs_produce_identical_events() {
+        let entity = entity(7, 10, 2, 11);
+        assert_eq!(
+            entity.track_create_event(metadata()),
+            entity.track_create_event(metadata())
         );
     }
 }

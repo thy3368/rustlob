@@ -61,7 +61,10 @@ pub struct SettleHyperliquidPerpTradeChanges {
 }
 
 impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             self.changed_positions.len()
                 + self.changed_margin_balances.len()
@@ -69,16 +72,16 @@ impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
         );
         for pair in &self.changed_positions {
             if pair.before.version() == 0 && pair.before.is_flat() {
-                events.push(pair.after.track_create_event()?);
+                events.push(pair.after.track_create_event(metadata)?);
             } else {
-                events.push(pair.after.track_update_event_from(&pair.before)?);
+                events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
             }
         }
         for pair in &self.changed_margin_balances {
-            events.push(pair.after.track_update_event_from(&pair.before)?);
+            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
         }
         for pair in &self.changed_trades {
-            events.push(pair.after.track_update_event_from(&pair.before)?);
+            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
         }
         Ok(events)
     }
@@ -390,7 +393,9 @@ mod tests {
         assert_eq!(trade.after.trade_base.updated_at, 8);
         assert_eq!(trade.after.trade_base.version, 1);
 
-        let events = changes.to_replayable_events().unwrap();
+        let events = changes
+            .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
+            .unwrap();
         assert_eq!(events.len(), 5);
         assert_eq!(events.last().unwrap().entity_id, 42);
     }

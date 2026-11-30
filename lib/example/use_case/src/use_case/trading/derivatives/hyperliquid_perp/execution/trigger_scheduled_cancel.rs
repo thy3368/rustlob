@@ -46,21 +46,24 @@ pub struct TriggerScheduledCancelChanges {
 }
 
 impl ReplayableChanges for TriggerScheduledCancelChanges {
-    fn to_replayable_events(&self) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
+    fn to_replayable_events(
+        &self,
+        metadata: common_entity::ReplayEventMetadata,
+    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             1 + self.canceled_spot_orders.len()
                 + self.changed_spot_balances.len()
                 + self.canceled_perp_orders.len(),
         );
-        events.push(self.changed_schedule.to_replayable_event()?);
+        events.push(self.changed_schedule.to_replayable_event(metadata)?);
         for pair in &self.canceled_spot_orders {
-            events.push(pair.to_replayable_event()?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         for pair in &self.changed_spot_balances {
-            events.push(pair.to_replayable_event()?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         for pair in &self.canceled_perp_orders {
-            events.push(pair.to_replayable_event()?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         Ok(events)
     }
@@ -345,7 +348,7 @@ mod tests {
         assert!(changes.changed_spot_balances[0].after.available() > Decimal::ZERO);
         assert_eq!(
             changes
-                .to_replayable_events()
+                .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
                 .expect("events should project")
                 .len(),
             4
