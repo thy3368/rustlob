@@ -1,4 +1,4 @@
-use common_entity::{ExecutionError, ExecutionResult, StateSink, StateSource, UseCaseExecutor};
+use common_entity::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 use example_core_use_case::{
     TriggerScheduledCancelChanges, TriggerScheduledCancelCmd, TriggerScheduledCancelError,
     TriggerScheduledCancelUseCase,
@@ -6,24 +6,21 @@ use example_core_use_case::{
 
 pub fn execute_trigger_scheduled_cancel<OB>(
     command: &common_entity::LogEntry<TriggerScheduledCancelCmd>,
-    outbound: &OB,
+    outbound: &mut OB,
 ) -> Result<
-    ExecutionResult<TriggerScheduledCancelChanges>,
-    ExecutionError<
+    TriggerScheduledCancelChanges,
+    ExecutionErrorV3<
         TriggerScheduledCancelError,
-        <OB as StateSink<TriggerScheduledCancelUseCase>>::Error,
+        <OB as StateSourceV3<TriggerScheduledCancelUseCase>>::Error,
+        <OB as StateSinkV3<TriggerScheduledCancelUseCase>>::Error,
     >,
 >
 where
-    OB: StateSource<
-            TriggerScheduledCancelUseCase,
-            Error = <OB as StateSink<TriggerScheduledCancelUseCase>>::Error,
-        > + StateSink<TriggerScheduledCancelUseCase>,
+    OB: StateSourceV3<TriggerScheduledCancelUseCase> + StateSinkV3<TriggerScheduledCancelUseCase>,
 {
-    UseCaseExecutor.execute::<TriggerScheduledCancelUseCase, OB, OB>(
+    UseCaseExecutorV3.execute::<TriggerScheduledCancelUseCase, OB>(
         &TriggerScheduledCancelUseCase,
         command,
-        outbound,
         outbound,
     )
 }
@@ -52,7 +49,7 @@ mod tests {
         batches: Mutex<Vec<Vec<ReplayableDomainEvent>>>,
     }
 
-    impl StateSource<TriggerScheduledCancelUseCase> for FakeOutbound {
+    impl StateSourceV3<TriggerScheduledCancelUseCase> for FakeOutbound {
         type Error = FakeError;
 
         fn load_given_state(
@@ -63,19 +60,18 @@ mod tests {
         }
     }
 
-    impl StateSink<TriggerScheduledCancelUseCase> for FakeOutbound {
+    impl StateSinkV3<TriggerScheduledCancelUseCase> for FakeOutbound {
         type Error = FakeError;
 
-        fn persist(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-            self.record(events)
-        }
-
-        fn replay(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-            self.record(events)
-        }
-
-        fn publish(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-            self.record(events)
+        fn replay(&mut self, changed: &TriggerScheduledCancelChanges) -> Result<(), Self::Error> {
+            use common_entity::ReplayableEntityChanges;
+            self.record(
+                &changed
+                    .replayable_events()
+                    .into_iter()
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
         }
     }
 
@@ -118,20 +114,16 @@ mod tests {
                 now_ms: NOW_MS,
             },
         );
-        let outbound = FakeOutbound::due();
+        let mut outbound = FakeOutbound::due();
 
-        let result = execute_trigger_scheduled_cancel(&command, &outbound)
+        let result = execute_trigger_scheduled_cancel(&command, &mut outbound)
             .expect("到期计划应通过共享执行器触发");
 
-        assert_eq!(result.changes.changed_schedule.after.cancel_at_ms(), None);
-        assert_eq!(result.events.len(), 1);
-        assert_eq!(result.events[0].lsn, 9);
-        assert_eq!(result.events[0].logical_ts, NOW_MS);
+        assert_eq!(result.changed_schedule.after.cancel_at_ms(), None);
         let batches = outbound
             .batches
             .lock()
             .expect("test mutex should remain healthy");
-        assert_eq!(batches.len(), 3);
-        assert!(batches.windows(2).all(|pair| pair[0] == pair[1]));
+        assert_eq!(batches.len(), 1);
     }
 }

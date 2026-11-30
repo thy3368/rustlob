@@ -1,21 +1,16 @@
 use std::collections::HashMap;
-use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, LogEntry, LogEntrySequencer, ReplayableDomainEvent, Shard, StateSink, StateSource,
+    Entity, LogEntry, ReplayableDomainEvent, ReplayableEntityChanges, StateSinkV3, StateSourceV3,
 };
 use example_core_use_case::{
-    BalanceV2, BalanceV2Command, DueScheduledCancelSource, PartyId, PerpOrderV3, PerpOrderV3Event,
+    BalanceV2, DueScheduledCancelSource, PartyId, PerpOrderV3, ScheduleHyperliquidCancelChanges,
     ScheduleHyperliquidCancelCmd, ScheduleHyperliquidCancelState, ScheduleHyperliquidCancelUseCase,
-    ScheduledCancel, SpotOrderStatus, SpotOrderV7, SpotOrderV7Command, TriggerScheduledCancelCmd,
-    TriggerScheduledCancelState, TriggerScheduledCancelUseCase,
+    ScheduledCancel, SpotOrderStatus, SpotOrderV7, TriggerScheduledCancelChanges,
+    TriggerScheduledCancelCmd, TriggerScheduledCancelState, TriggerScheduledCancelUseCase,
 };
-use rust_decimal::Decimal;
 use thiserror::Error;
-
-use crate::shared::event_string_field;
 
 #[derive(Debug, Clone)]
 struct State {
@@ -152,7 +147,7 @@ impl DueScheduledCancelSource for HyperliquidScheduleCancelInMemoryOutbound {
     }
 }
 
-impl StateSource<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSourceV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn load_given_state(
@@ -170,7 +165,7 @@ impl StateSource<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancel
     }
 }
 
-impl StateSource<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSourceV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn load_given_state(
@@ -219,207 +214,63 @@ fn is_terminal(status: SpotOrderStatus) -> bool {
     )
 }
 
-macro_rules! impl_sink {
-    ($use_case:ty) => {
-        impl StateSink<$use_case> for HyperliquidScheduleCancelInMemoryOutbound {
-            type Error = HyperliquidScheduleCancelOutboundError;
+impl StateSinkV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+    type Error = HyperliquidScheduleCancelOutboundError;
 
-            fn persist(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-                self.lock()?.persisted_events.extend(events.iter().cloned());
-                Ok(())
-            }
+    fn replay(&mut self, changed: &ScheduleHyperliquidCancelChanges) -> Result<(), Self::Error> {
+        let events = changed.replayable_events();
+        let mut state = self.lock()?;
+        let mut next = state.clone();
+        let after = &changed.changed_schedule.after;
+        next.schedules
+            .insert(after.party_id().clone(), after.clone());
+        next.persisted_events
+            .extend(events.iter().map(|event| (*event).clone()));
+        next.published_events.extend(events.into_iter().cloned());
+        *state = next;
+        Ok(())
+    }
+}
 
-            fn replay(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-                let mut state = self.lock()?;
-                let mut next = state.clone();
-                replay_events(&mut next, events)?;
-                *state = next;
-                Ok(())
-            }
+impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+    type Error = HyperliquidScheduleCancelOutboundError;
 
-            fn publish(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
-                self.lock()?.published_events.extend(events.iter().cloned());
-                Ok(())
-            }
+    fn replay(&mut self, changed: &TriggerScheduledCancelChanges) -> Result<(), Self::Error> {
+        let events = changed.replayable_events();
+        let mut state = self.lock()?;
+        let mut next = state.clone();
+        let schedule = &changed.changed_schedule.after;
+        next.schedules
+            .insert(schedule.party_id().clone(), schedule.clone());
+        for pair in &changed.canceled_spot_orders {
+            next.spot_orders
+                .insert(pair.after.entity_id(), pair.after.clone());
         }
-    };
-}
-
-impl_sink!(ScheduleHyperliquidCancelUseCase);
-impl_sink!(TriggerScheduledCancelUseCase);
-
-fn replay_events(
-    state: &mut State,
-    events: &[ReplayableDomainEvent],
-) -> Result<(), HyperliquidScheduleCancelOutboundError> {
-    for event in events {
-        if event.entity_type == ScheduledCancel::entity_type() {
-            replay_schedule(state, event)?;
-        } else if event.entity_type == SpotOrderV7::entity_type() {
-            let order = state
-                .spot_orders
-                .get_mut(&event.entity_id)
-                .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-            check_version(event, order.order_base().lsn)?;
-            let command = LogEntrySequencer::from_metadata_with_topic_at(
-                order.topic(),
-                order.partition(),
-                event.lsn,
-                event.command_index,
-                event.logical_ts,
-                0,
-                0,
-                order.party_id(),
-                SpotOrderV7Command::Cancel,
-            );
-            let after = FsmV2::transition(&*order, command).map_err(|error| {
-                HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
-            })?;
-            *order = after;
-        } else if event.entity_type == PerpOrderV3::entity_type() {
-            let order = state
-                .perp_orders
-                .get_mut(&event.entity_id)
-                .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-            check_version(event, order.comon_order.lsn)?;
-            let command = LogEntrySequencer::from_metadata_at(
-                event.lsn,
-                event.command_index,
-                event.logical_ts,
-                0,
-                0,
-                order.comon_order.owner.to_string(),
-                PerpOrderV3Event::Cancel {
-                    timestamp: event.logical_ts,
-                    lsn: event.lsn,
-                },
-            );
-            let after = FsmV2::transition(&*order, command).map_err(|error| {
-                HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
-            })?;
-            *order = after;
-        } else if event.entity_type == BalanceV2::entity_type() {
-            replay_balance(state, event)?;
-        } else {
-            return Err(HyperliquidScheduleCancelOutboundError::EventDecodeFailed);
+        for pair in &changed.changed_spot_balances {
+            next.balances
+                .insert(pair.after.entity_id(), pair.after.clone());
         }
+        for pair in &changed.canceled_perp_orders {
+            next.perp_orders
+                .insert(pair.after.entity_id(), pair.after.clone());
+        }
+        next.persisted_events
+            .extend(events.iter().map(|event| (*event).clone()));
+        next.published_events.extend(events.into_iter().cloned());
+        *state = next;
+        Ok(())
     }
-    Ok(())
-}
-
-fn replay_schedule(
-    state: &mut State,
-    event: &ReplayableDomainEvent,
-) -> Result<(), HyperliquidScheduleCancelOutboundError> {
-    let party_id = event_string_field(event, "party_id")
-        .map(PartyId::from)
-        .or_else(|| {
-            state
-                .schedules
-                .keys()
-                .find(|party_id| {
-                    common_entity::stable_string_entity_id(party_id.as_ref()) == event.entity_id
-                })
-                .cloned()
-        })
-        .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-    let schedule = state
-        .schedules
-        .entry(party_id.clone())
-        .or_insert_with(|| ScheduledCancel::new(party_id));
-    check_version(event, schedule.version())?;
-    if event_string_field(event, "trigger_count").is_some() {
-        schedule.trigger(event.logical_ts).map_err(|error| {
-            HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
-        })?;
-    } else {
-        let deadline = event_string_field(event, "cancel_at_ms")
-            .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-        let deadline = if deadline.is_empty() {
-            None
-        } else {
-            Some(
-                deadline
-                    .parse()
-                    .map_err(|_| HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?,
-            )
-        };
-        schedule
-            .replace(deadline, event.logical_ts)
-            .map_err(|error| {
-                HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
-            })?;
-    }
-    Ok(())
-}
-
-fn replay_balance(
-    state: &mut State,
-    event: &ReplayableDomainEvent,
-) -> Result<(), HyperliquidScheduleCancelOutboundError> {
-    let balance = state
-        .balances
-        .get_mut(&event.entity_id)
-        .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-    check_version(event, balance.version())?;
-    let available = decimal_field(event, "available")?;
-    let frozen = decimal_field(event, "frozen")?;
-    let unfreeze = available
-        .checked_sub(balance.available())
-        .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-    let command = LogEntrySequencer::from_metadata_with_topic_at(
-        balance.topic(),
-        balance.partition(),
-        event.lsn,
-        event.command_index,
-        event.logical_ts,
-        0,
-        0,
-        balance.party_id().to_string(),
-        BalanceV2Command::UnfreezeAndPay {
-            unfreeze_amount: unfreeze,
-            payment_amount: Decimal::ZERO,
-        },
-    );
-    let after = FsmV2::transition(&*balance, command)
-        .map_err(|error| HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string()))?;
-    *balance = after;
-    if balance.available() != available || balance.frozen() != frozen {
-        return Err(HyperliquidScheduleCancelOutboundError::EventDecodeFailed);
-    }
-    Ok(())
-}
-
-fn decimal_field(
-    event: &ReplayableDomainEvent,
-    name: &'static str,
-) -> Result<Decimal, HyperliquidScheduleCancelOutboundError> {
-    let value = event_string_field(event, name)
-        .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
-    Decimal::from_str(&value).map_err(|_| HyperliquidScheduleCancelOutboundError::EventDecodeFailed)
-}
-
-fn check_version(
-    event: &ReplayableDomainEvent,
-    actual: u64,
-) -> Result<(), HyperliquidScheduleCancelOutboundError> {
-    if actual != event.previous_lsn {
-        return Err(HyperliquidScheduleCancelOutboundError::StaleEvent {
-            entity_id: event.entity_id,
-            expected: event.previous_lsn,
-            actual,
-        });
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{LogEntrySequencer, UseCaseExecutor};
+    use common_entity::fsm_v2::Fsm as FsmV2;
+    use common_entity::{LogEntrySequencer, Shard, UseCaseExecutorV3};
     use example_core_use_case::account::coin::Coin;
     use example_core_use_case::account::symbol::Symbol;
     use example_core_use_case::common::common_order::OrderBase;
-    use example_core_use_case::{OrderSide, ScheduleHyperliquidCancelCmd};
+    use example_core_use_case::{OrderSide, ScheduleHyperliquidCancelCmd, SpotOrderV7Command};
+    use rust_decimal::Decimal;
 
     use super::*;
 
@@ -447,7 +298,7 @@ mod tests {
 
     #[test]
     fn setting_and_triggering_share_one_authoritative_store() {
-        let outbound = HyperliquidScheduleCancelInMemoryOutbound::default();
+        let mut outbound = HyperliquidScheduleCancelInMemoryOutbound::default();
         let spot = SpotOrderV7::from_record(order_base(11, OrderSide::Buy))
             .expect("spot fixture should be valid");
         let release = {
@@ -501,12 +352,11 @@ mod tests {
                 now_ms: NOW_MS,
             },
         );
-        UseCaseExecutor
-            .execute::<ScheduleHyperliquidCancelUseCase, _, _>(
+        UseCaseExecutorV3
+            .execute::<ScheduleHyperliquidCancelUseCase, _>(
                 &ScheduleHyperliquidCancelUseCase,
                 &schedule,
-                &outbound,
-                &outbound,
+                &mut outbound,
             )
             .expect("schedule should persist and replay");
         assert_eq!(
@@ -531,12 +381,11 @@ mod tests {
                 now_ms: DUE_MS,
             },
         );
-        UseCaseExecutor
-            .execute::<TriggerScheduledCancelUseCase, _, _>(
+        UseCaseExecutorV3
+            .execute::<TriggerScheduledCancelUseCase, _>(
                 &TriggerScheduledCancelUseCase,
                 &trigger,
-                &outbound,
-                &outbound,
+                &mut outbound,
             )
             .expect("due schedule should atomically cancel all orders");
 

@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCase,
+    UpdatedEntityPair, UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -58,6 +58,20 @@ pub struct MatchHyperliquidPerpOrderChanges {
     pub updated_taker_order: UpdatedEntityPair<PerpOrderV3>,
 }
 
+impl common_entity::ReplayableEntityChanges for MatchHyperliquidPerpOrderChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        let mut events = Vec::new();
+        for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
+            events.extend(common_entity::Entity::replay_events(trade));
+            events.extend(common_entity::Entity::replay_events(&maker.after));
+        }
+        events.extend(common_entity::Entity::replay_events(
+            &self.updated_taker_order.after,
+        ));
+        events
+    }
+}
+
 impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
     fn to_replayable_events(
         &self,
@@ -81,7 +95,7 @@ impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
     }
 }
 
-impl UseCase for MatchHyperliquidPerpOrderUseCase {
+impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
     type Command = LogEntry<MatchHyperliquidPerpOrderCmd>;
     type StateGiven = MatchHyperliquidPerpOrderState;
     type Error = MatchHyperliquidPerpOrderError;

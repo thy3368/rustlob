@@ -69,4 +69,14 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
         self.compute_state_changed_only(cmd, state_given)
             .map_err(UseCaseComputeError::Business)
     }
+
+    fn compute_state_changed(
+        &self,
+        cmd: &Self::Command,
+        state_given: &Self::StateGiven,
+    ) -> Result<Self::StateChanged, Self::Error> {
+        self.check_command(cmd)?;
+        self.validate_state_given(cmd, state_given)?;
+        self.compute_state_changed_only(cmd, state_given)
+    }
 }

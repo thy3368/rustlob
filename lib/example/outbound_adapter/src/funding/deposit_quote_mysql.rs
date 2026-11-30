@@ -1,7 +1,9 @@
 use common_entity::{
-    LogEntry, ReplayableDomainEvent, StateDiff, StateSink, StateSource, stable_string_entity_id,
+    Entity, LogEntry, ReplayableDomainEvent, StateSinkV3, StateSourceV3, stable_string_entity_id,
 };
-use example_core_use_case::{BalanceV2, DepositQuoteCmd, DepositQuoteState, DepositQuoteUseCase};
+use example_core_use_case::{
+    BalanceV2, DepositQuoteChanges, DepositQuoteCmd, DepositQuoteState, DepositQuoteUseCase,
+};
 use mysql::prelude::Queryable;
 
 use crate::shared::{
@@ -21,7 +23,7 @@ impl MySqlDepositQuoteOutbound {
     }
 }
 
-impl StateSource<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
+impl StateSourceV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn load_given_state(
@@ -57,10 +59,11 @@ impl StateSource<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
     }
 }
 
-impl StateSink<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
-    type Error = DepositQuoteOutboundError;
-
-    fn persist(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
+impl MySqlDepositQuoteOutbound {
+    fn persist_events(
+        &self,
+        events: &[ReplayableDomainEvent],
+    ) -> Result<(), DepositQuoteOutboundError> {
         let mut conn = self.store.pool.get_conn().map_err(map_mysql_error)?;
 
         for event in events {
@@ -115,7 +118,10 @@ impl StateSink<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
         Ok(())
     }
 
-    fn replay(&self, events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
+    fn replay_events(
+        &self,
+        events: &[ReplayableDomainEvent],
+    ) -> Result<(), DepositQuoteOutboundError> {
         let mut conn = self.store.pool.get_conn().map_err(map_mysql_error)?;
 
         for event in events {
@@ -154,7 +160,7 @@ impl StateSink<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
         Ok(())
     }
 
-    fn publish(&self, _events: &[ReplayableDomainEvent]) -> Result<(), Self::Error> {
+    fn publish_events(&self) -> Result<(), DepositQuoteOutboundError> {
         let mut conn = self.store.pool.get_conn().map_err(map_mysql_error)?;
         conn.query_drop(format!(
             "UPDATE {EVENT_TABLE}
@@ -163,5 +169,16 @@ impl StateSink<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
         ))
         .map_err(map_mysql_error)?;
         Ok(())
+    }
+}
+
+impl StateSinkV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
+    type Error = DepositQuoteOutboundError;
+
+    fn replay(&mut self, changed: &DepositQuoteChanges) -> Result<(), Self::Error> {
+        let events = changed.updated_quote_balance.after.replay_events();
+        self.persist_events(events)?;
+        self.replay_events(events)?;
+        self.publish_events()
     }
 }

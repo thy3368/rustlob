@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use common_entity::{
-    LogEntry, ReplayableChanges, ReplayableDomainEvent, StateDiff, TrackDiff, UseCase,
-};
+use common_entity::{LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UseCaseV3};
 use example_core_entity::TradeBase;
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::spot::SpotTradeV3;
@@ -50,6 +48,15 @@ pub struct GenerateSpotKlinesFromHistoricalTradesChanges {
     pub created_klines: Vec<SpotKline>,
 }
 
+impl common_entity::ReplayableEntityChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.created_klines
+            .iter()
+            .flat_map(common_entity::Entity::replay_events)
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GenerateSpotKlinesFromHistoricalTradesUseCase;
 
@@ -65,7 +72,7 @@ impl ReplayableChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
     }
 }
 
-impl UseCase for GenerateSpotKlinesFromHistoricalTradesUseCase {
+impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
     type Command = LogEntry<GenerateSpotKlinesFromHistoricalTradesCmd>;
     type StateGiven = GenerateSpotKlinesFromHistoricalTradesState;
     type Error = GenerateSpotKlinesFromHistoricalTradesError;
@@ -165,16 +172,6 @@ impl UseCase for GenerateSpotKlinesFromHistoricalTradesUseCase {
             ));
         }
         Ok(GenerateSpotKlinesFromHistoricalTradesChanges { created_klines })
-    }
-}
-
-impl StateDiff for GenerateSpotKlinesFromHistoricalTradesUseCase {
-    type StateDiff = GenerateSpotKlinesFromHistoricalTradesChanges;
-    fn do_compute_state_diff(
-        _given: Self::StateGiven,
-        after: Self::StateChanged,
-    ) -> Result<Self::StateDiff, Self::Error> {
-        Ok(after)
     }
 }
 

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, Shard,
-    StateDiff, UpdatedEntityPair, UseCase,
+    UpdatedEntityPair, UseCaseV3,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{
@@ -43,6 +43,13 @@ pub struct TriggerScheduledCancelChanges {
     pub changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>>,
     pub canceled_perp_orders: Vec<UpdatedEntityPair<PerpOrderV3>>,
     pub trigger_count_today: u8,
+    events: Vec<ReplayableDomainEvent>,
+}
+
+impl common_entity::ReplayableEntityChanges for TriggerScheduledCancelChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.events.iter().collect()
+    }
 }
 
 impl ReplayableChanges for TriggerScheduledCancelChanges {
@@ -100,7 +107,7 @@ pub enum TriggerScheduledCancelError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TriggerScheduledCancelUseCase;
 
-impl UseCase for TriggerScheduledCancelUseCase {
+impl UseCaseV3 for TriggerScheduledCancelUseCase {
     type Command = LogEntry<TriggerScheduledCancelCmd>;
     type StateGiven = TriggerScheduledCancelState;
     type Error = TriggerScheduledCancelError;
@@ -212,24 +219,21 @@ impl UseCase for TriggerScheduledCancelUseCase {
             canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
         }
 
-        Ok(TriggerScheduledCancelChanges {
+        let mut changed = TriggerScheduledCancelChanges {
             changed_schedule: UpdatedEntityPair::new(schedule_before, schedule_after),
             canceled_spot_orders,
             changed_spot_balances,
             canceled_perp_orders,
             trigger_count_today,
-        })
-    }
-}
-
-impl StateDiff for TriggerScheduledCancelUseCase {
-    type StateDiff = TriggerScheduledCancelChanges;
-
-    fn do_compute_state_diff(
-        _state_given: Self::StateGiven,
-        state_changed: Self::StateChanged,
-    ) -> Result<Self::StateDiff, Self::Error> {
-        Ok(state_changed)
+            events: Vec::new(),
+        };
+        changed.events =
+            changed.to_replayable_events(common_entity::ReplayEventMetadata::from_log_attr(cmd))?;
+        for (index, event) in changed.events.iter_mut().enumerate() {
+            event.command_index = u32::try_from(index)
+                .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
+        }
+        Ok(changed)
     }
 }
 

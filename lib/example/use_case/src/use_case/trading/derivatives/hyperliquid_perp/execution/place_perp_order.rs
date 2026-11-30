@@ -1,6 +1,6 @@
 use common_entity::{
     EntityError, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UpdatedEntityPair,
-    UseCase,
+    UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -86,6 +86,18 @@ pub struct PlaceHyperliquidPerpOrderChanges {
     pub updated_margin_balance: Option<UpdatedEntityPair<BalanceV2>>,
 }
 
+impl common_entity::ReplayableEntityChanges for PlaceHyperliquidPerpOrderChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        let mut events: Vec<_> = common_entity::Entity::replay_events(&self.created_order)
+            .iter()
+            .collect();
+        if let Some(balance) = &self.updated_margin_balance {
+            events.extend(common_entity::Entity::replay_events(&balance.after));
+        }
+        events
+    }
+}
+
 impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
     fn to_replayable_events(
         &self,
@@ -103,7 +115,7 @@ impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
     }
 }
 
-impl UseCase for PlaceHyperliquidPerpOrderUseCase {
+impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
     type Command = LogEntry<PlaceHyperliquidPerpOrderCmd>;
     type StateGiven = PlaceHyperliquidPerpOrderState;
     type Error = PlaceHyperliquidPerpOrderError;

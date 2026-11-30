@@ -1,6 +1,6 @@
 use common_entity::{
-    EntityError, LogEntry, ReplayableChanges, ReplayableDomainEvent, StateDiff, TrackDiff,
-    UpdatedEntityPair, UseCase,
+    EntityError, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UpdatedEntityPair,
+    UseCaseV3,
 };
 use example_core_entity::{PartyId, ScheduledCancel, ScheduledCancelError};
 use thiserror::Error;
@@ -25,6 +25,13 @@ pub struct ScheduleHyperliquidCancelState {
 pub struct ScheduleHyperliquidCancelChanges {
     pub changed_schedule: UpdatedEntityPair<ScheduledCancel>,
     pub replaced_cancel_at_ms: Option<u64>,
+    events: Vec<ReplayableDomainEvent>,
+}
+
+impl common_entity::ReplayableEntityChanges for ScheduleHyperliquidCancelChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.events.iter().collect()
+    }
 }
 
 impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
@@ -41,6 +48,8 @@ impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ScheduleHyperliquidCancelError {
+    #[error(transparent)]
+    Entity(#[from] EntityError),
     #[error("scheduled cancel must be at least five seconds in the future")]
     TooSoon,
     #[error("scheduled cancel timestamp overflow")]
@@ -56,7 +65,7 @@ pub enum ScheduleHyperliquidCancelError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ScheduleHyperliquidCancelUseCase;
 
-impl UseCase for ScheduleHyperliquidCancelUseCase {
+impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
     type Command = LogEntry<ScheduleHyperliquidCancelCmd>;
     type StateGiven = ScheduleHyperliquidCancelState;
     type Error = ScheduleHyperliquidCancelError;
@@ -99,21 +108,19 @@ impl UseCase for ScheduleHyperliquidCancelUseCase {
         let before = state.scheduled_cancel.clone();
         let mut after = before.clone();
         let replaced_cancel_at_ms = after.replace(cmd.cancel_at_ms, cmd.now_ms)?;
-        Ok(ScheduleHyperliquidCancelChanges {
+        let mut changed = ScheduleHyperliquidCancelChanges {
             changed_schedule: UpdatedEntityPair { before, after },
             replaced_cancel_at_ms,
-        })
-    }
-}
-
-impl StateDiff for ScheduleHyperliquidCancelUseCase {
-    type StateDiff = ScheduleHyperliquidCancelChanges;
-
-    fn do_compute_state_diff(
-        _state_given: Self::StateGiven,
-        state_changed: Self::StateChanged,
-    ) -> Result<Self::StateDiff, Self::Error> {
-        Ok(state_changed)
+            events: Vec::new(),
+        };
+        changed.events = match changed
+            .to_replayable_events(common_entity::ReplayEventMetadata::from_log_attr(cmd))
+        {
+            Ok(events) => events,
+            Err(EntityError::NoChangesDetected) => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(changed)
     }
 }
 

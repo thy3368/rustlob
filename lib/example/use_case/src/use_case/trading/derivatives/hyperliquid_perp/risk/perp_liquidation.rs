@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use common_entity::{
-    EntityError, LogEntry, ReplayEventMetadata, ReplayableChanges, ReplayableDomainEvent, UseCase,
+    EntityError, LogEntry, ReplayEventMetadata, ReplayableChanges, ReplayableDomainEvent, UseCaseV3,
 };
 use example_core_entity::clearinghouse::perp_clearinghouse_state_v3::PerpClearinghouseStateV3;
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,18 @@ pub enum PlaceOnlySpotOrderV3AfterChanges {
     },
 }
 
+impl common_entity::ReplayableEntityChanges for PlaceOnlySpotOrderV3AfterChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        match self {
+            Self::Orders { orders, .. } => orders
+                .iter()
+                .flat_map(common_entity::ReplayableEntityChanges::replayable_events)
+                .collect(),
+            Self::NoAction | Self::Adl { .. } | Self::Backstop { .. } => Vec::new(),
+        }
+    }
+}
+
 /// 现货改单所需的 authoritative 状态快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiquidationState {
@@ -49,7 +61,7 @@ pub struct LiquidationState {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PerpLiquidation;
 
-impl UseCase for PerpLiquidation {
+impl UseCaseV3 for PerpLiquidation {
     type Command = LogEntry<LiquidationCmd>;
     type StateGiven = LiquidationState;
     type Error = LiquidationError;

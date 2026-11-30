@@ -10,7 +10,6 @@ pub use broker::{
 pub use errors::{
     DepositQuoteOutboundError, PlaceOrderOutboundError, StoreError, WithdrawQuoteOutboundError,
 };
-pub(crate) use event_decode::{event_identity_field, event_string_field, event_u64_field};
 pub(crate) use mysql_params::{named_params, optional_string_param, optional_u64_param};
 
 pub use crate::database::in_memory_store::InMemoryStore;

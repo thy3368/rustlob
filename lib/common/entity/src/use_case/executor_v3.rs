@@ -42,6 +42,7 @@ impl UseCaseExecutorV3 {
     >
     where
         F: UseCaseV3,
+        F::StateChanged: ReplayableEntityChanges,
         OB: StateSourceV3<F> + StateSinkV3<F>,
     {
         use_case

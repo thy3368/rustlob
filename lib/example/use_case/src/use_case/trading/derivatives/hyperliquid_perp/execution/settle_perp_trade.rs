@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCase,
+    UpdatedEntityPair, UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -60,6 +60,25 @@ pub struct SettleHyperliquidPerpTradeChanges {
     pub changed_trades: Vec<UpdatedEntityPair<PerpTradeV3>>,
 }
 
+impl common_entity::ReplayableEntityChanges for SettleHyperliquidPerpTradeChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.changed_positions
+            .iter()
+            .flat_map(|pair| common_entity::Entity::replay_events(&pair.after))
+            .chain(
+                self.changed_margin_balances
+                    .iter()
+                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
+            )
+            .chain(
+                self.changed_trades
+                    .iter()
+                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
+            )
+            .collect()
+    }
+}
+
 impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
     fn to_replayable_events(
         &self,
@@ -87,7 +106,7 @@ impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
     }
 }
 
-impl UseCase for SettleHyperliquidPerpTradeUseCase {
+impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
     type Command = LogEntry<SettleHyperliquidPerpTradeCmd>;
     type StateGiven = SettleHyperliquidPerpTradeState;
     type Error = SettleHyperliquidPerpTradeError;
@@ -273,7 +292,7 @@ fn map_balance_error(error: BalanceV2Error) -> SettleHyperliquidPerpTradeError {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{LogEntrySequencer, ReplayableChanges, UseCase};
+    use common_entity::{LogEntrySequencer, ReplayableChanges, UseCaseV3};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::{

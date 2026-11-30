@@ -26,9 +26,6 @@ pub use use_case::entity_changes_v3::{
     CreatedEntityEvent, ReplayableEntityChanges, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
-pub use use_case::executor::{
-    ExecutionError, ExecutionResult, StateSink, StateSource, UseCaseExecutor,
-};
 pub use use_case::executor_v3::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 pub use use_case::log_entry::LogEntry;
 pub use use_case::log_entry_repo::LogEntryRepo;
@@ -38,15 +35,6 @@ pub use use_case::query::{
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
 pub use use_case::support::{ReplayableChanges, UpdatedEntityPair};
-/// 文档首选称呼：带 replay / persist / audit case truth 扩展的多聚合 use case。
-///
-/// 这是 `core.use_case` 层多聚合 `use-case family` 的 before/after case truth 扩展称呼。
-pub use use_case::use_case_v2::StateDiff as MultiAggregateUseCaseBeforeAfter;
-/// 文档首选称呼：多聚合 `use-case family` 的最低实现契约。
-///
-/// 这是 `core.use_case` 层多聚合 `use-case family` 的最低实现契约称呼。
-pub use use_case::use_case_v2::UseCase as MultiAggregateUseCaseUnchecked;
-pub use use_case::use_case_v2::{StateDiff, UseCase};
 pub use use_case::use_case_v3::{
     UseCaseComputeError, UseCaseComputeOutcome, UseCaseContractError, UseCaseV3,
 };

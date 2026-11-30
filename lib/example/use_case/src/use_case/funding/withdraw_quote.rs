@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, Shard,
-    StateDiff, TrackDiff, UpdatedEntityPair, UseCase,
+    Entity, EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent,
+    Shard, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -47,10 +47,20 @@ impl ReplayableChanges for WithdrawQuoteChanges {
     }
 }
 
+impl common_entity::ReplayableEntityChanges for WithdrawQuoteChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.updated_quote_balance
+            .after
+            .replay_events()
+            .iter()
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WithdrawQuoteUseCase;
 
-impl UseCase for WithdrawQuoteUseCase {
+impl UseCaseV3 for WithdrawQuoteUseCase {
     type Command = LogEntry<WithdrawQuoteCmd>;
     type StateGiven = WithdrawQuoteState;
     type Error = WithdrawQuoteError;
@@ -111,16 +121,6 @@ impl WithdrawQuoteUseCase {
         "Treasury"
     }
 }
-impl StateDiff for WithdrawQuoteUseCase {
-    type StateDiff = WithdrawQuoteChanges;
-    fn do_compute_state_diff(
-        _: WithdrawQuoteState,
-        changed: Self::StateChanged,
-    ) -> Result<Self::StateDiff, Self::Error> {
-        Ok(changed)
-    }
-}
-
 fn map_balance_error(error: BalanceV2Error) -> WithdrawQuoteError {
     match error {
         BalanceV2Error::InvalidAmount => WithdrawQuoteError::InvalidAmount,
@@ -226,7 +226,7 @@ mod tests {
                 amount: 200,
             },
         );
-        let changes = use_case.compute_state_diff(&command, sample_state())?;
+        let changes = use_case.compute_state_changed(&command, &sample_state())?;
         let events = changes
             .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
             .map_err(|_| WithdrawQuoteError::ArithmeticOverflow)?;

@@ -1,5 +1,5 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntry, LogEntrySequencer, Shard, UseCase};
+use common_entity::{LogEntry, LogEntrySequencer, Shard, UseCaseV3};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -111,6 +111,26 @@ pub struct UnFreezeSpotOrderV2AfterChanges {
     pub seller_quote_balance_after: BalanceV2,
 }
 
+impl common_entity::ReplayableEntityChanges for UnFreezeSpotOrderV2AfterChanges {
+    fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
+        let mut events = Vec::new();
+        events.extend(common_entity::Entity::replay_events(&self.trade_after));
+        events.extend(common_entity::Entity::replay_events(
+            &self.buyer_base_balance_after,
+        ));
+        events.extend(common_entity::Entity::replay_events(
+            &self.buyer_quote_balance_after,
+        ));
+        events.extend(common_entity::Entity::replay_events(
+            &self.seller_base_balance_after,
+        ));
+        events.extend(common_entity::Entity::replay_events(
+            &self.seller_quote_balance_after,
+        ));
+        events
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UnFreezeSpotOrderV2Error {
     #[error("trade id must be greater than zero")]
@@ -136,7 +156,7 @@ pub enum UnFreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UnFreeze4SpotOrderV2UseCase;
 
-impl UseCase for UnFreeze4SpotOrderV2UseCase {
+impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
     type Command = LogEntry<UnFreezeSpotOrderV2Cmd>;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = UnFreezeSpotOrderV2Error;

@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, UseCase};
+use common_entity::{LogEntry, UseCaseV3};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
@@ -24,6 +24,14 @@ pub struct UnFreezeSpotOrderV2AfterChanges {
     pub balance_after: BalanceV2,
 }
 
+impl common_entity::ReplayableEntityChanges for UnFreezeSpotOrderV2AfterChanges {
+    fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
+        common_entity::Entity::replay_events(&self.balance_after)
+            .iter()
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum FreezeSpotOrderV2Error {
     #[error("order id must be greater than zero")]
@@ -45,7 +53,7 @@ pub enum FreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Freeze4SpotOrderV2UseCase;
 
-impl UseCase for Freeze4SpotOrderV2UseCase {
+impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
     type Command = LogEntry<UnFreezeSpotOrderV2Cmd>;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
@@ -100,7 +108,7 @@ impl UseCase for Freeze4SpotOrderV2UseCase {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{LogEntrySequencer, UseCase};
+    use common_entity::{LogEntrySequencer, UseCaseV3};
     use example_core_entity::OrderSide;
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;

@@ -1,9 +1,8 @@
+#[cfg(test)]
 use common_entity::ReplayableDomainEvent;
 
-pub(crate) fn event_string_field(
-    event: &ReplayableDomainEvent,
-    field_name: &str,
-) -> Option<String> {
+#[cfg(test)]
+fn event_string_field(event: &ReplayableDomainEvent, field_name: &str) -> Option<String> {
     event.field_changes.iter().find_map(|change| {
         if change.field_name_as_str().ok() != Some(field_name) {
             return None;
@@ -13,7 +12,8 @@ pub(crate) fn event_string_field(
     })
 }
 
-pub(crate) fn event_u64_field(event: &ReplayableDomainEvent, field_name: &str) -> Option<u64> {
+#[cfg(test)]
+fn event_u64_field(event: &ReplayableDomainEvent, field_name: &str) -> Option<u64> {
     event.field_changes.iter().find_map(|change| {
         if change.field_name_as_str().ok() != Some(field_name) {
             return None;
@@ -23,13 +23,6 @@ pub(crate) fn event_u64_field(event: &ReplayableDomainEvent, field_name: &str) -
             .ok()?
             .parse::<u64>()
             .ok()
-    })
-}
-
-pub(crate) fn event_identity_field(event: &ReplayableDomainEvent, field_name: &str) -> Option<u64> {
-    event_u64_field(event, field_name).or_else(|| {
-        event_string_field(event, field_name)
-            .map(|value| common_entity::stable_string_entity_id(value.as_str()))
     })
 }
 

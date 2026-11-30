@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use common_entity::{
     EntityError, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UpdatedEntityPair,
-    UseCase,
+    UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -66,6 +66,25 @@ pub struct SettleHyperliquidPerpFundingChanges {
     pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
 }
 
+impl common_entity::ReplayableEntityChanges for SettleHyperliquidPerpFundingChanges {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.created_fundings
+            .iter()
+            .flat_map(common_entity::Entity::replay_events)
+            .chain(
+                self.changed_positions
+                    .iter()
+                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
+            )
+            .chain(
+                self.changed_margin_balances
+                    .iter()
+                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
+            )
+            .collect()
+    }
+}
+
 impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
     fn to_replayable_events(
         &self,
@@ -89,7 +108,7 @@ impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
     }
 }
 
-impl UseCase for SettleHyperliquidPerpFundingUseCase {
+impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
     type Command = LogEntry<SettleHyperliquidPerpFundingCmd>;
     type StateGiven = SettleHyperliquidPerpFundingState;
     type Error = SettleHyperliquidPerpFundingError;
