@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, Shard,
+    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, Shard,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -17,15 +17,9 @@ pub struct CancelSpotOrderPipeChanges {
 
 impl ReplayableEntityChanges for CancelSpotOrderPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        let mut events: Vec<_> = self
-            .order
-            .after()
-            .replay_events()
-            .last()
-            .into_iter()
-            .collect();
+        let mut events = self.order.replayable_events();
         if let Some(balance) = &self.balance {
-            events.extend(balance.after().replay_events().last());
+            events.extend(balance.replayable_events());
         }
         events
     }
@@ -55,7 +49,7 @@ pub fn cancel_spot_order(
     let release_requirement = order_after
         .terminal_unfreeze_delta(order)
         .map_err(|error| EntityError::Custom(error.to_string()))?;
-    let order = UpdatedEntityEvents::new(order_after);
+    let order = UpdatedEntityEvents::from_transition(order, order_after)?;
 
     let release_amount = release_requirement.amount();
     let balance = if release_amount == Decimal::ZERO {
@@ -81,7 +75,7 @@ pub fn cancel_spot_order(
             },
         );
         let after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
-        Some(UpdatedEntityEvents::new(after))
+        Some(UpdatedEntityEvents::from_transition(balance, after)?)
     };
 
     Ok(CancelSpotOrderPipeChanges { order, balance })

@@ -28,11 +28,11 @@ impl ReplayableEntityChanges for SettleTradesPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.settled_trades
             .iter()
-            .filter_map(|change| change.after().replay_events().last())
+            .flat_map(ReplayableEntityChanges::replayable_events)
             .chain(
                 self.updated_balances
                     .iter()
-                    .filter_map(|change| change.after().replay_events().last()),
+                    .flat_map(ReplayableEntityChanges::replayable_events),
             )
             .collect()
     }
@@ -219,7 +219,10 @@ fn transition_trades(
         );
         let after = FsmV2::transition(trade, command)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        output.push(
+            UpdatedEntityEvents::from_transition(trade, after)
+                .map_err(|cause| error(format!("trade event boundary invalid: {cause}")))?,
+        );
     }
     Ok(output)
 }
@@ -252,7 +255,10 @@ fn transition_balances(
         );
         let after = FsmV2::transition(&balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        output.push(
+            UpdatedEntityEvents::from_transition(&balance, after)
+                .map_err(|cause| error(format!("balance event boundary invalid: {cause}")))?,
+        );
     }
     Ok(output)
 }

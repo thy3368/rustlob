@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, Shard,
+    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, Shard,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -16,14 +16,8 @@ pub struct FreezeSpotOrderPipeChanges {
 
 impl ReplayableEntityChanges for FreezeSpotOrderPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        let mut events: Vec<_> = self
-            .order
-            .after()
-            .replay_events()
-            .last()
-            .into_iter()
-            .collect();
-        events.extend(self.balance.after().replay_events().last());
+        let mut events = self.order.replayable_events();
+        events.extend(self.balance.replayable_events());
         events
     }
 }
@@ -55,7 +49,7 @@ pub fn freeze_spot_order_from(
         SpotOrderV7Command::Freeze,
     );
     let order_after = FsmV2::transition(order, order_command)?;
-    let order_changes = UpdatedEntityEvents::new(order_after);
+    let order_changes = UpdatedEntityEvents::from_transition(order, order_after)?;
     let requirement = order_changes
         .after()
         .taker_freeze_amount()
@@ -82,7 +76,7 @@ pub fn freeze_spot_order_from(
         },
     );
     let balance_after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
-    let balance_changes = UpdatedEntityEvents::new(balance_after);
+    let balance_changes = UpdatedEntityEvents::from_transition(balance, balance_after)?;
 
     Ok(FreezeSpotOrderPipeChanges {
         order: order_changes,

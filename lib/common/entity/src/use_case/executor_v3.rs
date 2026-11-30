@@ -94,11 +94,6 @@ fn validate_events(
                 actual_logical_ts: event.logical_ts,
             });
         }
-        let position = (event.lsn, event.command_index);
-        if previous.is_some_and(|previous| position <= previous) {
-            return Err(UseCaseContractError::EventPositionOutOfOrder { event_index });
-        }
-        previous = Some(position);
         if !keys.insert((
             event.lsn,
             event.command_index,
@@ -112,6 +107,67 @@ fn validate_events(
                 entity_id: event.entity_id,
             });
         }
+        let position = (event.lsn, event.command_index);
+        if previous.is_some_and(|previous| position <= previous) {
+            return Err(UseCaseContractError::EventPositionOutOfOrder { event_index });
+        }
+        previous = Some(position);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{LogEntry, ReplayableDomainEvent};
+
+    fn command() -> LogEntry<()> {
+        LogEntry::new_with_topic(1, 2, 10, 20, 0, 0, String::new(), ())
+    }
+
+    fn event(command_index: u32, entity_id: u64) -> ReplayableDomainEvent {
+        ReplayableDomainEvent::new_at(1, 2, 20, 0, 0, 10, command_index, entity_id, 3, 1)
+    }
+
+    #[test]
+    fn rejects_empty_events() {
+        assert_eq!(
+            validate_events(&command(), &[]),
+            Err(UseCaseContractError::EmptyEvents)
+        );
+    }
+
+    #[test]
+    fn rejects_event_metadata_mismatch() {
+        let mut value = event(0, 1);
+        value.logical_ts = 21;
+        assert!(matches!(
+            validate_events(&command(), &[&value]),
+            Err(UseCaseContractError::EventMetadataMismatch { event_index: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_out_of_order_positions() {
+        let first = event(1, 1);
+        let second = event(0, 2);
+        assert_eq!(
+            validate_events(&command(), &[&first, &second]),
+            Err(UseCaseContractError::EventPositionOutOfOrder { event_index: 1 })
+        );
+    }
+
+    #[test]
+    fn duplicate_key_has_specific_contract_error() {
+        let value = event(0, 1);
+        assert_eq!(
+            validate_events(&command(), &[&value, &value]),
+            Err(UseCaseContractError::DuplicateEventKey {
+                lsn: 10,
+                command_index: 0,
+                entity_type: 3,
+                entity_id: 1,
+            })
+        );
+    }
 }

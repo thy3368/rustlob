@@ -67,13 +67,13 @@ impl ReplayableEntityChanges for MatchSpotOrderPipeChanges {
                 ..
             } => (taker, makers.as_slice(), trades.as_slice()),
             Self::Rejected { taker, .. } => {
-                return taker.after().replay_events().last().into_iter().collect();
+                return taker.replayable_events();
             }
         };
         let mut events = Vec::with_capacity(1 + makers.len() + trades.len());
-        events.extend(taker.after().replay_events().last());
+        events.extend(taker.replayable_events());
         for maker in makers {
-            events.extend(maker.after().replay_events().last());
+            events.extend(maker.replayable_events());
         }
         for trade in trades {
             events.extend(trade.replayable_events());
@@ -305,7 +305,7 @@ fn transition_order(
         command,
     );
     let after = FsmV2::transition(before, command)?;
-    Ok(UpdatedEntityEvents::new(after))
+    UpdatedEntityEvents::from_transition(before, after)
 }
 
 fn create_trade(

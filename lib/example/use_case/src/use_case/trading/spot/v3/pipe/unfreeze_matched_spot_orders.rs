@@ -25,7 +25,7 @@ impl ReplayableEntityChanges for UnfreezeMatchedSpotOrdersPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.updated_balances
             .iter()
-            .filter_map(|change| change.after().replay_events().last())
+            .flat_map(ReplayableEntityChanges::replayable_events)
             .collect()
     }
 }
@@ -282,7 +282,10 @@ fn transition_balances(
         );
         let after = FsmV2::transition(&release.balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        output.push(
+            UpdatedEntityEvents::from_transition(&release.balance, after)
+                .map_err(|cause| error(format!("balance event boundary invalid: {cause}")))?,
+        );
     }
     Ok(output)
 }
@@ -384,7 +387,7 @@ mod tests {
             },
         );
         let after = FsmV2::transition(&before, command).expect("余额解冻应成功");
-        UpdatedEntityEvents::new(after)
+        UpdatedEntityEvents::from_transition(&before, after).expect("事件历史应延续 before")
     }
 
     #[test]
