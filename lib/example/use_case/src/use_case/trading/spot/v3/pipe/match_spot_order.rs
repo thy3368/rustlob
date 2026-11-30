@@ -304,7 +304,7 @@ fn transition_order(
         before.party_id(),
         command,
     );
-    let after = FsmV2::transition_v2(before, command)?;
+    let after = FsmV2::transition(before, command)?;
     Ok(UpdatedEntityEvents::new(after))
 }
 

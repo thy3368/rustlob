@@ -165,7 +165,7 @@ fn create_event_and_freeze_update_have_lifecycle_event_codes() {
     assert_eq!(create_event.domain_event_type, 1);
 
     let frozen = created
-        .transition_v2(sequenced(SpotOrderV7Command::Freeze))
+        .transition(sequenced(SpotOrderV7Command::Freeze))
         .unwrap();
     let freeze_event = frozen.replay_events().last().unwrap();
     assert_eq!(freeze_event.domain_event_type, 2);
@@ -207,7 +207,7 @@ fn admission_rejects_non_matchable_statuses_and_market_maker() {
 fn buy_match_pays_from_fee_reserve_and_sell_match_does_not() {
     let buyer = order(OrderSide::Buy, SpotOrderStatus::Open);
     let buyer = buyer
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::from(2),
@@ -220,7 +220,7 @@ fn buy_match_pays_from_fee_reserve_and_sell_match_does_not() {
 
     let seller = order(OrderSide::Sell, SpotOrderStatus::Open);
     let seller = seller
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsMaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsMaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::from(2),
@@ -238,7 +238,7 @@ fn match_failure_keeps_order_unchanged() {
     let before = subject.clone();
     assert!(
         subject
-            .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+            .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
                 filled_size: Decimal::ONE,
                 quote_notional: Decimal::from(100),
                 quote_fee: Decimal::from(4),
@@ -251,7 +251,7 @@ fn match_failure_keeps_order_unchanged() {
     let before = subject.clone();
     assert!(
         subject
-            .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+            .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
                 filled_size: Decimal::ZERO,
                 quote_notional: Decimal::ZERO,
                 quote_fee: Decimal::ONE,
@@ -267,7 +267,7 @@ fn stale_lsn_keeps_order_unchanged() {
     let before = subject.clone();
     assert!(
         subject
-            .transition_v2(LogEntrySequencer::from_metadata_with_topic(
+            .transition(LogEntrySequencer::from_metadata_with_topic(
                 0,
                 1,
                 3,
@@ -290,7 +290,7 @@ fn stale_lsn_keeps_order_unchanged() {
 fn command_lsn_can_jump_and_be_reused_within_one_command() {
     let subject = order(OrderSide::Buy, SpotOrderStatus::Pending);
     let subject = subject
-        .transition_v2(LogEntrySequencer::from_metadata_with_topic(
+        .transition(LogEntrySequencer::from_metadata_with_topic(
             0,
             1,
             20,
@@ -302,7 +302,7 @@ fn command_lsn_can_jump_and_be_reused_within_one_command() {
         ))
         .unwrap();
     let subject = subject
-        .transition_v2(LogEntrySequencer::from_metadata_with_topic(
+        .transition(LogEntrySequencer::from_metadata_with_topic(
             0,
             1,
             20,
@@ -325,7 +325,7 @@ fn command_lsn_can_jump_and_be_reused_within_one_command() {
 fn taker_tif_controls_final_state() {
     let gtc = order(OrderSide::Buy, SpotOrderStatus::Open);
     let gtc = gtc
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::ZERO,
@@ -340,7 +340,7 @@ fn taker_tif_controls_final_state() {
     let ioc_before = SpotOrderV7::from_record(ioc_record).unwrap();
     let ioc = ioc_before
         .clone()
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::ZERO,
@@ -359,7 +359,7 @@ fn taker_tif_controls_final_state() {
     let alo_before = SpotOrderV7::from_record(alo_record).unwrap();
     let alo = alo_before
         .clone()
-        .transition_v2(sequenced(SpotOrderV7Command::RejectedAsTaker))
+        .transition(sequenced(SpotOrderV7Command::RejectedAsTaker))
         .unwrap();
     assert_eq!(alo.status(), SpotOrderStatus::Rejected);
     assert_eq!(
@@ -373,7 +373,7 @@ fn filled_sell_taker_returns_zero_base_release_requirement() {
     let seller_before = order(OrderSide::Sell, SpotOrderStatus::Open);
     let seller = seller_before
         .clone()
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::from(2),
             quote_notional: Decimal::from(200),
             quote_fee: Decimal::ZERO,
@@ -445,7 +445,7 @@ fn sequenced_commands_emit_stable_event_codes_with_replay_metadata() {
 
     for (subject, command, event_type) in cases {
         let before = subject.clone();
-        let after = subject.transition_v2(sequenced(command)).unwrap();
+        let after = subject.transition(sequenced(command)).unwrap();
         let replay = after.replay_events().last().unwrap();
         assert_eq!(subject, before);
         assert_eq!(replay.t, after.topic());
@@ -464,7 +464,7 @@ fn sequenced_commands_emit_stable_event_codes_with_replay_metadata() {
 fn modify_and_buy_match_replay_all_business_field_changes() {
     let modified = order(OrderSide::Buy, SpotOrderStatus::Open);
     let modified = modified
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(110),
             size: Decimal::from(3),
             tif: Some(OrderTif::Ioc),
@@ -486,7 +486,7 @@ fn modify_and_buy_match_replay_all_business_field_changes() {
 
     let matched = order(OrderSide::Buy, SpotOrderStatus::Open);
     let matched = matched
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::ONE,
@@ -585,7 +585,7 @@ fn sequenced_failures_are_atomic() {
     ];
     for (subject, command) in cases {
         let before = subject.clone();
-        assert!(subject.transition_v2(command).is_err());
+        assert!(subject.transition(command).is_err());
         assert_eq!(subject, before);
     }
 }
@@ -595,7 +595,7 @@ fn pending_cancel_releases_zero_and_exact_fee_reserve_is_allowed() {
     let pending = order(OrderSide::Sell, SpotOrderStatus::Pending);
     let canceled = pending
         .clone()
-        .transition_v2(sequenced(SpotOrderV7Command::Cancel))
+        .transition(sequenced(SpotOrderV7Command::Cancel))
         .unwrap();
     assert_eq!(
         canceled.terminal_unfreeze_delta(&pending).unwrap().amount(),
@@ -604,7 +604,7 @@ fn pending_cancel_releases_zero_and_exact_fee_reserve_is_allowed() {
 
     let buyer = order(OrderSide::Buy, SpotOrderStatus::Open);
     let buyer = buyer
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(100),
             quote_fee: Decimal::from(3),
@@ -634,7 +634,7 @@ fn replay_projection_failure_keeps_order_unchanged() {
             quote_fee: Decimal::ZERO,
         },
     );
-    assert!(subject.transition_v2(command).is_err());
+    assert!(subject.transition(command).is_err());
     assert_eq!(subject, before);
 }
 
@@ -642,7 +642,7 @@ fn replay_projection_failure_keeps_order_unchanged() {
 fn freeze_and_modify_classify_buy_principal_adjustments() {
     let pending = order(OrderSide::Buy, SpotOrderStatus::Pending);
     let open = pending
-        .transition_v2(sequenced(SpotOrderV7Command::Freeze))
+        .transition(sequenced(SpotOrderV7Command::Freeze))
         .unwrap();
     let event = open.replay_events().last().unwrap();
     assert_eq!(
@@ -652,7 +652,7 @@ fn freeze_and_modify_classify_buy_principal_adjustments() {
     assert!(field_names(&event).contains(&"buy_quote_principal_frozen"));
 
     let increased = open
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(100),
             size: Decimal::from(3),
             tif: None,
@@ -665,7 +665,7 @@ fn freeze_and_modify_classify_buy_principal_adjustments() {
     );
 
     let decreased = increased
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(90),
             size: Decimal::from(2),
             tif: None,
@@ -687,7 +687,7 @@ fn pending_modify_is_rejected_without_mutating_order() {
 
     assert!(
         pending
-            .transition_v2(sequenced(SpotOrderV7Command::Modify {
+            .transition(sequenced(SpotOrderV7Command::Modify {
                 price: Decimal::from(110),
                 size: Decimal::ONE,
                 tif: None,
@@ -708,7 +708,7 @@ fn buy_modify_adjusts_principal_and_fee_from_cumulative_holds() {
     let open = SpotOrderV7::from_record(record).unwrap();
 
     let increased = open
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(100),
             size: Decimal::from(3),
             tif: None,
@@ -729,7 +729,7 @@ fn buy_modify_adjusts_principal_and_fee_from_cumulative_holds() {
     );
 
     let decreased = increased
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(100),
             size: Decimal::ONE,
             tif: None,
@@ -763,7 +763,7 @@ fn partially_filled_modify_does_not_deduct_paid_fee_from_remaining_target() {
     let partially_filled = SpotOrderV7::from_record(record).unwrap();
 
     let unchanged_hold = partially_filled
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(100),
             size: Decimal::ONE,
             tif: None,
@@ -783,7 +783,7 @@ fn partially_filled_modify_does_not_deduct_paid_fee_from_remaining_target() {
     );
 
     let reduced = unchanged_hold
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::from(100),
             size: Decimal::new(5, 1),
             tif: None,
@@ -816,7 +816,7 @@ fn buy_modify_rounds_fee_target_up_and_is_atomic_on_overflow() {
     record.buy_quote_fee_reserve_frozen = Decimal::ZERO;
     let precise = SpotOrderV7::from_record(record).unwrap();
     let rounded = precise
-        .transition_v2(sequenced(SpotOrderV7Command::Modify {
+        .transition(sequenced(SpotOrderV7Command::Modify {
             price: Decimal::ONE,
             size: Decimal::new(1, 6),
             tif: None,
@@ -831,7 +831,7 @@ fn buy_modify_rounds_fee_target_up_and_is_atomic_on_overflow() {
     let before = rounded.clone();
     assert!(
         rounded
-            .transition_v2(sequenced(SpotOrderV7Command::Modify {
+            .transition(sequenced(SpotOrderV7Command::Modify {
                 price: Decimal::MAX,
                 size: Decimal::from(2),
                 tif: None,
@@ -846,7 +846,7 @@ fn buy_modify_rounds_fee_target_up_and_is_atomic_on_overflow() {
 fn multi_price_buy_fill_classifies_paid_improvement_and_terminal_fee_release() {
     let buyer = order(OrderSide::Buy, SpotOrderStatus::Open);
     let buyer = buyer
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsMaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsMaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(90),
             quote_fee: Decimal::ONE,
@@ -868,7 +868,7 @@ fn multi_price_buy_fill_classifies_paid_improvement_and_terminal_fee_release() {
     let buyer_before_terminal = buyer;
     let buyer = buyer_before_terminal
         .clone()
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsMaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsMaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(80),
             quote_fee: Decimal::ONE,
@@ -902,7 +902,7 @@ fn multi_price_buy_fill_classifies_paid_improvement_and_terminal_fee_release() {
 fn sell_match_accumulates_only_sell_fee() {
     let seller = order(OrderSide::Sell, SpotOrderStatus::Open);
     let seller = seller
-        .transition_v2(sequenced(SpotOrderV7Command::MatchedAsMaker {
+        .transition(sequenced(SpotOrderV7Command::MatchedAsMaker {
             filled_size: Decimal::ONE,
             quote_notional: Decimal::from(120),
             quote_fee: Decimal::from(2),
@@ -924,7 +924,7 @@ fn invalid_buy_notional_and_counter_overflow_are_atomic() {
     let before = buyer.clone();
     assert!(
         buyer
-            .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+            .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
                 filled_size: Decimal::ONE,
                 quote_notional: Decimal::from(101),
                 quote_fee: Decimal::ZERO,
@@ -938,7 +938,7 @@ fn invalid_buy_notional_and_counter_overflow_are_atomic() {
         let original = buyer.clone();
         assert!(
             buyer
-                .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+                .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
                     filled_size: Decimal::ONE,
                     quote_notional,
                     quote_fee: Decimal::ZERO,
@@ -954,7 +954,7 @@ fn invalid_buy_notional_and_counter_overflow_are_atomic() {
     let before = buyer.clone();
     assert!(
         buyer
-            .transition_v2(sequenced(SpotOrderV7Command::MatchedAsTaker {
+            .transition(sequenced(SpotOrderV7Command::MatchedAsTaker {
                 filled_size: Decimal::ONE,
                 quote_notional: Decimal::ONE,
                 quote_fee: Decimal::ZERO,

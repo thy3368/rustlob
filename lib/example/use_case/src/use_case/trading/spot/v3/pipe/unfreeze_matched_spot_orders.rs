@@ -280,7 +280,7 @@ fn transition_balances(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition_v2(&release.balance, command)
+        let after = FsmV2::transition(&release.balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after));
     }
@@ -383,7 +383,7 @@ mod tests {
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition_v2(&before, command).expect("余额解冻应成功");
+        let after = FsmV2::transition(&before, command).expect("余额解冻应成功");
         UpdatedEntityEvents::new(after)
     }
 

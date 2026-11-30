@@ -92,7 +92,7 @@ impl UseCase for WithdrawQuoteUseCase {
             },
         );
         let quote_balance_after =
-            FsmV2::transition_v2(&quote_balance_before, command).map_err(map_balance_error)?;
+            FsmV2::transition(&quote_balance_before, command).map_err(map_balance_error)?;
 
         Ok(WithdrawQuoteChanges {
             updated_quote_balance: UpdatedEntityPair {

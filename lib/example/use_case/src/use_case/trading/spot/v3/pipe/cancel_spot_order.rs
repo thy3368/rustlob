@@ -51,7 +51,7 @@ pub fn cancel_spot_order(
         order.party_id(),
         SpotOrderV7Command::Cancel,
     );
-    let order_after = FsmV2::transition_v2(order, order_command)?;
+    let order_after = FsmV2::transition(order, order_command)?;
     let release_requirement = order_after
         .terminal_unfreeze_delta(order)
         .map_err(|error| EntityError::Custom(error.to_string()))?;
@@ -80,7 +80,7 @@ pub fn cancel_spot_order(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition_v2(balance, balance_command).map_err(map_balance_error)?;
+        let after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
         Some(UpdatedEntityEvents::new(after))
     };
 
