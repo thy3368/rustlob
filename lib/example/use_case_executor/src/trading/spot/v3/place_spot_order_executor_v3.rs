@@ -1,4 +1,4 @@
-use common_entity::{ExecutionErrorV3, LogEntry, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
+use common_entity::{ExecutionErrorV3, LogEntry, StateSinkV3, StateSourceV3, execute_use_case_v3};
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
@@ -22,11 +22,7 @@ where
     OB: StateSourceV3<PlaceSpotOrderPipelineV2UseCase>
         + StateSinkV3<PlaceSpotOrderPipelineV2UseCase>,
 {
-    UseCaseExecutorV3.execute::<PlaceSpotOrderPipelineV2UseCase, OB>(
-        &PlaceSpotOrderPipelineV2UseCase,
-        command,
-        outbound,
-    )
+    execute_use_case_v3(&PlaceSpotOrderPipelineV2UseCase, command, outbound)
 }
 
 /// 在 build-block 投影上直接执行完整现货下单 pipeline。

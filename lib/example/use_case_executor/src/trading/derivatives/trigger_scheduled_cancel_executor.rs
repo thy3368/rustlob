@@ -1,4 +1,4 @@
-use common_entity::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
+use common_entity::{ExecutionErrorV3, StateSinkV3, StateSourceV3, execute_use_case_v3};
 use example_core_use_case::{
     TriggerScheduledCancelChanges, TriggerScheduledCancelCmd, TriggerScheduledCancelError,
     TriggerScheduledCancelUseCase,
@@ -18,11 +18,7 @@ pub fn execute_trigger_scheduled_cancel<OB>(
 where
     OB: StateSourceV3<TriggerScheduledCancelUseCase> + StateSinkV3<TriggerScheduledCancelUseCase>,
 {
-    UseCaseExecutorV3.execute::<TriggerScheduledCancelUseCase, OB>(
-        &TriggerScheduledCancelUseCase,
-        command,
-        outbound,
-    )
+    execute_use_case_v3(&TriggerScheduledCancelUseCase, command, outbound)
 }
 
 #[cfg(test)]

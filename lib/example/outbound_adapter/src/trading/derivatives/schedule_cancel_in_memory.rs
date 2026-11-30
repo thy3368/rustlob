@@ -265,7 +265,7 @@ impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInM
 #[cfg(test)]
 mod tests {
     use common_entity::fsm_v2::Fsm as FsmV2;
-    use common_entity::{LogEntrySequencer, Shard, UseCaseExecutorV3};
+    use common_entity::{LogEntrySequencer, Shard, execute_use_case_v3};
     use example_core_use_case::account::coin::Coin;
     use example_core_use_case::account::symbol::Symbol;
     use example_core_use_case::common::common_order::OrderBase;
@@ -352,12 +352,7 @@ mod tests {
                 now_ms: NOW_MS,
             },
         );
-        UseCaseExecutorV3
-            .execute::<ScheduleHyperliquidCancelUseCase, _>(
-                &ScheduleHyperliquidCancelUseCase,
-                &schedule,
-                &mut outbound,
-            )
+        execute_use_case_v3(&ScheduleHyperliquidCancelUseCase, &schedule, &mut outbound)
             .expect("schedule should persist and replay");
         assert_eq!(
             outbound
@@ -381,12 +376,7 @@ mod tests {
                 now_ms: DUE_MS,
             },
         );
-        UseCaseExecutorV3
-            .execute::<TriggerScheduledCancelUseCase, _>(
-                &TriggerScheduledCancelUseCase,
-                &trigger,
-                &mut outbound,
-            )
+        execute_use_case_v3(&TriggerScheduledCancelUseCase, &trigger, &mut outbound)
             .expect("due schedule should atomically cancel all orders");
 
         let snapshot = outbound.snapshot().expect("snapshot should work");

@@ -27,7 +27,7 @@ pub use use_case::entity_changes_v3::{
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor_v3::{
-    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, UseCaseExecutorV3,
+    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, execute_use_case_v3,
 };
 pub use use_case::log_entry::LogEntry;
 pub use use_case::log_entry_repo::LogEntryRepo;
