@@ -26,7 +26,9 @@ pub use use_case::entity_changes_v3::{
     CreatedEntityEvent, ReplayableEntityChanges, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
-pub use use_case::executor_v3::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
+pub use use_case::executor_v3::{
+    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, UseCaseExecutorV3,
+};
 pub use use_case::log_entry::LogEntry;
 pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::query::{
@@ -35,9 +37,7 @@ pub use use_case::query::{
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
 pub use use_case::support::{ReplayableChanges, UpdatedEntityPair};
-pub use use_case::use_case_v3::{
-    UseCaseComputeError, UseCaseComputeOutcome, UseCaseContractError, UseCaseV3,
-};
+pub use use_case::use_case_v3::UseCaseV3;
 
 /// Error raised while tracking entity state into replayable events.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,37 +1,13 @@
+//! 业务 use case 的纯计算契约。
+//!
+//! core 仅负责根据 command 与已加载的 authoritative state 推导唯一的 after truth；
+//! 状态加载、事件 contract 校验与 replay 等运行时职责由 executor/adapter 承担。
+
 use std::fmt::Debug;
 
 use crate::{LogAttr, ReplayableEntityChanges};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UseCaseContractError {
-    EmptyEvents,
-    EventMetadataMismatch {
-        event_index: usize,
-        expected_lsn: u64,
-        actual_lsn: u64,
-        expected_logical_ts: u64,
-        actual_logical_ts: u64,
-    },
-    EventPositionOutOfOrder {
-        event_index: usize,
-    },
-    DuplicateEventKey {
-        lsn: u64,
-        command_index: u32,
-        entity_type: u8,
-        entity_id: u64,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UseCaseComputeError<E> {
-    Business(E),
-    Contract(UseCaseContractError),
-}
-
-pub type UseCaseComputeOutcome<C, E> = Result<C, UseCaseComputeError<E>>;
-
-/// 直接产出包含 after truth 与逐实体 replay events 的 use case 契约。
+/// 根据 command 与 authoritative state 推导 after truth 的 use case 契约。
 pub trait UseCaseV3: Clone + Debug + Send + Sync {
     type Command: LogAttr;
     type StateGiven;
@@ -55,20 +31,6 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
         cmd: &Self::Command,
         state_given: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error>;
-
-    fn validate_and_compute(
-        &self,
-        cmd: &Self::Command,
-        state_given: &Self::StateGiven,
-    ) -> UseCaseComputeOutcome<Self::StateChanged, Self::Error> {
-        self.check_command(cmd)
-            .map_err(UseCaseComputeError::Business)?;
-
-        self.validate_state_given(cmd, state_given)
-            .map_err(UseCaseComputeError::Business)?;
-        self.compute_state_changed_only(cmd, state_given)
-            .map_err(UseCaseComputeError::Business)
-    }
 
     fn compute_state_changed(
         &self,
