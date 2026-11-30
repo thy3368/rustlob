@@ -1,5 +1,5 @@
 use base_types_v2::Symbol;
-use common_entity::{Entity, LogEntry, ReplayableDomainEvent, StateSinkV3, StateSourceV3};
+use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3};
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::{OrderSide, SpotOrderV7};
 use example_core_use_case::CancelSpotOrderFsmV3Changes;
@@ -95,10 +95,6 @@ pub enum CancelSpotOrderBuildBlockSinkError {
 impl StateSinkV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
     type Error = CancelSpotOrderBuildBlockSinkError;
 
-    fn persist(&mut self, _events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
     fn replay(&mut self, changes: &CancelSpotOrderFsmV3Changes) -> Result<(), Self::Error> {
         let order_event = changes
             .order
@@ -144,10 +140,6 @@ impl StateSinkV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
         }
 
         self.apply_changes(key, index, changes)
-    }
-
-    fn publish(&mut self, _events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error> {
-        Ok(())
     }
 }
 

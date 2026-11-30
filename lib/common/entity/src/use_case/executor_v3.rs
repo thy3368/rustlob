@@ -12,9 +12,7 @@ pub enum ExecutionErrorV3<BE, LE, OE> {
     Business(BE),
     Contract(UseCaseContractError),
     LoadState(LE),
-    Persist(OE),
     Replay(OE),
-    Publish(OE),
 }
 
 pub trait StateSourceV3<F>: Send + Sync
@@ -25,13 +23,10 @@ where
     fn load_given_state(&self, command: &F::Command) -> Result<F::StateGiven, Self::Error>;
 }
 
-/// Outbound 持久化和发布业务事件，并用权威 `StateChanged` 更新本地投影。
+/// Outbound 通过权威 `StateChanged` 完成唯一一次 replay/写入。
 pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
     type Error: std::error::Error;
-    //todo 去掉 persist publish
-    fn persist(&mut self, events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error>;
     fn replay(&mut self, state_changed: &F::StateChanged) -> Result<(), Self::Error>;
-    fn publish(&mut self, events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error>;
 }
 
 impl UseCaseExecutorV3 {
@@ -64,14 +59,8 @@ impl UseCaseExecutorV3 {
         let events = state_changed.replayable_events();
         validate_events(command, &events).map_err(ExecutionErrorV3::Contract)?;
         outbound
-            .persist(&events)
-            .map_err(ExecutionErrorV3::Persist)?;
-        outbound
             .replay(&state_changed)
             .map_err(ExecutionErrorV3::Replay)?;
-        outbound
-            .publish(&events)
-            .map_err(ExecutionErrorV3::Publish)?;
         Ok(state_changed)
     }
 }

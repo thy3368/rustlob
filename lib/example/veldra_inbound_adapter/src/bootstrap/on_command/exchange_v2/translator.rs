@@ -189,9 +189,7 @@ where
         ExecutionErrorV3::Business(error) => format!("business failed: {error}"),
         ExecutionErrorV3::Contract(error) => format!("contract failed: {error:?}"),
         ExecutionErrorV3::LoadState(error) => format!("load_state failed: {error}"),
-        ExecutionErrorV3::Persist(error) => format!("persist failed: {error}"),
         ExecutionErrorV3::Replay(error) => format!("replay failed: {error}"),
-        ExecutionErrorV3::Publish(error) => format!("publish failed: {error}"),
     }
 }
 

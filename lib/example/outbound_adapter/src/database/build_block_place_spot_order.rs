@@ -1,8 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use common_entity::{
-    Entity, LogEntry, ReplayableDomainEvent, StateSinkV3, StateSourceV3, UpdatedEntityEvents,
-};
+use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3, UpdatedEntityEvents};
 use example_core_entity::spot::SpotTradeV3;
 use example_core_entity::{BalanceV2, PartyId, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::PlaceSpotOrderPipelineV2Changes;
@@ -135,18 +133,10 @@ pub enum PlaceSpotOrderBuildBlockSinkError {
 impl StateSinkV3<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
     type Error = PlaceSpotOrderBuildBlockSinkError;
 
-    fn persist(&mut self, _events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
     fn replay(&mut self, changes: &PlaceSpotOrderPipelineV2Changes) -> Result<(), Self::Error> {
         let mut next = self.clone();
         apply_pipeline_changes(&mut next, changes)?;
         *self = next;
-        Ok(())
-    }
-
-    fn publish(&mut self, _events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error> {
         Ok(())
     }
 }
