@@ -1,6 +1,4 @@
-use common_entity::{
-    ExecutionErrorV3, ExecutionResultV3, LogEntry, StateSinkV3, StateSourceV3, UseCaseExecutorV3,
-};
+use common_entity::{ExecutionErrorV3, LogEntry, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 use example_core_use_case::pipe_line::cancel_spot_order::{
     CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Cmd, CancelSpotOrderFsmV3Error,
     CancelSpotOrderFsmV3UseCase,
@@ -13,7 +11,7 @@ pub fn execute_cancel_spot_order_v3_with_outbound<OB>(
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
     outbound: &mut OB,
 ) -> Result<
-    ExecutionResultV3<CancelSpotOrderFsmV3Changes>,
+    CancelSpotOrderFsmV3Changes,
     ExecutionErrorV3<
         CancelSpotOrderFsmV3Error,
         <OB as StateSourceV3<CancelSpotOrderFsmV3UseCase>>::Error,
@@ -23,7 +21,7 @@ pub fn execute_cancel_spot_order_v3_with_outbound<OB>(
 where
     OB: StateSourceV3<CancelSpotOrderFsmV3UseCase> + StateSinkV3<CancelSpotOrderFsmV3UseCase>,
 {
-    UseCaseExecutorV3.execute_with_outbound::<CancelSpotOrderFsmV3UseCase, OB>(
+    UseCaseExecutorV3.execute::<CancelSpotOrderFsmV3UseCase, OB>(
         &CancelSpotOrderFsmV3UseCase,
         command,
         outbound,
@@ -35,7 +33,7 @@ pub fn execute_cancel_spot_order_v3_in_build_block(
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
     state: &mut State4BuildBlock,
 ) -> Result<
-    ExecutionResultV3<CancelSpotOrderFsmV3Changes>,
+    CancelSpotOrderFsmV3Changes,
     ExecutionErrorV3<
         CancelSpotOrderFsmV3Error,
         CancelSpotOrderBuildBlockSourceError,

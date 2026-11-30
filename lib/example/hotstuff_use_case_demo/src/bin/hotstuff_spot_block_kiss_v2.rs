@@ -385,7 +385,7 @@ fn project_result(
             error: result.as_ref().err().map(|error| format!("{error:?}")),
             replayable_event_count: result
                 .as_ref()
-                .map_or(0, |value| value.state_changed.replayable_events().len()),
+                .map_or(0, |value| value.replayable_events().len()),
         },
         SpotBlockCommandExecutionV3::Cancel { result, .. } => StableExecutionResult {
             request_id,
@@ -398,7 +398,7 @@ fn project_result(
             error: result.as_ref().err().map(|error| format!("{error:?}")),
             replayable_event_count: result
                 .as_ref()
-                .map_or(0, |value| value.state_changed.replayable_events().len()),
+                .map_or(0, |value| value.replayable_events().len()),
         },
     }
 }

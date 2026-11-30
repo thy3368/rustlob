@@ -34,10 +34,7 @@ pub use use_case::executor::{
     DomainEventChanges, DomainEventExecutionResult, DomainEventSink, ExecutionError,
     ExecutionResult, StateSink, StateSource, UseCaseExecutor,
 };
-pub use use_case::executor_v3::{
-    ExecutionErrorV3, ExecutionOutcomeV3, ExecutionResultV3, StateSinkV3, StateSourceV3,
-    UseCaseExecutorV3,
-};
+pub use use_case::executor_v3::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 pub use use_case::log_entry::LogEntry;
 pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::query::{

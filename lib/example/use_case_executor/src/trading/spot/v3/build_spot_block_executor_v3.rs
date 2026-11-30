@@ -1,6 +1,5 @@
 use common_entity::{
-    ExecutionErrorV3, ExecutionResultV3, LogAttr, LogEntry, LogEntrySequencer,
-    ReplayableEntityChanges, Shard,
+    ExecutionErrorV3, LogAttr, LogEntry, LogEntrySequencer, ReplayableEntityChanges, Shard,
 };
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
@@ -91,7 +90,7 @@ pub enum SpotBlockErrorV2 {
 }
 
 pub type PlaceSpotBlockExecutionResult = Result<
-    ExecutionResultV3<PlaceSpotOrderPipelineV2Changes>,
+    PlaceSpotOrderPipelineV2Changes,
     ExecutionErrorV3<
         PlaceSpotOrderPipelineV2Error,
         PlaceSpotOrderBuildBlockSourceError,
@@ -100,7 +99,7 @@ pub type PlaceSpotBlockExecutionResult = Result<
 >;
 
 pub type CancelSpotBlockExecutionResult = Result<
-    ExecutionResultV3<CancelSpotOrderFsmV3Changes>,
+    CancelSpotOrderFsmV3Changes,
     ExecutionErrorV3<
         CancelSpotOrderFsmV3Error,
         CancelSpotOrderBuildBlockSourceError,
@@ -132,10 +131,10 @@ impl ReplayableEntityChanges for SpotBlockExecutionV3 {
             .flat_map(|item| match item {
                 SpotBlockCommandExecutionV3::Place {
                     result: Ok(result), ..
-                } => result.state_changed.replayable_events(),
+                } => result.replayable_events(),
                 SpotBlockCommandExecutionV3::Cancel {
                     result: Ok(result), ..
-                } => result.state_changed.replayable_events(),
+                } => result.replayable_events(),
                 _ => Vec::new(),
             })
             .collect()

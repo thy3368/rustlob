@@ -1,17 +1,11 @@
 use std::collections::HashSet;
 
 use crate::{
-    LogAttr, ReplayableDomainEvent, ReplayableEntityChanges, UseCaseComputeError,
-    UseCaseContractError, UseCaseV3,
+    LogAttr, ReplayableDomainEvent, ReplayableEntityChanges, UseCaseContractError, UseCaseV3,
 };
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UseCaseExecutorV3;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecutionResultV3<C> {
-    pub state_changed: C,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionErrorV3<BE, LE, OE> {
@@ -22,9 +16,6 @@ pub enum ExecutionErrorV3<BE, LE, OE> {
     Replay(OE),
     Publish(OE),
 }
-
-pub type ExecutionOutcomeV3<C, BE, LE, OE> =
-    Result<ExecutionResultV3<C>, ExecutionErrorV3<BE, LE, OE>>;
 
 pub trait StateSourceV3<F>: Send + Sync
 where
@@ -43,52 +34,15 @@ pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
 }
 
 impl UseCaseExecutorV3 {
-    pub fn execute<F, SS, OB>(
-        &self,
-        use_case: &F,
-        command: &F::Command,
-        state_source: &SS,
-        state_sink: &mut OB,
-    ) -> ExecutionOutcomeV3<F::StateChanged, F::Error, SS::Error, OB::Error>
-    where
-        F: UseCaseV3,
-        SS: StateSourceV3<F>,
-        OB: StateSinkV3<F>,
-    {
-        use_case
-            .check_command(command)
-            .map_err(ExecutionErrorV3::Business)?;
-        let state_given = state_source
-            .load_given_state(command)
-            .map_err(ExecutionErrorV3::LoadState)?;
-        let state_changed = use_case
-            .validate_and_compute(command, &state_given)
-            .map_err(map_compute_error)?;
-        let events = state_changed.replayable_events();
-        validate_events(command, &events).map_err(ExecutionErrorV3::Contract)?;
-        state_sink
-            .persist(&events)
-            .map_err(ExecutionErrorV3::Persist)?;
-        state_sink
-            .replay(&state_changed)
-            .map_err(ExecutionErrorV3::Replay)?;
-        state_sink
-            .publish(&events)
-            .map_err(ExecutionErrorV3::Publish)?;
-        Ok(ExecutionResultV3 { state_changed })
-    }
-
     /// 同一 outbound 同时承担 source/sink 时，先完成只读装载，再顺序执行可变副作用。
-    pub fn execute_with_outbound<F, OB>(
+    pub fn execute<F, OB>(
         &self,
         use_case: &F,
         command: &F::Command,
         outbound: &mut OB,
-    ) -> ExecutionOutcomeV3<
+    ) -> Result<
         F::StateChanged,
-        F::Error,
-        <OB as StateSourceV3<F>>::Error,
-        <OB as StateSinkV3<F>>::Error,
+        ExecutionErrorV3<F::Error, <OB as StateSourceV3<F>>::Error, <OB as StateSinkV3<F>>::Error>,
     >
     where
         F: UseCaseV3,
@@ -100,9 +54,12 @@ impl UseCaseExecutorV3 {
         let state_given = outbound
             .load_given_state(command)
             .map_err(ExecutionErrorV3::LoadState)?;
+        use_case
+            .validate_state_given(command, &state_given)
+            .map_err(ExecutionErrorV3::Business)?;
         let state_changed = use_case
-            .validate_and_compute(command, &state_given)
-            .map_err(map_compute_error)?;
+            .compute_state_changed_only(command, &state_given)
+            .map_err(ExecutionErrorV3::Business)?;
         let events = state_changed.replayable_events();
         validate_events(command, &events).map_err(ExecutionErrorV3::Contract)?;
         outbound
@@ -114,14 +71,7 @@ impl UseCaseExecutorV3 {
         outbound
             .publish(&events)
             .map_err(ExecutionErrorV3::Publish)?;
-        Ok(ExecutionResultV3 { state_changed })
-    }
-}
-
-fn map_compute_error<BE, LE, OE>(error: UseCaseComputeError<BE>) -> ExecutionErrorV3<BE, LE, OE> {
-    match error {
-        UseCaseComputeError::Business(error) => ExecutionErrorV3::Business(error),
-        UseCaseComputeError::Contract(error) => ExecutionErrorV3::Contract(error),
+        Ok(state_changed)
     }
 }
 
@@ -165,4 +115,3 @@ fn validate_events(
     }
     Ok(())
 }
-

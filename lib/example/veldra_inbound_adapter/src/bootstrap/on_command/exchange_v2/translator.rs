@@ -43,7 +43,7 @@ pub fn translate_spot_block_execution(
                     group_order.push(ResponseGroup::Order);
                 }
                 order_statuses.push(match result {
-                    Ok(result) => order_status_from_changes(&result.state_changed)?,
+                    Ok(changes) => order_status_from_changes(changes)?,
                     Err(error) => OrderStatusWire::Error {
                         error: execution_error_message(error),
                     },

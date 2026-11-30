@@ -1,6 +1,4 @@
-use common_entity::{
-    ExecutionErrorV3, ExecutionResultV3, LogEntry, StateSinkV3, StateSourceV3, UseCaseExecutorV3,
-};
+use common_entity::{ExecutionErrorV3, LogEntry, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
@@ -13,7 +11,7 @@ pub fn execute_place_spot_order_v3_with_outbound<OB>(
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     outbound: &mut OB,
 ) -> Result<
-    ExecutionResultV3<PlaceSpotOrderPipelineV2Changes>,
+    PlaceSpotOrderPipelineV2Changes,
     ExecutionErrorV3<
         PlaceSpotOrderPipelineV2Error,
         <OB as StateSourceV3<PlaceSpotOrderPipelineV2UseCase>>::Error,
@@ -24,7 +22,7 @@ where
     OB: StateSourceV3<PlaceSpotOrderPipelineV2UseCase>
         + StateSinkV3<PlaceSpotOrderPipelineV2UseCase>,
 {
-    UseCaseExecutorV3.execute_with_outbound::<PlaceSpotOrderPipelineV2UseCase, OB>(
+    UseCaseExecutorV3.execute::<PlaceSpotOrderPipelineV2UseCase, OB>(
         &PlaceSpotOrderPipelineV2UseCase,
         command,
         outbound,
@@ -36,7 +34,7 @@ pub fn execute_place_spot_order_v3(
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     state: &mut State4BuildBlock,
 ) -> Result<
-    ExecutionResultV3<PlaceSpotOrderPipelineV2Changes>,
+    PlaceSpotOrderPipelineV2Changes,
     ExecutionErrorV3<
         PlaceSpotOrderPipelineV2Error,
         <State4BuildBlock as StateSourceV3<PlaceSpotOrderPipelineV2UseCase>>::Error,
