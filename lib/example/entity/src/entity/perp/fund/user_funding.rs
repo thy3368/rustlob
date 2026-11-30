@@ -1,7 +1,8 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, Fsm, LogAttr, ReplayBackedDomainEvent,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FinancialClassification, FourColorArchetype,  LogAttr, 
+    LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -62,22 +63,6 @@ impl UserFundingState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserFundingEvent {
     Settle { settled_at: u64, lsn: u64 },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UserFundingDomainEvent {
-    Settled { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<UserFundingEvent> for UserFundingDomainEvent {
-    fn domain_event_type(_: &UserFundingEvent) -> u8 {
-        1
-    }
-    fn from_command(_: UserFundingEvent, replay_event: ReplayableDomainEvent) -> Self {
-        Self::Settled { replay_event }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        let Self::Settled { replay_event } = self;
-        replay_event
-    }
 }
 impl Shard for UserFundingEvent {
     fn partition(&self) -> u8 {
@@ -212,15 +197,10 @@ impl UserFunding {
     }
 }
 
-impl Fsm for UserFunding {
-    type State = UserFundingState;
-    type Command = UserFundingEvent;
-    type DomainEvent = UserFundingDomainEvent;
-    type Output = UserFundingOutput;
-    type Error = UserFundingError;
+impl UserFunding {
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         let UserFundingEvent::Settle { .. } = event;
@@ -247,6 +227,23 @@ impl Fsm for UserFunding {
         self.version = lsn;
         self.updated_at = settled_at;
         Ok((self.state, output))
+    }
+}
+
+impl Fsm for UserFunding {
+    type Command = UserFundingEvent;
+    type Error = UserFundingError;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        1
     }
 }
 

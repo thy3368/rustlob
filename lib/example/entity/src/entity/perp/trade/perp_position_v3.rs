@@ -1,6 +1,7 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    CommandMetadata, Entity, EntityError, EntityFieldChange, Fsm, LogAttr, ReplayBackedDomainEvent,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayEventMetadata, Entity, EntityError, EntityFieldChange,  LogAttr, 
+    LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -107,47 +108,6 @@ pub enum PerpPositionV3Event {
         logical_ts: u64,
         lsn: u64,
     },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerpPositionV3DomainEvent {
-    TradeApplied { replay_event: ReplayableDomainEvent },
-    FundingApplied { replay_event: ReplayableDomainEvent },
-    FundingAmountApplied { replay_event: ReplayableDomainEvent },
-    LeverageUpdated { replay_event: ReplayableDomainEvent },
-    IsolatedMarginAdjusted { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<PerpPositionV3Event> for PerpPositionV3DomainEvent {
-    fn domain_event_type(c: &PerpPositionV3Event) -> u8 {
-        match c {
-            PerpPositionV3Event::TradeFilled { .. } => 1,
-            PerpPositionV3Event::FundingSettled { .. } => 2,
-            PerpPositionV3Event::FundingAmountSettled { .. } => 3,
-            PerpPositionV3Event::LeverageUpdated { .. } => 4,
-            PerpPositionV3Event::IsolatedMarginAdjusted { .. } => 5,
-        }
-    }
-    fn from_command(c: PerpPositionV3Event, replay_event: ReplayableDomainEvent) -> Self {
-        match c {
-            PerpPositionV3Event::TradeFilled { .. } => Self::TradeApplied { replay_event },
-            PerpPositionV3Event::FundingSettled { .. } => Self::FundingApplied { replay_event },
-            PerpPositionV3Event::FundingAmountSettled { .. } => {
-                Self::FundingAmountApplied { replay_event }
-            }
-            PerpPositionV3Event::LeverageUpdated { .. } => Self::LeverageUpdated { replay_event },
-            PerpPositionV3Event::IsolatedMarginAdjusted { .. } => {
-                Self::IsolatedMarginAdjusted { replay_event }
-            }
-        }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        match self {
-            Self::TradeApplied { replay_event }
-            | Self::FundingApplied { replay_event }
-            | Self::FundingAmountApplied { replay_event }
-            | Self::LeverageUpdated { replay_event }
-            | Self::IsolatedMarginAdjusted { replay_event } => replay_event,
-        }
-    }
 }
 impl Shard for PerpPositionV3Event {
     fn partition(&self) -> u8 {
@@ -506,16 +466,11 @@ fn validate_margin(
 
 impl PerpPositionV3 {}
 
-impl Fsm for PerpPositionV3 {
-    type State = PerpPositionV3State;
-    type Command = PerpPositionV3Event;
-    type DomainEvent = PerpPositionV3DomainEvent;
-    type Output = PerpPositionV3Output;
-    type Error = PerpPositionV3Error;
+impl PerpPositionV3 {
 
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         mut event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         match &mut event {
@@ -613,6 +568,23 @@ impl Fsm for PerpPositionV3 {
                 todo!()
             }
         }
+    }
+}
+
+impl Fsm for PerpPositionV3 {
+    type Command = PerpPositionV3Event;
+    type Error = PerpPositionV3Error;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        match command { PerpPositionV3Event::TradeFilled { .. } => 1, PerpPositionV3Event::FundingSettled { .. } => 2, PerpPositionV3Event::FundingAmountSettled { .. } => 3, PerpPositionV3Event::LeverageUpdated { .. } => 4, PerpPositionV3Event::IsolatedMarginAdjusted { .. } => 5 }
     }
 }
 

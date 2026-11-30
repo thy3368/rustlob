@@ -18,10 +18,6 @@ pub use entity_v2::entity_replayable_event::{
 };
 pub use entity_v2::read_model::{DomainReadModel, DomainReadSnapshot};
 pub use entity_v2::shard::{LogAttr, Shard};
-pub use entity_v2::{
-    CommandMetadata, Fsm, IntoSequencedCommand, ReplayBackedDomainEvent, SequencedCommand,
-    SequencedDomainEvent, Transition,
-};
 pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
 pub use sequence::log_entry_sequencer_repo::LogEntrySequencerRepo;
@@ -31,8 +27,7 @@ pub use use_case::entity_changes_v3::{
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor::{
-    DomainEventChanges, DomainEventExecutionResult, DomainEventSink, ExecutionError,
-    ExecutionResult, StateSink, StateSource, UseCaseExecutor,
+    ExecutionError, ExecutionResult, StateSink, StateSource, UseCaseExecutor,
 };
 pub use use_case::executor_v3::{ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseExecutorV3};
 pub use use_case::log_entry::LogEntry;

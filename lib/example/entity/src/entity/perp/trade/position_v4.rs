@@ -1,6 +1,8 @@
+use common_entity::fsm_v2::Fsm;
+use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype, Fsm, LogAttr, ReplayBackedDomainEvent, ReplayableDomainEvent, Shard,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
     TrackDiff,
 };
 use rust_decimal::Decimal;
@@ -66,41 +68,6 @@ pub enum PositionEvent {
         logical_ts: u64,
         lsn: u64,
     },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PositionV4DomainEvent {
-    TradeFilled { replay_event: ReplayableDomainEvent },
-    FundingSettled { replay_event: ReplayableDomainEvent },
-    LeverageUpdated { replay_event: ReplayableDomainEvent },
-    IsolatedMarginAdjusted { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<PositionEvent> for PositionV4DomainEvent {
-    fn domain_event_type(c: &PositionEvent) -> u8 {
-        match c {
-            PositionEvent::TradeFilled { .. } => 1,
-            PositionEvent::FundingSettled { .. } => 2,
-            PositionEvent::LeverageUpdated { .. } => 3,
-            PositionEvent::IsolatedMarginAdjusted { .. } => 4,
-        }
-    }
-    fn from_command(c: PositionEvent, replay_event: ReplayableDomainEvent) -> Self {
-        match c {
-            PositionEvent::TradeFilled { .. } => Self::TradeFilled { replay_event },
-            PositionEvent::FundingSettled { .. } => Self::FundingSettled { replay_event },
-            PositionEvent::LeverageUpdated { .. } => Self::LeverageUpdated { replay_event },
-            PositionEvent::IsolatedMarginAdjusted { .. } => {
-                Self::IsolatedMarginAdjusted { replay_event }
-            }
-        }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        match self {
-            Self::TradeFilled { replay_event }
-            | Self::FundingSettled { replay_event }
-            | Self::LeverageUpdated { replay_event }
-            | Self::IsolatedMarginAdjusted { replay_event } => replay_event,
-        }
-    }
 }
 impl Shard for PositionEvent {
     fn partition(&self) -> u8 {
@@ -273,16 +240,11 @@ fn validate_leverage(l: Leverage) -> Result<(), PositionError> {
     }
 }
 
-impl Fsm for PositionV4 {
-    type State = PositionState;
-    type Command = PositionEvent;
-    type DomainEvent = PositionV4DomainEvent;
-    type Output = PositionOutput;
-    type Error = PositionError;
+impl PositionV4 {
     /// 使用事件的 LSN 与逻辑时间推进仓位，不从当前实体版本推导下一版本。
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         mut event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         match &mut event {
@@ -473,6 +435,23 @@ impl Fsm for PositionV4 {
         };
         *self = n;
         Ok((self.state, out))
+    }
+}
+
+impl Fsm for PositionV4 {
+    type Command = PositionEvent;
+    type Error = PositionError;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        match command { PositionEvent::TradeFilled { .. } => 1, PositionEvent::FundingSettled { .. } => 2, PositionEvent::LeverageUpdated { .. } => 3, PositionEvent::IsolatedMarginAdjusted { .. } => 4 }
     }
 }
 

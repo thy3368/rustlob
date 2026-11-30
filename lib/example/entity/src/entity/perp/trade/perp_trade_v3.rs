@@ -1,6 +1,8 @@
+use common_entity::fsm_v2::Fsm;
+use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype, Fsm, LogAttr, ReplayBackedDomainEvent, ReplayableDomainEvent, Shard,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
     TrackDiff,
 };
 use rust_decimal::Decimal;
@@ -34,22 +36,6 @@ pub enum PerpTradeV3Event {
         timestamp: u64,
         lsn: u64,
     },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerpTradeV3DomainEvent {
-    Settled { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<PerpTradeV3Event> for PerpTradeV3DomainEvent {
-    fn domain_event_type(_: &PerpTradeV3Event) -> u8 {
-        1
-    }
-    fn from_command(_: PerpTradeV3Event, replay_event: ReplayableDomainEvent) -> Self {
-        Self::Settled { replay_event }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        let Self::Settled { replay_event } = self;
-        replay_event
-    }
 }
 impl Shard for PerpTradeV3Event {
     fn partition(&self) -> u8 {
@@ -114,16 +100,11 @@ pub struct PerpTradeV3 {
     pub liquidation: Option<LiqMarker>, // 强平标记
 }
 
-impl Fsm for PerpTradeV3 {
-    type State = PerpTradeV3State;
-    type Command = PerpTradeV3Event;
-    type DomainEvent = PerpTradeV3DomainEvent;
-    type Output = PerpTradeV3Output;
-    type Error = PerpTradeV3Error;
+impl PerpTradeV3 {
 
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         if self.state == PerpTradeV3State::Settled {
@@ -175,6 +156,23 @@ impl Fsm for PerpTradeV3 {
                 ))
             }
         }
+    }
+}
+
+impl Fsm for PerpTradeV3 {
+    type Command = PerpTradeV3Event;
+    type Error = PerpTradeV3Error;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        1
     }
 }
 

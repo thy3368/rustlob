@@ -1,6 +1,8 @@
+use common_entity::fsm_v2::Fsm;
+use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype, Fsm, LogAttr, ReplayBackedDomainEvent, ReplayableDomainEvent, Shard,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
     TrackDiff,
 };
 use rust_decimal::Decimal;
@@ -39,39 +41,6 @@ pub enum PerpOrderV3Event {
         timestamp: u64,
         lsn: u64,
     },
-}
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerpOrderV3DomainEvent {
-    Matched { replay_event: ReplayableDomainEvent },
-    ReplacedOrFilled { replay_event: ReplayableDomainEvent },
-    Modified { replay_event: ReplayableDomainEvent },
-    Canceled { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<PerpOrderV3Event> for PerpOrderV3DomainEvent {
-    fn domain_event_type(c: &PerpOrderV3Event) -> u8 {
-        match c {
-            PerpOrderV3Event::Match { .. } => 1,
-            PerpOrderV3Event::ReplaceOrFill { .. } => 2,
-            PerpOrderV3Event::Modify { .. } => 3,
-            PerpOrderV3Event::Cancel { .. } => 4,
-        }
-    }
-    fn from_command(c: PerpOrderV3Event, replay_event: ReplayableDomainEvent) -> Self {
-        match c {
-            PerpOrderV3Event::Match { .. } => Self::Matched { replay_event },
-            PerpOrderV3Event::ReplaceOrFill { .. } => Self::ReplacedOrFilled { replay_event },
-            PerpOrderV3Event::Modify { .. } => Self::Modified { replay_event },
-            PerpOrderV3Event::Cancel { .. } => Self::Canceled { replay_event },
-        }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        match self {
-            Self::Matched { replay_event }
-            | Self::ReplacedOrFilled { replay_event }
-            | Self::Modified { replay_event }
-            | Self::Canceled { replay_event } => replay_event,
-        }
-    }
 }
 impl Shard for PerpOrderV3Event {
     fn partition(&self) -> u8 {
@@ -195,17 +164,12 @@ pub struct PerpOrderV3 {
     pub is_liquidation: bool,
 }
 
-impl Fsm for PerpOrderV3 {
-    type State = SpotOrderStatus;
-    type Command = PerpOrderV3Event;
-    type DomainEvent = PerpOrderV3DomainEvent;
-    type Output = Option<MatchPerpOrderV3Output>;
-    type Error = PerpOrderV3Error;
+impl PerpOrderV3 {
 
     /// 使用事件提供的权威 LSN 原子推进订单；允许跳号和相等 LSN，拒绝 stale LSN。
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         mut event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         match &mut event {
@@ -262,6 +226,23 @@ impl Fsm for PerpOrderV3 {
         };
         *self = next;
         Ok((self.comon_order.status, output))
+    }
+}
+
+impl Fsm for PerpOrderV3 {
+    type Command = PerpOrderV3Event;
+    type Error = PerpOrderV3Error;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        match command { PerpOrderV3Event::Match { .. } => 1, PerpOrderV3Event::ReplaceOrFill { .. } => 2, PerpOrderV3Event::Modify { .. } => 3, PerpOrderV3Event::Cancel { .. } => 4 }
     }
 }
 

@@ -1,6 +1,7 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, FourColorArchetype,
-    Fsm, LogAttr, ReplayBackedDomainEvent, ReplayableDomainEvent, Shard, TrackDiff,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, FourColorArchetype,
+     LogAttr,  LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -39,33 +40,6 @@ pub enum SpotAccountEvent {
     /// 解除风控冻结，使账户恢复激活。
     UnfreezeFromRisk { timestamp: u64, lsn: u64 },
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpotAccountDomainEvent {
-    FrozenForRisk { replay_event: ReplayableDomainEvent },
-    UnfrozenFromRisk { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<SpotAccountEvent> for SpotAccountDomainEvent {
-    fn domain_event_type(command: &SpotAccountEvent) -> u8 {
-        match command {
-            SpotAccountEvent::FreezeForRisk { .. } => 1,
-            SpotAccountEvent::UnfreezeFromRisk { .. } => 2,
-        }
-    }
-    fn from_command(command: SpotAccountEvent, replay_event: ReplayableDomainEvent) -> Self {
-        match command {
-            SpotAccountEvent::FreezeForRisk { .. } => Self::FrozenForRisk { replay_event },
-            SpotAccountEvent::UnfreezeFromRisk { .. } => Self::UnfrozenFromRisk { replay_event },
-        }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        match self {
-            Self::FrozenForRisk { replay_event } | Self::UnfrozenFromRisk { replay_event } => {
-                replay_event
-            }
-        }
-    }
-}
-
 impl Shard for SpotAccountEvent {
     fn partition(&self) -> u8 {
         0
@@ -172,12 +146,7 @@ impl SpotAccount {
     }
 }
 
-impl Fsm for SpotAccount {
-    type State = AccountStatus;
-    type Command = SpotAccountEvent;
-    type DomainEvent = SpotAccountDomainEvent;
-    type Output = ();
-    type Error = SpotAccountError;
+impl SpotAccount {
 
     /// 应用账户风控生命周期事件。
     ///
@@ -188,7 +157,7 @@ impl Fsm for SpotAccount {
     /// 任一错误都不会修改实体。
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         let (next_status, timestamp, lsn) = match (self.status, event) {
@@ -222,6 +191,23 @@ impl Fsm for SpotAccount {
         self.version = lsn;
 
         Ok((next_status, ()))
+    }
+}
+
+impl Fsm for SpotAccount {
+    type Command = SpotAccountEvent;
+    type Error = SpotAccountError;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        match command { SpotAccountEvent::FreezeForRisk { .. } => 1, SpotAccountEvent::UnfreezeFromRisk { .. } => 2 }
     }
 }
 
@@ -326,7 +312,7 @@ impl Entity for SpotAccount {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{AggregateRole, FourColorArchetype, Fsm, LogAttr, Shard};
+    use common_entity::{AggregateRole, FourColorArchetype,  LogAttr, Shard};
 
     use super::*;
 

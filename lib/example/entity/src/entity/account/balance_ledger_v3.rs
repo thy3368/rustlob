@@ -1,7 +1,8 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, CommandMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, Fsm, LogAttr, ReplayBackedDomainEvent,
-    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair,
+    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FinancialClassification, FourColorArchetype,  LogAttr, 
+    LogEntry, ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -26,23 +27,6 @@ pub enum BalanceLedgerV3Event {
         lsn: u64,
     },
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BalanceLedgerV3DomainEvent {
-    BalanceApplied { replay_event: ReplayableDomainEvent },
-}
-impl ReplayBackedDomainEvent<BalanceLedgerV3Event> for BalanceLedgerV3DomainEvent {
-    fn domain_event_type(_: &BalanceLedgerV3Event) -> u8 {
-        1
-    }
-    fn from_command(_: BalanceLedgerV3Event, replay_event: ReplayableDomainEvent) -> Self {
-        Self::BalanceApplied { replay_event }
-    }
-    fn replayable_event(&self) -> &ReplayableDomainEvent {
-        let Self::BalanceApplied { replay_event } = self;
-        replay_event
-    }
-}
-
 impl Shard for BalanceLedgerV3Event {
     fn partition(&self) -> u8 {
         0
@@ -148,17 +132,12 @@ impl BalanceLedgerV3 {
     }
 }
 
-impl Fsm for BalanceLedgerV3 {
-    type State = BalanceLedgerV3State;
-    type Command = BalanceLedgerV3Event;
-    type DomainEvent = BalanceLedgerV3DomainEvent;
-    type Output = BalanceLedgerV3Output;
-    type Error = BalanceLedgerV3Error;
+impl BalanceLedgerV3 {
 
     /// 校验余额 after 快照采用事件 LSN，before 快照不晚于事件 LSN，然后原子记录快照。
     fn transition_working(
         &mut self,
-        metadata: CommandMetadata,
+        metadata: ReplayEventMetadata,
         event: Self::Command,
     ) -> Result<(Self::State, Self::Output), Self::Error> {
         if self.state()? == BalanceLedgerV3State::Applied {
@@ -215,6 +194,23 @@ impl Fsm for BalanceLedgerV3 {
             BalanceLedgerV3State::Applied,
             BalanceLedgerV3Output::Applied { balance_update },
         ))
+    }
+}
+
+impl Fsm for BalanceLedgerV3 {
+    type Command = BalanceLedgerV3Event;
+    type Error = BalanceLedgerV3Error;
+
+    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        let event = command.into_payload();
+        let mut after = self.clone();
+        after.transition_working(metadata, event)?;
+        Ok(after)
+    }
+
+    fn event_type(command: &Self::Command) -> u8 {
+        1
     }
 }
 
