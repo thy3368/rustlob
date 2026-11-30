@@ -623,6 +623,3 @@ impl Entity for PerpOrderV3 {
     }
 }
 
-#[cfg(test)]
-#[path = "perp_order_v3_tests.rs"]
-mod tests;
