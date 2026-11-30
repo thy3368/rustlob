@@ -152,7 +152,7 @@ pub fn build_block_spot_v3(
             SpotBlockCommandV2::Place(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result = execute_place_spot_order_v3(&command, &mut candidate);
+                let result = execute_place_spot_order_v3(&command, state, &mut candidate);
                 if result.is_ok() {
                     *state = candidate;
                 }
@@ -161,7 +161,8 @@ pub fn build_block_spot_v3(
             SpotBlockCommandV2::Cancel(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result = execute_cancel_spot_order_v3_in_build_block(&command, &mut candidate);
+                let result =
+                    execute_cancel_spot_order_v3_in_build_block(&command, state, &mut candidate);
                 if result.is_ok() {
                     *state = candidate;
                 }

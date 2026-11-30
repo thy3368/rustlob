@@ -37,24 +37,23 @@ pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
     fn replay(&mut self, state_changed: &F::StateChanged) -> Result<(), Self::Error>;
 }
 
-/// 同一 outbound 同时承担 source/sink 时，先完成只读装载，再顺序执行可变副作用。
+/// 从独立 source 装载权威状态，再由 sink 顺序执行可变副作用。
 #[allow(clippy::type_complexity)]
-pub fn execute_use_case_v3<F, OB>(
+pub fn execute_use_case_v3<F, S, K>(
     use_case: &F,
     command: &F::Command,
-    outbound: &mut OB,
-) -> Result<
-    F::StateChanged,
-    ExecutionErrorV3<F::Error, <OB as StateSourceV3<F>>::Error, <OB as StateSinkV3<F>>::Error>,
->
+    source: &S,
+    sink: &mut K,
+) -> Result<F::StateChanged, ExecutionErrorV3<F::Error, S::Error, K::Error>>
 where
     F: UseCaseV3,
-    OB: StateSourceV3<F> + StateSinkV3<F>,
+    S: StateSourceV3<F>,
+    K: StateSinkV3<F>,
 {
     use_case
         .check_command(command)
         .map_err(ExecutionErrorV3::Business)?;
-    let state_given = outbound
+    let state_given = source
         .load_given_state(command)
         .map_err(ExecutionErrorV3::LoadState)?;
     use_case
@@ -65,8 +64,7 @@ where
         .map_err(ExecutionErrorV3::Business)?;
     let events = state_changed.replayable_events();
     validate_events(command, &events).map_err(ExecutionErrorV3::Contract)?;
-    outbound
-        .replay(&state_changed)
+    sink.replay(&state_changed)
         .map_err(ExecutionErrorV3::Replay)?;
     Ok(state_changed)
 }

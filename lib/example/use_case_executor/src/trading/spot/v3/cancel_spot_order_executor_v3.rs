@@ -6,28 +6,27 @@ use example_core_use_case::pipe_line::cancel_spot_order::{
 use example_outbound_adapter::database::build_block_cancel_spot_order::CancelSpotOrderBuildBlockSinkError;
 use example_outbound_adapter::database::{CancelSpotOrderBuildBlockSourceError, State4BuildBlock};
 
-/// 使用共享 V3 runtime 执行 Cancel Spot Order，并复用 outbound 完成状态读写与事件副作用。
-pub fn execute_cancel_spot_order_v3_with_outbound<OB>(
+/// 使用共享 V3 runtime 执行 Cancel Spot Order，分别从 source 读取并向 sink replay。
+pub fn execute_cancel_spot_order_v3_with_outbound<S, K>(
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
-    outbound: &mut OB,
+    source: &S,
+    sink: &mut K,
 ) -> Result<
     CancelSpotOrderFsmV3Changes,
-    ExecutionErrorV3<
-        CancelSpotOrderFsmV3Error,
-        <OB as StateSourceV3<CancelSpotOrderFsmV3UseCase>>::Error,
-        <OB as StateSinkV3<CancelSpotOrderFsmV3UseCase>>::Error,
-    >,
+    ExecutionErrorV3<CancelSpotOrderFsmV3Error, S::Error, K::Error>,
 >
 where
-    OB: StateSourceV3<CancelSpotOrderFsmV3UseCase> + StateSinkV3<CancelSpotOrderFsmV3UseCase>,
+    S: StateSourceV3<CancelSpotOrderFsmV3UseCase>,
+    K: StateSinkV3<CancelSpotOrderFsmV3UseCase>,
 {
-    execute_use_case_v3(&CancelSpotOrderFsmV3UseCase, command, outbound)
+    execute_use_case_v3(&CancelSpotOrderFsmV3UseCase, command, source, sink)
 }
 
 /// 在调用方独占的 build-block 状态上顺序执行取消，不持久化或发布 replay 事件。
 pub fn execute_cancel_spot_order_v3_in_build_block(
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
-    state: &mut State4BuildBlock,
+    source: &State4BuildBlock,
+    sink: &mut State4BuildBlock,
 ) -> Result<
     CancelSpotOrderFsmV3Changes,
     ExecutionErrorV3<
@@ -36,5 +35,5 @@ pub fn execute_cancel_spot_order_v3_in_build_block(
         CancelSpotOrderBuildBlockSinkError,
     >,
 > {
-    execute_cancel_spot_order_v3_with_outbound(command, state)
+    execute_cancel_spot_order_v3_with_outbound(command, source, sink)
 }

@@ -352,8 +352,14 @@ mod tests {
                 now_ms: NOW_MS,
             },
         );
-        execute_use_case_v3(&ScheduleHyperliquidCancelUseCase, &schedule, &mut outbound)
-            .expect("schedule should persist and replay");
+        let source = outbound.clone();
+        execute_use_case_v3(
+            &ScheduleHyperliquidCancelUseCase,
+            &schedule,
+            &source,
+            &mut outbound,
+        )
+        .expect("schedule should persist and replay");
         assert_eq!(
             outbound
                 .due_user_ids(DUE_MS - 1, 10)
@@ -376,8 +382,14 @@ mod tests {
                 now_ms: DUE_MS,
             },
         );
-        execute_use_case_v3(&TriggerScheduledCancelUseCase, &trigger, &mut outbound)
-            .expect("due schedule should atomically cancel all orders");
+        let source = outbound.clone();
+        execute_use_case_v3(
+            &TriggerScheduledCancelUseCase,
+            &trigger,
+            &source,
+            &mut outbound,
+        )
+        .expect("due schedule should atomically cancel all orders");
 
         let snapshot = outbound.snapshot().expect("snapshot should work");
         assert_eq!(snapshot.schedules[0].cancel_at_ms(), None);
