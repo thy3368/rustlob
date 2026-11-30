@@ -49,7 +49,7 @@ pub fn freeze_spot_order_from(
         SpotOrderV7Command::Freeze,
     );
     let order_after = FsmV2::transition(order, order_command)?;
-    let order_changes = UpdatedEntityEvents::from_transition(order, order_after)?;
+    let order_changes = UpdatedEntityEvents::new(order_after);
     let requirement = order_changes
         .after()
         .taker_freeze_amount()
@@ -76,7 +76,7 @@ pub fn freeze_spot_order_from(
         },
     );
     let balance_after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
-    let balance_changes = UpdatedEntityEvents::from_transition(balance, balance_after)?;
+    let balance_changes = UpdatedEntityEvents::new(balance_after);
 
     Ok(FreezeSpotOrderPipeChanges {
         order: order_changes,

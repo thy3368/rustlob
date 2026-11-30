@@ -112,6 +112,9 @@ impl Entity for SpotTradeV3 {
     fn replay_events(&self) -> &[ReplayableDomainEvent] {
         &self.replay_events
     }
+    fn clear_replay_events(&mut self) {
+        self.replay_events.clear();
+    }
     fn entity_id(&self) -> u64 {
         self.comon_trade.trade_id
     }

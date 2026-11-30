@@ -28,6 +28,7 @@ where
 /// Outbound 持久化和发布业务事件，并用权威 `StateChanged` 更新本地投影。
 pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
     type Error: std::error::Error;
+    //todo 去掉 persist publish
     fn persist(&mut self, events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error>;
     fn replay(&mut self, state_changed: &F::StateChanged) -> Result<(), Self::Error>;
     fn publish(&mut self, events: &[&ReplayableDomainEvent]) -> Result<(), Self::Error>;

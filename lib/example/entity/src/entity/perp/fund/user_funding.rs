@@ -322,6 +322,9 @@ impl Entity for UserFunding {
     fn replay_events(&self) -> &[ReplayableDomainEvent] {
         &self.replay_events
     }
+    fn clear_replay_events(&mut self) {
+        self.replay_events.clear();
+    }
     fn entity_id(&self) -> u64 {
         self.funding_id
     }

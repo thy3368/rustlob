@@ -140,6 +140,9 @@ pub trait Entity: Shard + Clone + Debug + Send + Sync + 'static {
     /// 返回实体按追加顺序保存的 replay event 历史。
     fn replay_events(&self) -> &[ReplayableDomainEvent];
 
+    /// 清空仅属于当前 use case 的 transient replay event history。
+    fn clear_replay_events(&mut self);
+
     fn entity_id(&self) -> u64;
 
     ///记录owner
@@ -418,6 +421,9 @@ mod tests {
 
         fn replay_events(&self) -> &[ReplayableDomainEvent] {
             &self.events
+        }
+        fn clear_replay_events(&mut self) {
+            self.events.clear();
         }
 
         fn entity_id(&self) -> u64 {

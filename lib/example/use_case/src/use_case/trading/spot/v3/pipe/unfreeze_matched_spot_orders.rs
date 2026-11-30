@@ -282,10 +282,7 @@ fn transition_balances(
         );
         let after = FsmV2::transition(&release.balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(
-            UpdatedEntityEvents::from_transition(&release.balance, after)
-                .map_err(|cause| error(format!("balance event boundary invalid: {cause}")))?,
-        );
+        output.push(UpdatedEntityEvents::new(after));
     }
     Ok(output)
 }
@@ -387,7 +384,7 @@ mod tests {
             },
         );
         let after = FsmV2::transition(&before, command).expect("余额解冻应成功");
-        UpdatedEntityEvents::from_transition(&before, after).expect("事件历史应延续 before")
+        UpdatedEntityEvents::new(after)
     }
 
     #[test]

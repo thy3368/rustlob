@@ -204,6 +204,9 @@ impl Entity for HyperliquidPerpTrade {
     fn replay_events(&self) -> &[ReplayableDomainEvent] {
         &self.replay_events
     }
+    fn clear_replay_events(&mut self) {
+        self.replay_events.clear();
+    }
     fn entity_id(&self) -> u64 {
         common_entity::stable_string_entity_id(&self.trade_id)
     }

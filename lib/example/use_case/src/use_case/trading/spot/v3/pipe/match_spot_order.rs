@@ -305,7 +305,7 @@ fn transition_order(
         command,
     );
     let after = FsmV2::transition(before, command)?;
-    UpdatedEntityEvents::from_transition(before, after)
+    Ok(UpdatedEntityEvents::new(after))
 }
 
 fn create_trade(

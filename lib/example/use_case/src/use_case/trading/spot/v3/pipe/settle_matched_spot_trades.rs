@@ -219,10 +219,7 @@ fn transition_trades(
         );
         let after = FsmV2::transition(trade, command)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
-        output.push(
-            UpdatedEntityEvents::from_transition(trade, after)
-                .map_err(|cause| error(format!("trade event boundary invalid: {cause}")))?,
-        );
+        output.push(UpdatedEntityEvents::new(after));
     }
     Ok(output)
 }
@@ -255,10 +252,7 @@ fn transition_balances(
         );
         let after = FsmV2::transition(&balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(
-            UpdatedEntityEvents::from_transition(&balance, after)
-                .map_err(|cause| error(format!("balance event boundary invalid: {cause}")))?,
-        );
+        output.push(UpdatedEntityEvents::new(after));
     }
     Ok(output)
 }
@@ -416,7 +410,7 @@ mod tests {
             .into_iter()
             .map(|event| event.command_index)
             .collect();
-        assert_eq!(positions, vec![3, 4, 5, 6, 7]);
+        assert_eq!(positions, vec![2, 3, 4, 5, 6, 7]);
     }
 
     #[test]

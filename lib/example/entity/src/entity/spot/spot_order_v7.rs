@@ -598,6 +598,9 @@ impl Entity for SpotOrderV7 {
     fn replay_events(&self) -> &[ReplayableDomainEvent] {
         &self.replay_events
     }
+    fn clear_replay_events(&mut self) {
+        self.replay_events.clear();
+    }
     fn entity_id(&self) -> u64 {
         self.order_base.order_id
     }

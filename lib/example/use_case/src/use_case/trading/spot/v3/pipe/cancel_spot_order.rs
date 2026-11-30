@@ -49,7 +49,7 @@ pub fn cancel_spot_order(
     let release_requirement = order_after
         .terminal_unfreeze_delta(order)
         .map_err(|error| EntityError::Custom(error.to_string()))?;
-    let order = UpdatedEntityEvents::from_transition(order, order_after)?;
+    let order = UpdatedEntityEvents::new(order_after);
 
     let release_amount = release_requirement.amount();
     let balance = if release_amount == Decimal::ZERO {
@@ -75,7 +75,7 @@ pub fn cancel_spot_order(
             },
         );
         let after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
-        Some(UpdatedEntityEvents::from_transition(balance, after)?)
+        Some(UpdatedEntityEvents::new(after))
     };
 
     Ok(CancelSpotOrderPipeChanges { order, balance })

@@ -67,7 +67,11 @@ impl StateSourceV3<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
             .get(&payload.symbol)
             .ok_or(PlaceSpotOrderBuildBlockSourceError::LobNotFound)?;
         let (makers, _) = lob.maker_orders(payload.price, payload.size, payload.side);
-        let maker_orders: Vec<_> = makers.unwrap_or_default().into_iter().cloned().collect();
+        let maker_orders: Vec<_> = makers
+            .unwrap_or_default()
+            .into_iter()
+            .map(clean_entity)
+            .collect();
         for maker in &maker_orders {
             let projected = unique_order(self, maker.order_base().order_id)?;
             if projected != maker {
@@ -205,7 +209,7 @@ fn apply_pipeline_changes(
         .user_symbol_orders
         .entry(taker_key.clone())
         .or_default()
-        .push(taker.clone());
+        .push(clean_entity(taker));
     sync_lob_order(state, None, taker)?;
 
     apply_order_update(state, &frozen.order)?;
@@ -361,7 +365,8 @@ fn apply_order_update(
     state
         .user_symbol_orders
         .get_mut(&key)
-        .ok_or(PlaceSpotOrderBuildBlockSinkError::OrderNotFound)?[index] = changes.after().clone();
+        .ok_or(PlaceSpotOrderBuildBlockSinkError::OrderNotFound)?[index] =
+        clean_entity(changes.after());
     sync_lob_order(state, Some(&before), changes.after())
 }
 
@@ -387,7 +392,7 @@ fn apply_balance_update(
     } else {
         &mut state.user_symbol_quote_balance
     };
-    balances.insert(key, changes.after().clone());
+    balances.insert(key, clean_entity(changes.after()));
     Ok(())
 }
 
@@ -408,7 +413,7 @@ fn sync_lob_order(
     if before.is_none() && lob.order(after.order_base().order_id).is_some() {
         return Err(PlaceSpotOrderBuildBlockSinkError::StaleLobProjection);
     }
-    lob.insert_order(after.clone())
+    lob.insert_order(clean_entity(after))
         .map_err(|error| PlaceSpotOrderBuildBlockSinkError::Lob(error.to_string()))
 }
 
@@ -456,8 +461,8 @@ fn insert_balance_pair(
         .get(&key)
         .cloned()
         .ok_or(PlaceSpotOrderBuildBlockSourceError::BalanceNotFound)?;
-    insert_balance_snapshot(base_balances, party_id, base)?;
-    insert_balance_snapshot(quote_balances, party_id, quote)?;
+    insert_balance_snapshot(base_balances, party_id, clean_entity(&base))?;
+    insert_balance_snapshot(quote_balances, party_id, clean_entity(&quote))?;
     Ok(())
 }
 
@@ -557,15 +562,21 @@ fn append_trade_to_parties(
         .user_symbol_trades
         .entry(taker_key.clone())
         .or_default()
-        .push(trade.clone());
+        .push(clean_entity(trade));
     if maker_key != taker_key {
         state
             .user_symbol_trades
             .entry(maker_key)
             .or_default()
-            .push(trade.clone());
+            .push(clean_entity(trade));
     }
     Ok(())
+}
+
+fn clean_entity<E: Entity>(entity: &E) -> E {
+    let mut projection = entity.clone();
+    projection.clear_replay_events();
+    projection
 }
 
 fn trade_exists(state: &State4BuildBlock, trade_id: u64) -> bool {
