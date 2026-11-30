@@ -269,7 +269,13 @@ mod tests {
         );
 
         let events = changes
-            .to_replayable_events(common_entity::ReplayEventMetadata::new(0, 0, 2, 0, 2))
+            .to_replayable_events(common_entity::ReplayEventMetadata::new(
+                0,
+                0,
+                COMMAND_LSN,
+                0,
+                120,
+            ))
             .unwrap();
         assert_eq!(events.len(), 3);
         assert_eq!(events[0].entity_type, UserFunding::entity_type());

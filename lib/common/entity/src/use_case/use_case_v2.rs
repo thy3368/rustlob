@@ -281,11 +281,14 @@
 //! }
 //!
 //! impl ReplayableChanges for SpotTradingChanges {
-//!     fn to_replayable_events(&self) -> Result<Vec<EntityReplayableEvent>, EntityError> {
+//!     fn to_replayable_events(
+//!         &self,
+//!         metadata: ReplayEventMetadata,
+//!     ) -> Result<Vec<EntityReplayableEvent>, EntityError> {
 //!         Ok(vec![
-//!             self.updated_order.to_replayable_event()?,
-//!             self.updated_cash.to_replayable_event()?,
-//!             self.updated_hold.to_replayable_event()?,
+//!             self.updated_order.to_replayable_event(metadata)?,
+//!             self.updated_cash.to_replayable_event(metadata)?,
+//!             self.updated_hold.to_replayable_event(metadata)?,
 //!         ])
 //!     }
 //! }
@@ -393,7 +396,8 @@
 //! let replayable = orchestrator
 //!     .compute_before_after_changes(&on_command, placeable_state.clone())
 //!     .unwrap();
-//! let events = replayable.to_replayable_events().unwrap();
+//! let metadata = ReplayEventMetadata::new(0, 0, 1, 0, 1);
+//! let events = replayable.to_replayable_events(metadata).unwrap();
 //! assert_eq!(events.len(), 3);
 //! assert!(events.iter().all(EntityReplayableEvent::is_updated));
 //!
@@ -491,7 +495,7 @@ pub trait UseCase: Clone + Debug + Send + Sync {
         self.check_command(cmd)?;
         self.validate_state_given(cmd, given_state)?;
 
-        ///todo 返回改后状态及event
+        // todo 返回改后状态及event
         self.compute_state_changed_only(cmd, given_state)
     }
 }

@@ -11,8 +11,8 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
     + authoritative given state
     -> use case 的校验与计算
     -> Changes（业务决定）
-    -> to_replayable_events()（领域事实投影）
-    -> 绑定 command 的 lsn / logical_ts
+    -> 从 command 构造 ReplayEventMetadata
+    -> to_replayable_events(metadata)（领域事实投影）
     -> persist / replay / publish
 ```
 
@@ -47,11 +47,11 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 [`place_only_spot_order_v2.rs`](place_only_spot_order_v2.rs) 构造 `PlaceOnlySpotOrderV2Cmd::Single`，其中订单 ID、价格、数量、方向等均来自 command。`LogEntrySequencer` 在进入执行器前分配 `lsn` 和 `logical_ts`。`check_command` 校验输入，`compute_state_diff` 在给定状态上完成校验与计算；其内部构造待处理订单时，把 `command.lsn()` 传给 `SpotOrderV2.version`，把 `command.logical_ts()` 传给 `created_at` 和 `updated_at`，最后得到 `PlaceOnlySpotOrderV2Changes::Single`。
 
-`changes.to_replayable_events()` 对该订单调用 `track_create_event()`，生成一个 `SpotOrderV2` 创建事件。执行器再将 event 的 `lsn`、`logical_ts` 设为 command 的值。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
+`changes.to_replayable_events(metadata)` 对该订单调用 `track_create_event(metadata)`，直接生成携带 command 路由、LSN、command index 与逻辑时间的 `SpotOrderV2` 创建事件。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
 
 ## Normal TPSL：一个 command，多个有序事实
 
-`PlaceOnlySpotOrderV2Cmd::NormalTpsl` 携带父订单和有序的 `children: Vec<_>`。规则先创建父订单，再按输入顺序创建子订单；每个子订单记录 `NormalTpslChild { parent_order_id }`，父订单记录 `NormalTpslParent`。`to_replayable_events()` 先投影父订单，再依次投影子订单。因此，包含两个子订单的同一 command 产生 **父、子 1、子 2** 三个创建事件；它们共享该 command 的 `lsn` 和 `logical_ts`，由 `(lsn, entity_type, entity_id)` 区分。执行器检查这组三元组在本次结果中不重复。
+`PlaceOnlySpotOrderV2Cmd::NormalTpsl` 携带父订单和有序的 `children: Vec<_>`。规则先创建父订单，再按输入顺序创建子订单；每个子订单记录 `NormalTpslChild { parent_order_id }`，父订单记录 `NormalTpslParent`。`to_replayable_events(metadata)` 先投影父订单，再依次投影子订单。因此，包含两个子订单的同一 command 产生 **父、子 1、子 2** 三个创建事件；它们共享该 command 的完整 replay metadata，由 `(lsn, entity_type, entity_id)` 区分。执行器检查这组三元组在本次结果中不重复。
 
 这里的事件顺序来自 `Vec` 的输入顺序和显式的父先子后投影规则，不能依赖无序集合的迭代顺序。用例测试验证了三个创建事件、父子关系及父事件位于首位。
 
@@ -61,7 +61,7 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 event 的 `previous_lsn` 表示**同一实体**的前一版本坐标，不是前一个全局 command 的 `lsn`。创建事件为 `0`；更新事件需要从同一实体的旧状态推导前一版本，并遵守对应实体的版本规则。这样，全局日志顺序和单实体版本链分别回答“业务意图先后”与“这个实体从哪个版本演进”。
 
-有一个实现边界需要注意：`track_create_event()` 初次构造 event 时会读取本地时间；本示例的 `StateMachineExecutor` 随后用 command 的 `logical_ts` 覆盖该值。因此**经此执行器返回的 event** 才满足这里的时间字段一致性断言；单独调用 `changes.to_replayable_events()` 所得的原始 event 不能据此宣称逐字节一致。
+`UseCaseExecutor` 从 command 构造一次 `ReplayEventMetadata` 并传给投影；投影过程不读取物理时钟，也不在事后重写事件字段。相同 changes 与 metadata 会产生逐字段相同的 replay events。
 
 ## 确定性成立的条件
 
