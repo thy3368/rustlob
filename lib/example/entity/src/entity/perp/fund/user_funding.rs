@@ -1,8 +1,8 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype,  LogAttr, 
-    LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FinancialClassification, FourColorArchetype, LogAttr, LogEntry, ReplayEventMetadata,
+    ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -201,8 +201,8 @@ impl UserFunding {
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        event: UserFundingEvent,
+    ) -> Result<(UserFundingState, UserFundingOutput), UserFundingError> {
         let UserFundingEvent::Settle { .. } = event;
         let settled_at = metadata.logical_ts;
         let lsn = metadata.lsn;

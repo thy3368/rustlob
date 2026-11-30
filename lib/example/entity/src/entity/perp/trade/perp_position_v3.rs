@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    ReplayEventMetadata, Entity, EntityError, EntityFieldChange,  LogAttr, 
-    LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
+    Entity, EntityError, EntityFieldChange, LogAttr, LogEntry, ReplayEventMetadata,
+    ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -467,12 +467,11 @@ fn validate_margin(
 impl PerpPositionV3 {}
 
 impl PerpPositionV3 {
-
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        mut event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        mut event: PerpPositionV3Event,
+    ) -> Result<(PerpPositionV3State, PerpPositionV3Output), PerpPositionV3Error> {
         match &mut event {
             PerpPositionV3Event::TradeFilled {
                 logical_ts, lsn, ..
@@ -584,13 +583,19 @@ impl Fsm for PerpPositionV3 {
     }
 
     fn event_type(command: &Self::Command) -> u8 {
-        match command { PerpPositionV3Event::TradeFilled { .. } => 1, PerpPositionV3Event::FundingSettled { .. } => 2, PerpPositionV3Event::FundingAmountSettled { .. } => 3, PerpPositionV3Event::LeverageUpdated { .. } => 4, PerpPositionV3Event::IsolatedMarginAdjusted { .. } => 5 }
+        match command {
+            PerpPositionV3Event::TradeFilled { .. } => 1,
+            PerpPositionV3Event::FundingSettled { .. } => 2,
+            PerpPositionV3Event::FundingAmountSettled { .. } => 3,
+            PerpPositionV3Event::LeverageUpdated { .. } => 4,
+            PerpPositionV3Event::IsolatedMarginAdjusted { .. } => 5,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use common_entity::Fsm;
+    use common_entity::fsm_v2::Fsm;
     use rust_decimal::Decimal;
 
     use super::*;

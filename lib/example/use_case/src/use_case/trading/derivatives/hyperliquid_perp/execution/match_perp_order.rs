@@ -1,10 +1,12 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    EntityError, Fsm, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
     UpdatedEntityPair, UseCase,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
 
+use crate::entity::perp::trade::perp_order_v3::compute_match;
 use crate::entity::{
     MatchPerpOrderV3Input, PartyId, PerpOrderV3, PerpOrderV3Error, PerpOrderV3Event, PerpTradeV3,
     SpotOrderStatus,
@@ -113,23 +115,26 @@ impl UseCase for MatchHyperliquidPerpOrderUseCase {
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let taker_before = state.taker_order.clone();
-        let mut taker = taker_before.clone();
-        let outcome = taker
-            .transition(PerpOrderV3Event::Match {
+        let input = MatchPerpOrderV3Input {
+            match_id: cmd.match_id,
+            maker_fee_rate: state.maker_fee_rate,
+            taker_fee_rate: state.taker_fee_rate,
+            timestamp: cmd.executed_at,
+        };
+        let (_, outcome) =
+            compute_match(&taker_before, state.maker_orders.clone(), input, cmd.lsn())?;
+        let command = LogEntrySequencer::derive_at(
+            cmd,
+            0,
+            PerpOrderV3Event::Match {
                 makers: state.maker_orders.clone(),
-                input: MatchPerpOrderV3Input {
-                    match_id: cmd.match_id,
-                    maker_fee_rate: state.maker_fee_rate,
-                    taker_fee_rate: state.taker_fee_rate,
-                    timestamp: cmd.executed_at,
-                },
+                input,
                 timestamp: cmd.executed_at,
                 lsn: cmd.lsn(),
-            })?
-            .output;
-        let (taker_after, maker_orders_after, created_trades) = outcome
-            .ok_or(MatchHyperliquidPerpOrderError::MissingOutcome)?
-            .into_parts();
+            },
+        );
+        let taker_after = Fsm::transition(&taker_before, command)?;
+        let (_, maker_orders_after, created_trades) = outcome.into_parts();
         let updated_maker_orders = state
             .maker_orders
             .iter()

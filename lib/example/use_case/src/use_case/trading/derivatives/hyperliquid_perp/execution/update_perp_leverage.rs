@@ -1,5 +1,6 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    EntityError, Fsm, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
     UpdatedEntityPair, UseCase,
 };
 use rust_decimal::Decimal;
@@ -93,15 +94,17 @@ impl UseCase for UpdateHyperliquidPerpLeverageUseCase {
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let before = state.position.clone();
-        let mut after = before.clone();
-        after
-            .apply(PerpPositionV3Event::LeverageUpdated {
+        let command = LogEntrySequencer::derive_at(
+            cmd,
+            0,
+            PerpPositionV3Event::LeverageUpdated {
                 leverage: cmd.leverage,
                 margin_mode: cmd.margin_mode,
                 logical_ts: cmd.logical_ts(),
                 lsn: cmd.lsn(),
-            })
-            .map_err(map_position_error)?;
+            },
+        );
+        let after = Fsm::transition(&before, command).map_err(map_position_error)?;
         Ok(UpdateHyperliquidPerpLeverageChanges {
             changed_position: UpdatedEntityPair { before, after },
         })

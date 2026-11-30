@@ -1,8 +1,8 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype,  LogAttr, 
-    LogEntry, ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair,
+    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
+    FinancialClassification, FourColorArchetype, LogAttr, LogEntry, ReplayEventMetadata,
+    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -133,13 +133,12 @@ impl BalanceLedgerV3 {
 }
 
 impl BalanceLedgerV3 {
-
     /// 校验余额 after 快照采用事件 LSN，before 快照不晚于事件 LSN，然后原子记录快照。
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        event: BalanceLedgerV3Event,
+    ) -> Result<(BalanceLedgerV3State, BalanceLedgerV3Output), BalanceLedgerV3Error> {
         if self.state()? == BalanceLedgerV3State::Applied {
             return Err(BalanceLedgerV3Error::AlreadyApplied);
         }

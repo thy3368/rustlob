@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, Fsm, LogEntry, LogEntrySequencer, ReplayableDomainEvent, Shard, StateSink, StateSource,
+    Entity, LogEntry, LogEntrySequencer, ReplayableDomainEvent, Shard, StateSink, StateSource,
 };
 use example_core_use_case::{
     BalanceV2, BalanceV2Command, DueScheduledCancelSource, PartyId, PerpOrderV3, PerpOrderV3Event,
@@ -282,14 +282,22 @@ fn replay_events(
                 .get_mut(&event.entity_id)
                 .ok_or(HyperliquidScheduleCancelOutboundError::EventDecodeFailed)?;
             check_version(event, order.comon_order.lsn)?;
-            order
-                .transition(PerpOrderV3Event::Cancel {
+            let command = LogEntrySequencer::from_metadata_at(
+                event.lsn,
+                event.command_index,
+                event.logical_ts,
+                0,
+                0,
+                order.comon_order.owner.to_string(),
+                PerpOrderV3Event::Cancel {
                     timestamp: event.logical_ts,
                     lsn: event.lsn,
-                })
-                .map_err(|error| {
-                    HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
-                })?;
+                },
+            );
+            let after = FsmV2::transition(&*order, command).map_err(|error| {
+                HyperliquidScheduleCancelOutboundError::ReplayFailed(error.to_string())
+            })?;
+            *order = after;
         } else if event.entity_type == BalanceV2::entity_type() {
             replay_balance(state, event)?;
         } else {

@@ -1,9 +1,7 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
-    TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
+    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -101,12 +99,11 @@ pub struct PerpTradeV3 {
 }
 
 impl PerpTradeV3 {
-
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        event: PerpTradeV3Event,
+    ) -> Result<(PerpTradeV3State, PerpTradeV3Output), PerpTradeV3Error> {
         if self.state == PerpTradeV3State::Settled {
             return Err(PerpTradeV3Error::AlreadySettled);
         }

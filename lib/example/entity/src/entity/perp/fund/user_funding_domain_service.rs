@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{Fsm, LogEntrySequencer, Shard, UpdatedEntityPair, stable_string_entity_id};
+use common_entity::{LogEntrySequencer, Shard, UpdatedEntityPair, stable_string_entity_id};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -231,9 +231,15 @@ pub fn settle_user_funding_batch(
     let mut changed_fundings = Vec::with_capacity(fundings.len());
     for funding in fundings {
         let before = funding.clone();
-        let mut after = before.clone();
-        after
-            .apply(UserFundingEvent::Settle { settled_at, lsn })
+        let command = LogEntrySequencer::from_metadata(
+            lsn,
+            settled_at,
+            0,
+            0,
+            before.party_id().to_string(),
+            UserFundingEvent::Settle { settled_at, lsn },
+        );
+        let after = FsmV2::transition(&before, command)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
         changed_fundings.push(UpdatedEntityPair::new(before, after));
     }
@@ -243,15 +249,21 @@ pub fn settle_user_funding_batch(
         if delta.is_zero() {
             continue;
         }
-        let mut after = before.clone();
-        after
-            .apply(PerpPositionV3Event::FundingAmountSettled {
+        let command = LogEntrySequencer::from_metadata(
+            lsn,
+            settled_at,
+            0,
+            0,
+            before.party_id().to_string(),
+            PerpPositionV3Event::FundingAmountSettled {
                 party_id: before.party_id().clone(),
                 coin: before.coin(),
                 signed_amount: delta,
                 logical_ts: settled_at,
                 lsn,
-            })
+            },
+        );
+        let after = FsmV2::transition(before, command)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
         changed_positions.push(UpdatedEntityPair::new(before.clone(), after));
     }

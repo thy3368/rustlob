@@ -1,9 +1,7 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
-    TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
+    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -165,13 +163,12 @@ pub struct PerpOrderV3 {
 }
 
 impl PerpOrderV3 {
-
     /// 使用事件提供的权威 LSN 原子推进订单；允许跳号和相等 LSN，拒绝 stale LSN。
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        mut event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        mut event: PerpOrderV3Event,
+    ) -> Result<(SpotOrderStatus, Option<MatchPerpOrderV3Output>), PerpOrderV3Error> {
         match &mut event {
             PerpOrderV3Event::Match { timestamp, lsn, .. }
             | PerpOrderV3Event::ReplaceOrFill { timestamp, lsn, .. }
@@ -242,11 +239,16 @@ impl Fsm for PerpOrderV3 {
     }
 
     fn event_type(command: &Self::Command) -> u8 {
-        match command { PerpOrderV3Event::Match { .. } => 1, PerpOrderV3Event::ReplaceOrFill { .. } => 2, PerpOrderV3Event::Modify { .. } => 3, PerpOrderV3Event::Cancel { .. } => 4 }
+        match command {
+            PerpOrderV3Event::Match { .. } => 1,
+            PerpOrderV3Event::ReplaceOrFill { .. } => 2,
+            PerpOrderV3Event::Modify { .. } => 3,
+            PerpOrderV3Event::Cancel { .. } => 4,
+        }
     }
 }
 
-fn compute_match(
+pub fn compute_match(
     current: &PerpOrderV3,
     mut makers: Vec<PerpOrderV3>,
     input: MatchPerpOrderV3Input,

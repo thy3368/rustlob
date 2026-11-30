@@ -203,7 +203,7 @@ fn map_position_risk_error(error: PositionError) -> BuildClearinghouseStateError
 
 #[cfg(test)]
 mod tests {
-    use common_entity::Fsm;
+    use common_entity::fsm_v2::Fsm;
     use rust_decimal::Decimal;
 
     use super::*;

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    EntityError, Fsm, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, Shard,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, Shard,
     StateDiff, UpdatedEntityPair, UseCase,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
@@ -77,6 +77,8 @@ pub enum TriggerScheduledCancelError {
     OrderOwnerMismatch,
     #[error("loaded order ids must be unique")]
     DuplicateOrderId,
+    #[error("too many subcommands for one log entry")]
+    CommandIndexOverflow,
     #[error("command LSN must be newer than every loaded spot order")]
     StaleSpotOrder,
     #[error("spot release balance is missing")]
@@ -181,7 +183,7 @@ impl UseCase for TriggerScheduledCancelUseCase {
             canceled_spot_orders.push(UpdatedEntityPair::new(before.clone(), after));
         }
 
-        let changed_spot_balances = state
+        let changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>> = state
             .spot_balances
             .iter()
             .cloned()
@@ -192,11 +194,21 @@ impl UseCase for TriggerScheduledCancelUseCase {
 
         let mut canceled_perp_orders = Vec::with_capacity(state.perp_orders.len());
         for before in &state.perp_orders {
-            let mut after = before.clone();
-            after.transition(PerpOrderV3Event::Cancel {
-                timestamp: cmd.logical_ts(),
-                lsn: cmd.lsn(),
-            })?;
+            let command_index = u32::try_from(
+                canceled_spot_orders.len()
+                    + changed_spot_balances.len()
+                    + canceled_perp_orders.len(),
+            )
+            .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
+            let command = LogEntrySequencer::derive_at(
+                cmd,
+                command_index,
+                PerpOrderV3Event::Cancel {
+                    timestamp: cmd.logical_ts(),
+                    lsn: cmd.lsn(),
+                },
+            );
+            let after = FsmV2::transition(before, command)?;
             canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
         }
 

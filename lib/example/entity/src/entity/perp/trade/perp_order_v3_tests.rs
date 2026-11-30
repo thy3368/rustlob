@@ -1,4 +1,5 @@
-use common_entity::{Fsm, LogAttr, Shard};
+use common_entity::fsm_v2::Fsm;
+use common_entity::{LogAttr, Shard};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 

@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    EntityError, Fsm, LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
     UpdatedEntityPair, UseCase,
 };
 use rust_decimal::Decimal;
@@ -9,8 +10,7 @@ use thiserror::Error;
 
 use crate::entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, PartyId, PerpPositionV3, PerpPositionV3Error,
-    PerpPositionV3Event, PerpPositionV3Output, PerpTradeV3, PerpTradeV3Error, PerpTradeV3Event,
-    PerpTradeV3Output, PerpTradeV3State,
+    PerpPositionV3Event, PerpTradeV3, PerpTradeV3Error, PerpTradeV3Event, PerpTradeV3State,
 };
 use crate::support::transition_balance;
 
@@ -177,18 +177,19 @@ fn derive_changes(
                 .cloned()
                 .ok_or(SettleHyperliquidPerpTradeError::PositionMismatch)?;
             start_positions[index] = before.signed_size();
-            let mut after = before.clone();
-            let output = after
-                .transition(PerpPositionV3Event::TradeFilled {
+            let pnl_before = before.realized_pnl();
+            let command = LogEntrySequencer::derive_at(
+                cmd,
+                u32::try_from(changed_positions.len())
+                    .map_err(|_| SettleHyperliquidPerpTradeError::ArithmeticOverflow)?,
+                PerpPositionV3Event::TradeFilled {
                     trade: trade.clone(),
                     logical_ts: cmd.logical_ts(),
                     lsn: cmd.lsn(),
-                })
-                .map_err(map_position_error)?
-                .output;
-            let PerpPositionV3Output::TradeApplied { closed_pnl } = output else {
-                return Err(SettleHyperliquidPerpTradeError::PositionMismatch);
-            };
+                },
+            );
+            let after = Fsm::transition(&before, command).map_err(map_position_error)?;
+            let closed_pnl = after.realized_pnl() - pnl_before;
             closed_pnls[index] = closed_pnl;
             positions.insert(key, after.clone());
             changed_positions.push(UpdatedEntityPair { before, after });
@@ -203,19 +204,20 @@ fn derive_changes(
         }
 
         let before = trade.clone();
-        let mut after = before.clone();
-        let output = after
-            .transition(PerpTradeV3Event::Settle {
+        let command = LogEntrySequencer::derive_at(
+            cmd,
+            u32::try_from(changed_positions.len() + changed_trades.len())
+                .map_err(|_| SettleHyperliquidPerpTradeError::ArithmeticOverflow)?,
+            PerpTradeV3Event::Settle {
                 taker_start_position: start_positions[0],
                 maker_start_position: start_positions[1],
                 taker_closed_pnl: closed_pnls[0],
                 maker_closed_pnl: closed_pnls[1],
                 timestamp: cmd.logical_ts(),
                 lsn: cmd.lsn(),
-            })
-            .map_err(map_trade_error)?
-            .output;
-        let PerpTradeV3Output::Settled { .. } = output;
+            },
+        );
+        let after = Fsm::transition(&before, command).map_err(map_trade_error)?;
         changed_trades.push(UpdatedEntityPair { before, after });
     }
 

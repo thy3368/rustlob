@@ -1,4 +1,7 @@
-use common_entity::{Entity, EntityFieldChange, Fsm, ReplayableDomainEvent, TrackDiff};
+use common_entity::fsm_v2::Fsm;
+use common_entity::{
+    Entity, EntityFieldChange, LogEntrySequencer, ReplayableDomainEvent, TrackDiff,
+};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -6,7 +9,7 @@ use crate::account::coin::Coin;
 use crate::account::symbol::Symbol;
 use crate::common::PartyId;
 use crate::perp::trade::perp_position_v3::{
-    PerpPositionV3, PerpPositionV3Error, PerpPositionV3Event, PerpPositionV3Output,
+    PerpPositionV3, PerpPositionV3Error, PerpPositionV3Event,
 };
 use crate::perp::trade::perp_trade_v3::{PerpTradeKind, PerpTradeV3};
 use crate::{OrderSide, TradeBase};
@@ -97,31 +100,45 @@ impl HyperliquidPerpTrade {
             return Err(PerpPositionV3Error::InvalidState.into());
         }
         let trade = self.trade(tu, mu, base, taker.signed_size(), maker.signed_size())?;
-        let mut ta = taker.clone();
-        let to = ta
-            .transition(PerpPositionV3Event::TradeFilled {
-                trade: trade.clone(),
-                logical_ts: self.created_at,
-                lsn: trade.trade_base.version,
-            })?
-            .output;
-        let mut ma = maker.clone();
-        let mo = ma
-            .transition(PerpPositionV3Event::TradeFilled {
-                lsn: trade.trade_base.version,
-                trade,
-                logical_ts: self.created_at,
-            })?
-            .output;
-        let pnl = |o| match o {
-            PerpPositionV3Output::TradeApplied { closed_pnl } => closed_pnl,
-            _ => Decimal::ZERO,
-        };
+        let taker_pnl_before = taker.realized_pnl();
+        let ta = Fsm::transition(
+            taker,
+            LogEntrySequencer::from_metadata(
+                trade.trade_base.version,
+                self.created_at,
+                0,
+                0,
+                taker.party_id().to_string(),
+                PerpPositionV3Event::TradeFilled {
+                    trade: trade.clone(),
+                    logical_ts: self.created_at,
+                    lsn: trade.trade_base.version,
+                },
+            ),
+        )?;
+        let maker_pnl_before = maker.realized_pnl();
+        let ma = Fsm::transition(
+            maker,
+            LogEntrySequencer::from_metadata(
+                trade.trade_base.version,
+                self.created_at,
+                0,
+                0,
+                maker.party_id().to_string(),
+                PerpPositionV3Event::TradeFilled {
+                    lsn: trade.trade_base.version,
+                    trade,
+                    logical_ts: self.created_at,
+                },
+            ),
+        )?;
+        let taker_realized_pnl = ta.realized_pnl() - taker_pnl_before;
+        let maker_realized_pnl = ma.realized_pnl() - maker_pnl_before;
         Ok(HyperliquidPerpTradePositionSettlement {
             taker_position_after: ta,
             maker_position_after: ma,
-            taker_realized_pnl: pnl(to),
-            maker_realized_pnl: pnl(mo),
+            taker_realized_pnl,
+            maker_realized_pnl,
         })
     }
     fn trade(

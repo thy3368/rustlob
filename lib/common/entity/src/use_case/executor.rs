@@ -120,6 +120,7 @@ impl UseCaseExecutor {
     }
 }
 
+#[cfg(test)]
 fn reject_duplicate_replay_keys<BE, OE>(
     events: &[ReplayableDomainEvent],
 ) -> Result<(), ExecutionError<BE, OE>> {

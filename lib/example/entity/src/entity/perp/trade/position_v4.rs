@@ -1,9 +1,7 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::LogEntry;
 use common_entity::{
-    AggregateRole, ReplayEventMetadata, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FourColorArchetype,  LogAttr,  ReplayableDomainEvent, Shard,
-    TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
+    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Signed;
@@ -245,8 +243,8 @@ impl PositionV4 {
     fn transition_working(
         &mut self,
         metadata: ReplayEventMetadata,
-        mut event: Self::Command,
-    ) -> Result<(Self::State, Self::Output), Self::Error> {
+        mut event: PositionEvent,
+    ) -> Result<(PositionState, PositionOutput), PositionError> {
         match &mut event {
             PositionEvent::TradeFilled {
                 logical_ts, lsn, ..
@@ -451,7 +449,12 @@ impl Fsm for PositionV4 {
     }
 
     fn event_type(command: &Self::Command) -> u8 {
-        match command { PositionEvent::TradeFilled { .. } => 1, PositionEvent::FundingSettled { .. } => 2, PositionEvent::LeverageUpdated { .. } => 3, PositionEvent::IsolatedMarginAdjusted { .. } => 4 }
+        match command {
+            PositionEvent::TradeFilled { .. } => 1,
+            PositionEvent::FundingSettled { .. } => 2,
+            PositionEvent::LeverageUpdated { .. } => 3,
+            PositionEvent::IsolatedMarginAdjusted { .. } => 4,
+        }
     }
 }
 
@@ -615,7 +618,7 @@ impl Entity for PositionV4 {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::Fsm;
+    use common_entity::fsm_v2::Fsm;
     use rust_decimal::Decimal;
 
     use super::{
