@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 bincode = "1"
 rocksdb = "0.19"
 rust_decimal = "1.41"
-bumpalo = "3.19"
+bumpalo = { version = "3.19", features = ["allocator_api"] }
 
 [lints]
 workspace = true

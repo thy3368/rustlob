@@ -1,3 +1,5 @@
+#![feature(allocator_api)]
+
 mod funding;
 mod shared;
 mod trading;
@@ -8,7 +10,7 @@ pub mod state_sink;
 
 pub mod database;
 
-pub mod cache;
+pub mod alloc;
 
 pub use funding::{
     InMemoryDepositQuoteOutbound, InMemoryWithdrawQuoteOutbound, MySqlDepositQuoteOutbound,
