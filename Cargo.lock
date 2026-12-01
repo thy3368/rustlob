@@ -3023,6 +3023,7 @@ version = "0.1.0"
 dependencies = [
  "base_types_v2",
  "bincode",
+ "bumpalo",
  "entity",
  "example_core_entity",
  "example_core_use_case",

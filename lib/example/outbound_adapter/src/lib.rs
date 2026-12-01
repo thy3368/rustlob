@@ -8,6 +8,8 @@ pub mod state_sink;
 
 pub mod database;
 
+pub mod cache;
+
 pub use funding::{
     InMemoryDepositQuoteOutbound, InMemoryWithdrawQuoteOutbound, MySqlDepositQuoteOutbound,
     MySqlWithdrawQuoteOutbound,
