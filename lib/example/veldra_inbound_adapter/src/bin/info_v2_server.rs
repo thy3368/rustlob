@@ -1,7 +1,7 @@
 use std::io;
 
 use actix_web::{App, HttpServer};
-use example_veldra_inbound_adapter::bootstrap::on_command::info_v2::build_info_v2_scope;
+use example_veldra_inbound_adapter::bootstrap::Internet::info_v2::build_info_v2_scope;
 
 #[actix_web::main]
 async fn main() -> io::Result<()> {

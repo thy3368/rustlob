@@ -3,8 +3,8 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use crate::bootstrap::on_command::hyperliquid_ws::error::HyperliquidWsError;
-use crate::bootstrap::on_command::hyperliquid_ws::wire::{
+use crate::bootstrap::Internet::ws::error::HyperliquidWsError;
+use crate::bootstrap::Internet::ws::wire::{
     HyperliquidWsMessageParser, WsClientMessageWire, WsServerMessageWire,
 };
 

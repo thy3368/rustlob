@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
-use crate::bootstrap::on_command::exchange_v2::ExchangeRequestV2;
-use crate::bootstrap::on_command::hyperliquid_ws::error::HyperliquidWsError;
+use crate::bootstrap::Internet::exchange_v2::ExchangeRequestV2;
+use crate::bootstrap::Internet::ws::error::HyperliquidWsError;
 
 type ExtraFields = BTreeMap<String, JsonValue>;
 
 /// 客户端主动发给 Hyperliquid WebSocket 的四类方法。
-/// 这里直接对齐官方 wire 形状，不引入额外 on_command 抽象层。
+/// 这里直接对齐官方 wire 形状，不引入额外 Internet 抽象层。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "method")]
 pub enum WsClientMessageWire {
