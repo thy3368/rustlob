@@ -32,6 +32,27 @@ allow = [
 confidence-threshold = 0.8
 exceptions = []
 
+[[licenses.clarify]]
+name = "binary-codec"
+expression = "MIT"
+license-files = [
+    { path = "../LICENSE", hash = 0x16659273 },
+]
+
+[[licenses.clarify]]
+name = "binary-codec-macro"
+expression = "MIT"
+license-files = [
+    { path = "../LICENSE", hash = 0x16659273 },
+]
+
+[[licenses.clarify]]
+name = "sse-binary"
+expression = "MIT"
+license-files = [
+    { path = "../LICENSE", hash = 0x16659273 },
+]
+
 [licenses.private]
 ignore = true
 registries = []

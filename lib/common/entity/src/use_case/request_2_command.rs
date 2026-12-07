@@ -1,8 +1,8 @@
 use crate::UseCaseV3;
 
-/// adapter-side request 到 family on_command 的映射约定。
+/// adapter-side request 到 family Internet 的映射约定。
 ///
-/// executor 不直接依赖该 trait；adapter 可用它把 request 转成 on_command 后再执行。
+/// executor 不直接依赖该 trait；adapter 可用它把 request 转成 Internet 后再执行。
 pub trait Request2Command<F>
 where
     F: UseCaseV3,
