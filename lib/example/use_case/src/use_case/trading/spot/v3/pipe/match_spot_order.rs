@@ -300,7 +300,6 @@ fn transition_order(
         command_index,
         input.logical_ts,
         0,
-        0,
         before.party_id(),
         command,
     );

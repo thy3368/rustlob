@@ -9,11 +9,5 @@ where
 {
     type Request;
 
-    fn command(
-        request: &Self::Request,
-        lsn: u64,
-        logical_ts: u64,
-        client_id: u64,
-        request_id: u64,
-    ) -> F::Command;
+    fn command(request: &Self::Request, lsn: u64, logical_ts: u64, request_id: u64) -> F::Command;
 }

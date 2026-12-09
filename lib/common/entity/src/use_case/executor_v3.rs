@@ -101,7 +101,7 @@ mod tests {
     use crate::{LogEntry, ReplayableDomainEvent};
 
     fn command() -> LogEntry<()> {
-        LogEntry::new_with_topic(1, 2, 10, 20, 0, 0, "test-user".to_owned(), ())
+        LogEntry::new_with_topic(1, 2, 10, 20, 0, "test-user".to_owned(), ())
     }
 
     fn event(command_index: u32, entity_id: u64) -> ReplayableDomainEvent {

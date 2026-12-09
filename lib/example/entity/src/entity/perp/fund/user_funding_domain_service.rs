@@ -235,7 +235,6 @@ pub fn settle_user_funding_batch(
             lsn,
             settled_at,
             0,
-            0,
             before.party_id().to_string(),
             UserFundingEvent::Settle { settled_at, lsn },
         );
@@ -252,7 +251,6 @@ pub fn settle_user_funding_batch(
         let command = LogEntrySequencer::from_metadata(
             lsn,
             settled_at,
-            0,
             0,
             before.party_id().to_string(),
             PerpPositionV3Event::FundingAmountSettled {
@@ -288,7 +286,6 @@ pub fn settle_user_funding_batch(
             before.partition(),
             lsn,
             settled_at,
-            0,
             0,
             before.party_id().to_string(),
             event,
@@ -634,7 +631,6 @@ mod settle_user_funding_batch_tests {
             before_close.partition(),
             COMMAND_LSN,
             110,
-            0,
             0,
             before_close.party_id().to_string(),
             BalanceV2Command::Close,

@@ -51,7 +51,6 @@ mod tests {
         let entry = crate::LogEntrySequencer::from_metadata(
             7,
             11,
-            13,
             17,
             crate::SYSTEM_USER_ID.to_owned(),
             String::from("non-copy payload"),

@@ -232,7 +232,6 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
             given_state.trade.partition(),
             cmd.lsn(),
             cmd.logical_ts(),
-            cmd.client_id(),
             cmd.request_id(),
             given_state.trade.party_id(),
             SpotTradeV3Command::Settle,

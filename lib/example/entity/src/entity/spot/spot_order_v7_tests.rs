@@ -15,7 +15,7 @@ use crate::entity::common::order_primitives::{
 const TIMESTAMP: u64 = 500;
 
 fn sequenced(command: SpotOrderV7Command) -> LogEntry<SpotOrderV7Command> {
-    LogEntrySequencer::from_metadata_with_topic(0, 1, 10, TIMESTAMP, 0, 0, String::new(), command)
+    LogEntrySequencer::from_metadata_with_topic(0, 1, 10, TIMESTAMP, 0, String::new(), command)
 }
 
 fn field_names(event: &common_entity::ReplayableDomainEvent) -> Vec<&str> {
@@ -70,7 +70,6 @@ fn create_command(order_id: u64, side: OrderSide, order_type: OrderType) -> Spot
         10,
         TIMESTAMP,
         0,
-        0,
         "11".to_owned(),
         PlaceSpotOrderPipelineV2Cmd {
             party_id: PartyId::from("11"),
@@ -104,7 +103,6 @@ fn create_rejects_invalid_facts_and_non_create_commands() {
                         4,
                         10,
                         TIMESTAMP,
-                        0,
                         0,
                         "11".to_owned(),
                         command,
@@ -141,7 +139,6 @@ fn create_rejects_invalid_facts_and_non_create_commands() {
                 4,
                 10,
                 TIMESTAMP,
-                0,
                 0,
                 "11".to_owned(),
                 command,
@@ -627,7 +624,6 @@ fn replay_projection_failure_keeps_order_unchanged() {
         before.partition(),
         before.order_base().lsn,
         before.order_base().updated_at,
-        0,
         0,
         before.party_id(),
         SpotOrderV7Command::MatchedAsTaker {

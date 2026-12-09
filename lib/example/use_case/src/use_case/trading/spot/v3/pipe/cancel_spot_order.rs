@@ -41,7 +41,6 @@ pub fn cancel_spot_order(
         0,
         logical_ts,
         0,
-        0,
         order.party_id(),
         SpotOrderV7Command::Cancel,
     );
@@ -66,7 +65,6 @@ pub fn cancel_spot_order(
             lsn,
             1,
             logical_ts,
-            0,
             0,
             balance.party_id().to_string(),
             BalanceV2Command::UnfreezeAndPay {

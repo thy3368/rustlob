@@ -213,7 +213,6 @@ fn transition_trades(
             command_index,
             input.logical_ts,
             0,
-            0,
             trade.comon_trade.taker_party.0.to_string(),
             SpotTradeV3Command::Settle,
         );
@@ -245,7 +244,6 @@ fn transition_balances(
             input.lsn,
             command_index,
             input.logical_ts,
-            0,
             0,
             balance.party_id().to_string(),
             command,

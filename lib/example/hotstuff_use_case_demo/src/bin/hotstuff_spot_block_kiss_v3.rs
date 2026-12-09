@@ -325,7 +325,6 @@ impl PendingBroker {
             0,
             request_id,
             request_id,
-            0,
             request_id,
             USER_ID.to_owned(),
             command,

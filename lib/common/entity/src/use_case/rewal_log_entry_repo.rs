@@ -12,7 +12,7 @@ use super::log_entry::LogEntry;
 use super::log_entry_repo::LogEntryRepo;
 use crate::LogEntrySequencer;
 
-const RECORD_VERSION: u8 = 4;
+const RECORD_VERSION: u8 = 5;
 const FRAME_HEADER_LEN: usize = 24;
 
 #[derive(Debug, Error)]
@@ -42,7 +42,6 @@ struct StoredRecord<P> {
     version: u8,
     lsn: u64,
     logical_ts: u64,
-    client_id: u64,
     request_id: u64,
     t: u8,
     p: u8,
@@ -126,7 +125,6 @@ impl<P: Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
                 version: RECORD_VERSION,
                 lsn: entry.lsn(),
                 logical_ts: entry.logical_ts(),
-                client_id: entry.client_id(),
                 request_id: entry.request_id(),
                 t: entry.topic(),
                 p: entry.partition(),
@@ -176,7 +174,6 @@ impl<P: Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
                 record.p,
                 record.lsn,
                 record.logical_ts,
-                record.client_id,
                 record.request_id,
                 record.party_id,
                 record.payload,
@@ -260,7 +257,6 @@ mod tests {
         LogEntrySequencer::from_metadata(
             lsn,
             lsn + 100,
-            7,
             lsn,
             crate::SYSTEM_USER_ID.to_owned(),
             payload.to_owned(),
@@ -324,12 +320,11 @@ mod tests {
     }
 
     #[test]
-    fn version_three_record_is_rejected() {
+    fn version_four_record_is_rejected() {
         let bytes = bincode::serialize(&StoredRecord {
-            version: 3,
+            version: 4,
             lsn: 1,
             logical_ts: 2,
-            client_id: 3,
             request_id: 4,
             t: 0,
             p: 0,

@@ -44,7 +44,6 @@ pub fn freeze_spot_order_from(
         command_index,
         logical_ts,
         0,
-        0,
         order.party_id(),
         SpotOrderV7Command::Freeze,
     );
@@ -68,7 +67,6 @@ pub fn freeze_spot_order_from(
             .checked_add(1)
             .ok_or_else(|| EntityError::Custom("freeze command index overflow".to_owned()))?,
         logical_ts,
-        0,
         0,
         balance.party_id().to_string(),
         BalanceV2Command::Freeze {

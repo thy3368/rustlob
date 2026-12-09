@@ -308,7 +308,6 @@ mod tests {
                 9,
                 DUE_MS,
                 0,
-                0,
                 spot.party_id(),
                 SpotOrderV7Command::Cancel,
             );
@@ -374,7 +373,6 @@ mod tests {
         let trigger = LogEntrySequencer::from_metadata(
             2,
             DUE_MS,
-            0,
             1,
             common_entity::SYSTEM_USER_ID.to_owned(),
             TriggerScheduledCancelCmd {

@@ -23,8 +23,8 @@
 //!
 //! ## Use Case
 //! - `SettleHyperliquidPerpFunding`
-//!   - `Internet`: 对一个 funding batch 发起资金费结算，请求中指定 `funding_batch_id /
-//!     funding_time / asset / symbol / oracle_price / funding_rate_e8 / position_ids`
+//!   - `Internet`: 对一个 funding batch 发起资金费结算，请求中指定 `funding_batch_id / funding_time
+//!     / asset / symbol / oracle_price / funding_rate_e8 / position_ids`
 //!   - `given_state`: 本批次涉及的 `positions`、对应保证金币种 `margin_balances`、
 //!     `margin_asset_id`、已结算去重集合 `settled_position_ids`、`margin_mode`
 //!   - `changes`: 新建 `HyperliquidPerpFundingSettlement` 列表，并产出受影响 `BalanceV2` 的

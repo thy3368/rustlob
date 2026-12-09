@@ -57,12 +57,11 @@ impl LogEntrySequencer {
     pub fn from_metadata<P>(
         lsn: u64,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        LogEntry::new(lsn, logical_ts, client_id, request_id, party_id, payload)
+        LogEntry::new(lsn, logical_ts, request_id, party_id, payload)
     }
 
     /// 使用已有权威元数据及同一 LSN 内序号创建日志。
@@ -71,13 +70,11 @@ impl LogEntrySequencer {
         lsn: u64,
         command_index: u32,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        let mut entry =
-            Self::from_metadata(lsn, logical_ts, client_id, request_id, party_id, payload);
+        let mut entry = Self::from_metadata(lsn, logical_ts, request_id, party_id, payload);
         entry.command_index = command_index;
         entry
     }
@@ -88,14 +85,11 @@ impl LogEntrySequencer {
         p: u8,
         lsn: u64,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        LogEntry::new_with_topic(
-            t, p, lsn, logical_ts, client_id, request_id, party_id, payload,
-        )
+        LogEntry::new_with_topic(t, p, lsn, logical_ts, request_id, party_id, payload)
     }
 
     /// 使用已有权威路由元数据及同一 LSN 内序号创建日志。
@@ -106,14 +100,12 @@ impl LogEntrySequencer {
         lsn: u64,
         command_index: u32,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        let mut entry = Self::from_metadata_with_topic(
-            t, p, lsn, logical_ts, client_id, request_id, party_id, payload,
-        );
+        let mut entry =
+            Self::from_metadata_with_topic(t, p, lsn, logical_ts, request_id, party_id, payload);
         entry.command_index = command_index;
         entry
     }
@@ -125,7 +117,6 @@ impl LogEntrySequencer {
             parent.partition(),
             parent.lsn(),
             parent.logical_ts(),
-            parent.client_id(),
             parent.request_id(),
             parent.party_id().to_owned(),
             payload,
@@ -140,7 +131,6 @@ impl LogEntrySequencer {
             parent.lsn(),
             command_index,
             parent.logical_ts(),
-            parent.client_id(),
             parent.request_id(),
             parent.party_id().to_owned(),
             payload,
@@ -180,18 +170,16 @@ impl LogEntrySequencer {
     /// 分配一个新的日志条目。
     pub fn sequence<P>(
         &mut self,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
     ) -> Result<LogEntry<P>, LogEntrySequenceError> {
-        self.sequence_at(SystemTime::now(), client_id, request_id, party_id, payload)
+        self.sequence_at(SystemTime::now(), request_id, party_id, payload)
     }
 
     fn sequence_at<P>(
         &mut self,
         now: SystemTime,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
@@ -215,7 +203,7 @@ impl LogEntrySequencer {
         self.next_lsn = lsn;
         self.last_logical_ts = logical_ts;
         Ok(Self::from_metadata(
-            lsn, logical_ts, client_id, request_id, party_id, payload,
+            lsn, logical_ts, request_id, party_id, payload,
         ))
     }
 }
@@ -234,11 +222,9 @@ mod tests {
     fn first_and_continuous_allocations_are_ordered() {
         let mut sequencer = LogEntrySequencer::new(None);
         let first = sequencer
-            .sequence_at(at(10), 1, 2, "alice".into(), "a")
+            .sequence_at(at(10), 2, "alice".into(), "a")
             .unwrap();
-        let second = sequencer
-            .sequence_at(at(10), 3, 4, "bob".into(), "b")
-            .unwrap();
+        let second = sequencer.sequence_at(at(10), 4, "bob".into(), "b").unwrap();
         assert_eq!((first.lsn(), first.logical_ts()), (1, 10));
         assert_eq!((second.lsn(), second.logical_ts()), (2, 11));
     }
@@ -248,14 +234,14 @@ mod tests {
         let mut sequencer = LogEntrySequencer::new(None);
         assert_eq!(
             sequencer
-                .sequence_at(at(100), 0, 0, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(100), 0, SYSTEM_USER_ID.into(), ())
                 .unwrap()
                 .logical_ts(),
             100
         );
         assert_eq!(
             sequencer
-                .sequence_at(at(90), 0, 1, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(90), 1, SYSTEM_USER_ID.into(), ())
                 .unwrap()
                 .logical_ts(),
             101
@@ -266,7 +252,7 @@ mod tests {
     fn recovers_from_last_committed_entry() {
         let mut sequencer = LogEntrySequencer::new(Some((41, 900)));
         let entry = sequencer
-            .sequence_at(at(800), 1, 1, SYSTEM_USER_ID.into(), ())
+            .sequence_at(at(800), 1, SYSTEM_USER_ID.into(), ())
             .unwrap();
         assert_eq!((entry.lsn(), entry.logical_ts()), (42, 901));
     }
@@ -278,7 +264,6 @@ mod tests {
             sequencer.sequence_at(
                 UNIX_EPOCH - Duration::from_nanos(1),
                 0,
-                0,
                 SYSTEM_USER_ID.into(),
                 ()
             ),
@@ -286,7 +271,7 @@ mod tests {
         );
         assert_eq!(
             sequencer
-                .sequence_at(at(21), 0, 0, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(21), 0, SYSTEM_USER_ID.into(), ())
                 .unwrap()
                 .lsn(),
             8
@@ -297,12 +282,12 @@ mod tests {
     fn detects_timestamp_and_lsn_overflow() {
         let mut timestamp = LogEntrySequencer::new(Some((1, u64::MAX)));
         assert_eq!(
-            timestamp.sequence_at(at(0), 0, 0, SYSTEM_USER_ID.into(), ()),
+            timestamp.sequence_at(at(0), 0, SYSTEM_USER_ID.into(), ()),
             Err(LogEntrySequenceError::LogicalTimestampOverflow)
         );
         let mut lsn = LogEntrySequencer::new(Some((u64::MAX, 0)));
         assert_eq!(
-            lsn.sequence_at(at(0), 0, 0, SYSTEM_USER_ID.into(), ()),
+            lsn.sequence_at(at(0), 0, SYSTEM_USER_ID.into(), ()),
             Err(LogEntrySequenceError::LsnOverflow)
         );
     }
@@ -310,16 +295,11 @@ mod tests {
     #[test]
     fn existing_metadata_and_derived_entries_do_not_advance_checkpoint() {
         let sequencer = LogEntrySequencer::new(Some((7, 20)));
-        let parent = LogEntrySequencer::from_metadata(42, 123, 3, 4, "alice".into(), "parent");
+        let parent = LogEntrySequencer::from_metadata(42, 123, 4, "alice".into(), "parent");
         let child = LogEntrySequencer::derive(&parent, String::from("child"));
         assert_eq!(
-            (
-                child.lsn(),
-                child.logical_ts(),
-                child.client_id(),
-                child.request_id()
-            ),
-            (42, 123, 3, 4)
+            (child.lsn(), child.logical_ts(), child.request_id()),
+            (42, 123, 4)
         );
         assert_eq!(child.into_payload(), "child");
         assert_eq!(parent.party_id(), "alice");
@@ -334,7 +314,6 @@ mod tests {
             42,
             3,
             123,
-            4,
             5,
             "alice".into(),
             "parent",
@@ -343,16 +322,13 @@ mod tests {
         assert_eq!((parent.lsn(), parent.command_index()), (42, 3));
         assert_eq!((child.lsn(), child.command_index()), (42, 9));
         assert_eq!((child.topic(), child.partition()), (8, 6));
-        assert_eq!(
-            (child.logical_ts(), child.client_id(), child.request_id()),
-            (123, 4, 5)
-        );
+        assert_eq!((child.logical_ts(), child.request_id()), (123, 5));
         assert_eq!(child.party_id(), "alice");
     }
 
     #[test]
     fn serde_defaults_missing_command_index_and_round_trips_explicit_index() {
-        let without_command_index = r#"{"t":1,"p":2,"lsn":3,"logical_ts":4,"client_id":5,"request_id":6,"party_id":"alice","payload":"x"}"#;
+        let without_command_index = r#"{"t":1,"p":2,"lsn":3,"logical_ts":4,"request_id":6,"party_id":"alice","payload":"x"}"#;
         let decoded: LogEntry<String> = serde_json::from_str(without_command_index).unwrap();
         assert_eq!(decoded.command_index(), 0);
 
@@ -362,7 +338,6 @@ mod tests {
             3,
             7,
             4,
-            5,
             6,
             "alice".into(),
             "x".to_owned(),
@@ -370,5 +345,8 @@ mod tests {
         let round_trip: LogEntry<String> =
             serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
         assert_eq!(round_trip, entry);
+        let serialized = serde_json::to_value(&entry).unwrap();
+        assert_eq!(serialized["request_id"], 6);
+        assert!(serialized.get("client_id").is_none());
     }
 }

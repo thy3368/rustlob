@@ -303,7 +303,7 @@ pub fn presequence_commands(
             .ok_or("spot block LSN overflows")?;
         let user = "buyer".to_owned();
         items.push(common_entity::LogEntrySequencer::from_metadata_with_topic(
-            0, 0, lsn, lsn, 0, ordinal, user, command,
+            0, 0, lsn, lsn, ordinal, user, command,
         ));
     }
     Ok(SpotBlockCmds { items })

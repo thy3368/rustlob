@@ -14,7 +14,6 @@ pub(crate) fn transition_balance(
         lsn,
         logical_ts,
         0,
-        0,
         balance.party_id().to_string(),
         command,
     );

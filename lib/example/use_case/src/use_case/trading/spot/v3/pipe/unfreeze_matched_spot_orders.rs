@@ -273,7 +273,6 @@ fn transition_balances(
             command_index,
             metadata.logical_ts,
             0,
-            0,
             release.balance.party_id().to_string(),
             BalanceV2Command::UnfreezeAndPay {
                 unfreeze_amount: release.amount,
@@ -375,7 +374,6 @@ mod tests {
             2,
             command_index,
             3,
-            0,
             0,
             party_id.to_string(),
             BalanceV2Command::UnfreezeAndPay {

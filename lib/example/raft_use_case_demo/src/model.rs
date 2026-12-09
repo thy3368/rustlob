@@ -125,7 +125,7 @@ fn request(items: Vec<common_entity::LogEntry<SpotBlockCommandV2>>) -> SpotRaftR
 }
 
 fn entry(lsn: u64, command: SpotBlockCommandV2) -> common_entity::LogEntry<SpotBlockCommandV2> {
-    LogEntrySequencer::from_metadata_with_topic(0, 0, lsn, lsn, 0, lsn, USER_ID.to_owned(), command)
+    LogEntrySequencer::from_metadata_with_topic(0, 0, lsn, lsn, lsn, USER_ID.to_owned(), command)
 }
 
 fn place_command() -> SpotBlockCommandV2 {

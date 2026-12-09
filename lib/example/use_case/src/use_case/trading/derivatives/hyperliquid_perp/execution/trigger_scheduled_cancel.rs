@@ -161,7 +161,6 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
                 before.partition(),
                 cmd.lsn(),
                 cmd.logical_ts(),
-                cmd.client_id(),
                 cmd.request_id(),
                 before.party_id(),
                 SpotOrderV7Command::Cancel,

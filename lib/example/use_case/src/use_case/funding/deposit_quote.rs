@@ -91,7 +91,6 @@ impl UseCaseV3 for DepositQuoteUseCase {
             quote_balance_before.partition(),
             cmd.lsn(),
             cmd.logical_ts(),
-            cmd.client_id(),
             cmd.request_id(),
             quote_balance_before.party_id().to_string(),
             BalanceV2Command::CreditAvailable {

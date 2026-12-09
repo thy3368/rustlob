@@ -16,9 +16,7 @@ pub struct LogEntry<P> {
     pub(crate) command_index: u32,
     /// 由定序器分配的逻辑时间戳。
     logical_ts: u64,
-    /// 用于幂等去重的客户端标识。
-    client_id: u64,
-    /// 在客户端标识内唯一的请求序号。
+    /// 全局唯一的幂等请求标识。
     request_id: u64,
     /// 发起该业务命令的原始用户标识。
     party_id: String,
@@ -66,7 +64,6 @@ impl<P> LogEntry<P> {
         p: u8,
         lsn: u64,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
@@ -77,7 +74,6 @@ impl<P> LogEntry<P> {
             lsn,
             command_index: 0,
             logical_ts,
-            client_id,
             request_id,
             party_id,
             payload,
@@ -86,7 +82,6 @@ impl<P> LogEntry<P> {
     pub(crate) fn new(
         lsn: u64,
         logical_ts: u64,
-        client_id: u64,
         request_id: u64,
         party_id: String,
         payload: P,
@@ -97,7 +92,6 @@ impl<P> LogEntry<P> {
             lsn,
             command_index: 0,
             logical_ts,
-            client_id,
             request_id,
             party_id,
             payload,
@@ -112,9 +106,6 @@ impl<P> LogEntry<P> {
     }
     pub const fn logical_ts(&self) -> u64 {
         self.logical_ts
-    }
-    pub const fn client_id(&self) -> u64 {
-        self.client_id
     }
     pub const fn request_id(&self) -> u64 {
         self.request_id
