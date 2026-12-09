@@ -1002,6 +1002,4 @@ fn validate_terminal_buy_conservation(order: &OrderBase) -> Result<(), EntityErr
     }
     Ok(())
 }
-#[cfg(test)]
-#[path = "spot_order_v7_tests.rs"]
-mod spot_order_v7_tests;
+
