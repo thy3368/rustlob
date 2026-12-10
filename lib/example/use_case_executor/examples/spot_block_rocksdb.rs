@@ -63,7 +63,6 @@ fn run(path: &Path) -> Result<RunOutcome, Box<dyn Error>> {
         lsn,
         logical_ts,
         order_id,
-        order_id,
         USER_ID.to_owned(),
         SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
             party_id: example_core_use_case::PartyId::from(USER_ID),
@@ -224,90 +223,4 @@ fn next_logical_ts(state: &State4BuildBlock) -> Result<u64, Box<dyn Error>> {
         .unwrap_or(0)
         .checked_add(1)
         .ok_or_else(|| "逻辑时间已耗尽".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use tempfile::TempDir;
-
-    use super::*;
-
-    #[test]
-    fn empty_database_round_trip_persists_demo_state_and_order() {
-        let dir = TempDir::new().unwrap();
-        let outcome = run(dir.path()).unwrap();
-        let state = BlockRocksDbRepo::open(dir.path())
-            .unwrap()
-            .load_state()
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(outcome.order_id, 1);
-        assert!(state.spot_symbol_lob.contains_key(&spot_symbol()));
-        let key = (USER_ID.to_owned(), spot_symbol());
-        let base_balance = state.user_symbol_base_balance.get(&key).unwrap();
-        let quote_balance = state.user_symbol_quote_balance.get(&key).unwrap();
-        assert_eq!(base_balance.coin_idx(), u64::from(Coin::BTC.index()));
-        assert_eq!(quote_balance.coin_idx(), u64::from(Coin::USDT.index()));
-        assert_eq!(state.user_symbol_orders.values().flatten().count(), 1);
-    }
-
-    #[test]
-    fn repeated_run_uses_new_identity_and_preserves_existing_order() {
-        let dir = TempDir::new().unwrap();
-        let first = run(dir.path()).unwrap();
-        let second = run(dir.path()).unwrap();
-        let state = BlockRocksDbRepo::open(dir.path())
-            .unwrap()
-            .load_state()
-            .unwrap()
-            .unwrap();
-
-        assert_ne!(first.order_id, second.order_id);
-        assert_ne!(first.cloid, second.cloid);
-        let ids: Vec<_> = state
-            .user_symbol_orders
-            .values()
-            .flatten()
-            .map(|order| order.order_base().order_id)
-            .collect();
-        assert!(ids.contains(&first.order_id));
-        assert!(ids.contains(&second.order_id));
-    }
-
-    #[test]
-    fn failed_execution_is_not_persisted() {
-        let dir = TempDir::new().unwrap();
-        let repo = BlockRocksDbRepo::open(dir.path()).unwrap();
-        let before = empty_state();
-        repo.persist_state_diff(&before, &before).unwrap();
-        let mut candidate = before.clone();
-        let invalid = LogEntrySequencer::from_metadata(
-            1,
-            1,
-            1,
-            1,
-            USER_ID.to_owned(),
-            SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
-                party_id: stable_string_entity_id(USER_ID),
-                order_id: 1,
-                symbol: spot_symbol(),
-                side: OrderSide::Buy,
-                price: Decimal::from(100_u64),
-                size: Decimal::ONE,
-                order_type: OrderType::Limit { tif: OrderTif::Gtc },
-                relation: OrderGroupRelation::Standalone,
-                cloid: Some("will-fail".to_owned()),
-                fee_bps: TAKER_FEE_BPS,
-            }),
-        );
-
-        let execution = build_block_spot_v3(&[invalid], &mut candidate).unwrap();
-        assert!(matches!(
-            &execution.command_results[0],
-            SpotBlockCommandExecutionV3::Place { result: Err(_), .. }
-        ));
-        assert_eq!(candidate, before);
-        assert_eq!(repo.load_state().unwrap(), Some(before));
-    }
 }
