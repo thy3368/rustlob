@@ -14,6 +14,19 @@ pub trait Fsm: TrackDiff + Sized {
     #[doc(hidden)]
     fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error>;
 
+    /// 将迁移后实体写入调用方提供的缓冲区。
+    ///
+    /// 默认实现兼容现有分配式迁移；低延迟实体可以覆盖该方法以复用 `after` 内部容量。
+    #[doc(hidden)]
+    fn derive_transition_into(
+        &self,
+        command: LogEntry<Self::Command>,
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
+        *after = self.derive_transition(command)?;
+        Ok(())
+    }
+
     /// 返回 command 对应的稳定、非零业务事件码。
     fn event_type(command: &Self::Command) -> u8;
 
@@ -34,5 +47,25 @@ pub trait Fsm: TrackDiff + Sized {
         after.append_event(replay_event);
 
         Ok(after)
+    }
+
+    /// 使用调用方预分配的实体与事件缓冲区完成完整迁移。
+    fn transition_into(
+        &self,
+        command: LogEntry<Self::Command>,
+        after: &mut Self,
+        replay_event: crate::ReplayableDomainEvent,
+    ) -> Result<(), Self::Error> {
+        let event_type = Self::event_type(command.payload());
+        if event_type == 0 {
+            return Err(EntityError::Custom("FSM event type must be non-zero".into()).into());
+        }
+        let metadata = ReplayEventMetadata::from_log_attr(&command);
+        self.derive_transition_into(command, after)?;
+        let mut replay_event = replay_event;
+        after.track_update_event_from_into(self, metadata, &mut replay_event)?;
+        replay_event.domain_event_type = event_type;
+        after.append_event(replay_event);
+        Ok(())
     }
 }

@@ -282,6 +282,24 @@ impl ReplayEventMetadata {
 pub trait TrackDiff: Entity {
     fn diff(&self, other: &Self) -> Vec<EntityFieldChange>;
 
+    /// 将 update event 投影到调用方提供的缓冲区。
+    ///
+    /// 默认实现保持与 [`TrackDiff::track_update_event_from`] 兼容；需要避免分配的实体可以覆盖该
+    /// 方法，并复用 `event.field_changes` 的既有容量。
+    #[inline]
+    fn track_update_event_from_into(
+        &self,
+        old_state: &Self,
+        metadata: ReplayEventMetadata,
+        event: &mut ReplayableDomainEvent,
+    ) -> Result<(), EntityError>
+    where
+        Self: Sized,
+    {
+        *event = self.track_update_event_from(old_state, metadata)?;
+        Ok(())
+    }
+
     #[inline]
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         Vec::with_capacity(0)

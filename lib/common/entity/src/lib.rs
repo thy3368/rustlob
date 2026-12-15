@@ -18,7 +18,7 @@ pub use entity_v2::entity_replayable_event::{
     EntityChangeType, EntityFieldChange, ReplayEventFieldParseError, ReplayFieldChange,
     ReplayableDomainEvent,
 };
-pub use entity_v2::read_model::{ReadModel, DomainReadSnapshot};
+pub use entity_v2::read_model::{DomainReadSnapshot, ReadModel};
 pub use entity_v2::shard::{LogAttr, Shard};
 pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
@@ -31,11 +31,11 @@ pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor_v3::{
     ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, execute_use_case_v3,
 };
+pub use use_case::function::{
+    ComputeView, Function, FunctionExecutor, QueryExecutionError, ReadModelSource,
+};
 pub use use_case::log_entry::LogEntry;
 pub use use_case::log_entry_repo::LogEntryRepo;
-pub use use_case::function::{
-    ComputeView, QueryExecutionError, FunctionExecutor, Function, ReadModelSource,
-};
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
 pub use use_case::support::{ReplayableChanges, UpdatedEntityPair};
