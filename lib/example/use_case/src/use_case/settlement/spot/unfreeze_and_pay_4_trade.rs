@@ -7,8 +7,6 @@ use example_core_entity::{BalanceV2, BalanceV2Command, BalanceV2Error};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::support::transition_balance;
-
 /// 现货成交结算在本次 use case 投影中的状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotSettlementState {
@@ -123,6 +121,38 @@ impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges 
     }
 }
 
+impl UnFreezeSpotOrderV2AfterChanges {
+    pub fn preallocated(state: &UnFreezeSpotOrderV2State) -> Self {
+        Self {
+            trade: UpdatedEntityEvents::preallocated(
+                state.trade.clone(),
+                1,
+                SpotTradeV3::MAX_FIELD_CHANGES,
+            ),
+            buyer_base_balance: UpdatedEntityEvents::preallocated(
+                state.buyer_base_balance.clone(),
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
+            buyer_quote_balance: UpdatedEntityEvents::preallocated(
+                state.buyer_quote_balance.clone(),
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
+            seller_base_balance: UpdatedEntityEvents::preallocated(
+                state.seller_base_balance.clone(),
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
+            seller_quote_balance: UpdatedEntityEvents::preallocated(
+                state.seller_quote_balance.clone(),
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UnFreezeSpotOrderV2Error {
     #[error(transparent)]
@@ -223,95 +253,85 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
         given_state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
-            let amounts = given_state.trade.settlement_amounts()?;
-            let trade_command = LogEntrySequencer::from_metadata_with_topic(
-                0,
-                given_state.trade.partition(),
+        let amounts = given_state.trade.settlement_amounts()?;
+        state_changed.trade.reset_events();
+        state_changed.buyer_base_balance.reset_events();
+        state_changed.buyer_quote_balance.reset_events();
+        state_changed.seller_base_balance.reset_events();
+        state_changed.seller_quote_balance.reset_events();
+
+        state_changed
+            .trade
+            .transition_from(
+                &given_state.trade,
+                LogEntrySequencer::from_metadata_at(
+                    cmd.lsn(),
+                    0,
+                    cmd.logical_ts(),
+                    cmd.request_id(),
+                    String::new(),
+                    SpotTradeV3Command::Settle,
+                ),
+            )
+            .map_err(|_| UnFreezeSpotOrderV2Error::DuplicateSettlement)?;
+        transition_balance_into(
+            &mut state_changed.buyer_base_balance,
+            &given_state.buyer_base_balance,
+            cmd,
+            1,
+            BalanceV2Command::CreditAvailable {
+                amount: amounts.base_amount,
+            },
+        )?;
+        transition_balance_into(
+            &mut state_changed.buyer_quote_balance,
+            &given_state.buyer_quote_balance,
+            cmd,
+            2,
+            BalanceV2Command::DebitFrozen {
+                amount: amounts.buyer_quote_payment,
+            },
+        )?;
+        transition_balance_into(
+            &mut state_changed.seller_base_balance,
+            &given_state.seller_base_balance,
+            cmd,
+            3,
+            BalanceV2Command::DebitFrozen {
+                amount: amounts.base_amount,
+            },
+        )?;
+        transition_balance_into(
+            &mut state_changed.seller_quote_balance,
+            &given_state.seller_quote_balance,
+            cmd,
+            4,
+            BalanceV2Command::CreditAvailable {
+                amount: amounts.seller_quote_receipt,
+            },
+        )?;
+        Ok(())
+    }
+}
+
+fn transition_balance_into(
+    target: &mut UpdatedEntityEvents<BalanceV2>,
+    before: &BalanceV2,
+    cmd: &LogEntry<UnFreezeSpotOrderV2Cmd>,
+    command_index: u32,
+    command: BalanceV2Command,
+) -> Result<(), UnFreezeSpotOrderV2Error> {
+    target
+        .transition_from(
+            before,
+            LogEntrySequencer::from_metadata_at(
                 cmd.lsn(),
+                command_index,
                 cmd.logical_ts(),
                 cmd.request_id(),
                 String::new(),
-                SpotTradeV3Command::Settle,
-            );
-            let trade_after = crate::support::transition_fsm(&given_state.trade, trade_command)
-                .map_err(|_| UnFreezeSpotOrderV2Error::DuplicateSettlement)?;
-            let mut buyer_base_balance_after = given_state.buyer_base_balance.clone();
-            let mut buyer_quote_balance_after = given_state.buyer_quote_balance.clone();
-            let mut seller_base_balance_after = given_state.seller_base_balance.clone();
-            let mut seller_quote_balance_after = given_state.seller_quote_balance.clone();
-
-            buyer_quote_balance_after = transition_balance(
-                &buyer_quote_balance_after,
-                cmd.lsn(),
-                cmd.logical_ts(),
-                BalanceV2Command::DebitFrozen {
-                    amount: amounts.buyer_quote_payment,
-                },
-            )?;
-            buyer_base_balance_after = transition_balance(
-                &buyer_base_balance_after,
-                cmd.lsn(),
-                cmd.logical_ts(),
-                BalanceV2Command::CreditAvailable {
-                    amount: amounts.base_amount,
-                },
-            )?;
-            seller_base_balance_after = transition_balance(
-                &seller_base_balance_after,
-                cmd.lsn(),
-                cmd.logical_ts(),
-                BalanceV2Command::DebitFrozen {
-                    amount: amounts.base_amount,
-                },
-            )?;
-            if amounts.seller_quote_receipt > rust_decimal::Decimal::ZERO {
-                seller_quote_balance_after = transition_balance(
-                    &seller_quote_balance_after,
-                    cmd.lsn(),
-                    cmd.logical_ts(),
-                    BalanceV2Command::CreditAvailable {
-                        amount: amounts.seller_quote_receipt,
-                    },
-                )?;
-            }
-
-            let mut trade_event =
-                trade_after.track_update_event_from(&given_state.trade, cmd.metadata())?;
-            let mut buyer_base_event = buyer_base_balance_after
-                .track_update_event_from(&given_state.buyer_base_balance, cmd.metadata())?;
-            let mut buyer_quote_event = buyer_quote_balance_after
-                .track_update_event_from(&given_state.buyer_quote_balance, cmd.metadata())?;
-            let mut seller_base_event = seller_base_balance_after
-                .track_update_event_from(&given_state.seller_base_balance, cmd.metadata())?;
-            let mut seller_quote_event = seller_quote_balance_after
-                .track_update_event_from(&given_state.seller_quote_balance, cmd.metadata())?;
-            trade_event.command_index = 0;
-            buyer_base_event.command_index = 1;
-            buyer_quote_event.command_index = 2;
-            seller_base_event.command_index = 3;
-            seller_quote_event.command_index = 4;
-            Ok(UnFreezeSpotOrderV2AfterChanges {
-                trade: UpdatedEntityEvents::new(trade_after, vec![trade_event]),
-                buyer_base_balance: UpdatedEntityEvents::new(
-                    buyer_base_balance_after,
-                    vec![buyer_base_event],
-                ),
-                buyer_quote_balance: UpdatedEntityEvents::new(
-                    buyer_quote_balance_after,
-                    vec![buyer_quote_event],
-                ),
-                seller_base_balance: UpdatedEntityEvents::new(
-                    seller_base_balance_after,
-                    vec![seller_base_event],
-                ),
-                seller_quote_balance: UpdatedEntityEvents::new(
-                    seller_quote_balance_after,
-                    vec![seller_quote_event],
-                ),
-            })
-        })()?;
-        *state_changed = changed;
-        Ok(())
-    }
+                command,
+            ),
+        )
+        .map_err(Into::into)
 }

@@ -25,7 +25,7 @@ pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer
 pub use sequence::log_entry_sequencer_repo::LogEntrySequencerRepo;
 pub use sequence::single_thread_sequencer::{SequenceExhausted, SingleThreadSequencer};
 pub use use_case::entity_changes_v3::{
-    CreatedEntityEvent, ReplayableEntityChanged, UpdatedEntityEvents,
+    CreatedEntityEvent, PreallocatedSlots, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor_v3::{
@@ -48,6 +48,9 @@ pub enum EntityError {
     EntityIdParseError { entity_id: String, reason: String },
     FieldParseError { field: String, reason: String },
     NoChangesDetected,
+    BufferExhausted,
+    CapacityOverflow,
+    InvalidEventType,
     Custom(String),
 }
 
@@ -68,6 +71,9 @@ impl std::fmt::Display for EntityError {
                 write!(f, "Failed to parse field '{}': {}", field, reason)
             }
             Self::NoChangesDetected => write!(f, "No changes detected"),
+            Self::BufferExhausted => write!(f, "preallocated buffer exhausted"),
+            Self::CapacityOverflow => write!(f, "preallocated buffer length overflow"),
+            Self::InvalidEventType => write!(f, "FSM event type must be non-zero"),
             Self::Custom(message) => write!(f, "{}", message),
         }
     }

@@ -173,7 +173,37 @@ impl TrackDiff for ScheduledCancel {
         metadata: &common_entity::LogEntryMetadata,
         event: &mut common_entity::ReplayableDomainEvent,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::project_update_event_from_diff(self, old, metadata, event)
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_debug_change(
+            changes,
+            "cancel_at_ms",
+            &old.cancel_at_ms,
+            &self.cancel_at_ms,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "trigger_day_utc",
+            &old.trigger_day_utc,
+            &self.trigger_day_utc,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "trigger_count",
+            &old.trigger_count,
+            &self.trigger_count,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at_ms",
+            &old.updated_at_ms,
+            &self.updated_at_ms,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
     }
 }
 

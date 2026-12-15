@@ -54,6 +54,19 @@ impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageCha
     }
 }
 
+impl UpdateHyperliquidPerpLeverageChanges {
+    pub fn preallocated(position: PerpPositionV3) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event
+            .field_changes
+            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
+        Self {
+            changed_position: UpdatedEntityPair::new(position.clone(), position),
+            events: vec![event],
+        }
+    }
+}
+
 impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
     fn to_replayable_events(
         &self,
@@ -102,9 +115,14 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let mut changed = (|| -> Result<Self::StateChanged, Self::Error> {
-            let before = state.position.clone();
-            let command = LogEntrySequencer::derive_at(
+        state_changed
+            .changed_position
+            .before
+            .clone_from(&state.position);
+        state_changed.events[0].field_changes.clear();
+        crate::support::transition_fsm_with_event(
+            &state.position,
+            LogEntrySequencer::derive_at(
                 cmd,
                 0,
                 PerpPositionV3Event::LeverageUpdated {
@@ -113,17 +131,11 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
                     logical_ts: cmd.logical_ts(),
                     lsn: cmd.lsn(),
                 },
-            );
-            let after =
-                crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
-            Ok(UpdateHyperliquidPerpLeverageChanges {
-                changed_position: UpdatedEntityPair { before, after },
-                events: Vec::new(),
-            })
-        })()?;
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
-        *state_changed = changed;
-        Ok(())
+            ),
+            &mut state_changed.changed_position.after,
+            &mut state_changed.events[0],
+        )
+        .map_err(map_position_error)
     }
 }
 

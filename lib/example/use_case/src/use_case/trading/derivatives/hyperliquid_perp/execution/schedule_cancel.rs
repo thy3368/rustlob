@@ -34,6 +34,20 @@ impl common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelChanges
     }
 }
 
+impl ScheduleHyperliquidCancelChanges {
+    pub fn preallocated(schedule: ScheduledCancel) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event
+            .field_changes
+            .reserve(ScheduledCancel::MAX_FIELD_CHANGES);
+        Self {
+            changed_schedule: UpdatedEntityPair::new(schedule.clone(), schedule),
+            replaced_cancel_at_ms: None,
+            events: vec![event],
+        }
+    }
+}
+
 impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
     fn to_replayable_events(
         &self,
@@ -106,23 +120,27 @@ impl common_entity::UseCaseV3Kernel for ScheduleHyperliquidCancelUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
-            let before = state.scheduled_cancel.clone();
-            let mut after = before.clone();
-            let replaced_cancel_at_ms = after.replace(cmd.cancel_at_ms, cmd.now_ms)?;
-            let mut changed = ScheduleHyperliquidCancelChanges {
-                changed_schedule: UpdatedEntityPair { before, after },
-                replaced_cancel_at_ms,
-                events: Vec::new(),
-            };
-            changed.events = match changed.to_replayable_events(cmd.metadata()) {
-                Ok(events) => events,
-                Err(EntityError::NoChangesDetected) => Vec::new(),
-                Err(error) => return Err(error.into()),
-            };
-            Ok(changed)
-        })()?;
-        *state_changed = changed;
+        state_changed
+            .changed_schedule
+            .before
+            .clone_from(&state.scheduled_cancel);
+        state_changed
+            .changed_schedule
+            .after
+            .clone_from(&state.scheduled_cancel);
+        state_changed.replaced_cancel_at_ms = state_changed
+            .changed_schedule
+            .after
+            .replace(cmd.cancel_at_ms, cmd.now_ms)?;
+        state_changed.events[0].field_changes.clear();
+        state_changed
+            .changed_schedule
+            .after
+            .track_update_event_from_into(
+                &state_changed.changed_schedule.before,
+                cmd.metadata(),
+                &mut state_changed.events[0],
+            )?;
         Ok(())
     }
 }

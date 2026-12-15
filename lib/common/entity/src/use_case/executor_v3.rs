@@ -43,6 +43,7 @@ pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
 }
 
 /// 从独立 source 装载权威状态，再由 sink 顺序执行可变副作用。
+/// todo 他能变成0分配？
 #[allow(clippy::type_complexity)]
 pub fn execute_use_case_v3<F, S, K>(
     use_case: &F,

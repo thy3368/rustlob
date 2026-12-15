@@ -53,6 +53,17 @@ impl common_entity::ReplayableEntityChanged for WithdrawQuoteChanges {
     }
 }
 
+impl WithdrawQuoteChanges {
+    pub fn preallocated(balance: BalanceV2) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        Self {
+            updated_quote_balance: UpdatedEntityPair::new(balance.clone(), balance),
+            events: vec![event],
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WithdrawQuoteUseCase;
 
@@ -88,40 +99,29 @@ impl common_entity::UseCaseV3Kernel for WithdrawQuoteUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
-            let quote_balance_before = state.quote_balance.clone();
-            let command = LogEntrySequencer::from_metadata_with_topic(
-                0,
-                quote_balance_before.partition(),
-                cmd.lsn(),
-                cmd.logical_ts(),
-                cmd.request_id(),
-                quote_balance_before.party_id().to_string(),
-                BalanceV2Command::DebitAvailable {
-                    amount: cmd.amount.into(),
-                },
-            );
-            let mut quote_balance_after = quote_balance_before.clone();
-            let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
-            crate::support::transition_fsm_with_event(
-                &quote_balance_before,
-                command,
-                &mut quote_balance_after,
-                &mut event,
-            )
-            .map_err(map_balance_error)?;
-
-            Ok(WithdrawQuoteChanges {
-                updated_quote_balance: UpdatedEntityPair {
-                    before: quote_balance_before,
-                    after: quote_balance_after,
-                },
-                events: vec![event],
-            })
-        })()?;
-        *state_changed = changed;
-        Ok(())
+        state_changed
+            .updated_quote_balance
+            .before
+            .clone_from(&state.quote_balance);
+        let command = LogEntrySequencer::from_metadata_with_topic(
+            0,
+            state.quote_balance.partition(),
+            cmd.lsn(),
+            cmd.logical_ts(),
+            cmd.request_id(),
+            String::new(),
+            BalanceV2Command::DebitAvailable {
+                amount: cmd.amount.into(),
+            },
+        );
+        state_changed.events[0].field_changes.clear();
+        crate::support::transition_fsm_with_event(
+            &state.quote_balance,
+            command,
+            &mut state_changed.updated_quote_balance.after,
+            &mut state_changed.events[0],
+        )
+        .map_err(map_balance_error)
     }
 }
 

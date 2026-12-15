@@ -54,13 +54,10 @@ pub trait Fsm: FsmKernel {
     ) -> Result<(), Self::Error> {
         let event_type = Self::event_type(command.payload());
         if event_type == 0 {
-            return Err(EntityError::Custom("FSM event type must be non-zero".into()).into());
+            return Err(EntityError::InvalidEventType.into());
         }
         if replay_event.field_changes.capacity() < Self::MAX_FIELD_CHANGES {
-            return Err(EntityError::Custom(
-                "replay field change buffer capacity is insufficient".into(),
-            )
-            .into());
+            return Err(EntityError::BufferExhausted.into());
         }
         let (metadata, payload) = command.into_parts();
         self.derive_transition_into(&metadata, payload, after)?;
@@ -222,9 +219,7 @@ mod tests {
         let mut event = event_buffer();
         assert_eq!(
             before.transition_into(command(Command::InvalidEventType), &mut after, &mut event),
-            Err(EntityError::Custom(
-                "FSM event type must be non-zero".into()
-            ))
+            Err(EntityError::InvalidEventType)
         );
     }
 
@@ -246,9 +241,7 @@ mod tests {
         let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         assert_eq!(
             before.transition_into(command(Command::Change), &mut after, &mut event),
-            Err(EntityError::Custom(
-                "replay field change buffer capacity is insufficient".into()
-            ))
+            Err(EntityError::BufferExhausted)
         );
     }
 

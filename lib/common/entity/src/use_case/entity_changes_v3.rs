@@ -1,6 +1,56 @@
 use crate::fsm_v2::Fsm;
 use crate::{EntityError, LogEntry, ReplayableDomainEvent};
 
+/// 调用方在受检窗口外准备、窗口内仅推进有效长度的通用 slot 容器。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreallocatedSlots<T> {
+    slots: Vec<T>,
+    active_len: usize,
+}
+
+impl<T> PreallocatedSlots<T> {
+    pub fn from_slots(slots: Vec<T>) -> Self {
+        Self {
+            slots,
+            active_len: 0,
+        }
+    }
+
+    pub fn with_slots(capacity: usize, mut make_slot: impl FnMut() -> T) -> Self {
+        let mut slots = Vec::with_capacity(capacity);
+        for _ in 0..capacity {
+            slots.push(make_slot());
+        }
+        Self::from_slots(slots)
+    }
+
+    pub fn reset(&mut self) {
+        self.active_len = 0;
+    }
+
+    pub fn next_slot(&mut self) -> Result<&mut T, EntityError> {
+        let index = self.active_len;
+        let slot = self
+            .slots
+            .get_mut(index)
+            .ok_or(EntityError::BufferExhausted)?;
+        self.active_len = index.checked_add(1).ok_or(EntityError::CapacityOverflow)?;
+        Ok(slot)
+    }
+
+    pub fn active(&self) -> &[T] {
+        self.slots.get(..self.active_len).unwrap_or(&[])
+    }
+
+    pub fn active_mut(&mut self) -> &mut [T] {
+        self.slots.get_mut(..self.active_len).unwrap_or(&mut [])
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+}
+
 /// 新建实体的 after truth 与对应 create event。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedEntityEvent<E> {
@@ -19,6 +69,14 @@ impl<E> CreatedEntityEvent<E> {
 
     pub fn event(&self) -> &ReplayableDomainEvent {
         &self.event
+    }
+
+    pub fn overwrite(&mut self, after: &E, event: &ReplayableDomainEvent)
+    where
+        E: Clone,
+    {
+        self.after.clone_from(after);
+        self.event.clone_from(event);
     }
 }
 
@@ -80,31 +138,42 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
         let event = self
             .events
             .get_mut(self.active_event_count)
-            .ok_or_else(|| {
-                E::Error::from(EntityError::Custom("replay event buffer exhausted".into()))
-            })?;
+            .ok_or_else(|| E::Error::from(EntityError::BufferExhausted))?;
         before.transition_into(command, &mut self.after, event)?;
-        self.active_event_count = self.active_event_count.checked_add(1).ok_or_else(|| {
-            E::Error::from(EntityError::Custom(
-                "active replay event count overflow".into(),
-            ))
-        })?;
+        self.active_event_count = self
+            .active_event_count
+            .checked_add(1)
+            .ok_or_else(|| E::Error::from(EntityError::CapacityOverflow))?;
         Ok(())
     }
 }
 
 /// `StateChanged` 按确定业务顺序暴露本次 use case 的全部事件。
 pub trait ReplayableEntityChanged {
+    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+        for event in self.replayable_events() {
+            visit(event);
+        }
+    }
+
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent>;
 }
 
 impl<E> ReplayableEntityChanged for CreatedEntityEvent<E> {
+    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+        visit(&self.event);
+    }
+
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         vec![&self.event]
     }
 }
 
 impl<E> ReplayableEntityChanged for UpdatedEntityEvents<E> {
+    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+        self.events().iter().for_each(visit);
+    }
+
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events().iter().collect()
     }

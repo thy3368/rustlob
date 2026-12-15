@@ -389,9 +389,7 @@ pub fn finish_update_event<T: TrackDiff>(event: &ReplayableDomainEvent) -> Resul
         return Err(EntityError::NoChangesDetected);
     }
     if event.field_changes.len() > T::MAX_FIELD_CHANGES {
-        return Err(EntityError::Custom(
-            "replay field changes exceeded declared capacity".into(),
-        ));
+        return Err(EntityError::BufferExhausted);
     }
     Ok(())
 }
