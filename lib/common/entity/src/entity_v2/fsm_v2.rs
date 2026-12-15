@@ -78,7 +78,7 @@ pub trait Fsm: TrackDiff + Sized {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Entity, EntityFieldChange, LogEntrySequencer, ReplayableDomainEvent, Shard};
+    use crate::{Entity, EntityFieldChange, LogEntrySequencer, ReplayableDomainEvent};
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct TestEntity {
@@ -91,12 +91,6 @@ mod tests {
         Change,
         NoChange,
         InvalidEventType,
-    }
-
-    impl Shard for TestEntity {
-        fn partition(&self) -> u8 {
-            0
-        }
     }
 
     impl Entity for TestEntity {

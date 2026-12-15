@@ -1,27 +1,9 @@
-use entity::{LogAttr, ReplayableDomainEvent, ReplayableEntityChanged, Shard, UseCaseV3};
+use entity::{LogEntry, ReplayableDomainEvent, ReplayableEntityChanged, UseCaseV3};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReserveBalanceCommand {
     pub account_id: u64,
     pub amount: u64,
-    pub lsn: u64,
-    pub logical_ts: u64,
-}
-
-impl Shard for ReserveBalanceCommand {
-    fn partition(&self) -> u8 {
-        self.account_id as u8
-    }
-}
-
-impl LogAttr for ReserveBalanceCommand {
-    fn lsn(&self) -> u64 {
-        self.lsn
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.logical_ts
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +38,7 @@ impl UseCaseV3 for ReserveBalanceUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let available = state_given

@@ -367,15 +367,6 @@ impl ReplayableDomainEvent {
     }
 }
 
-impl crate::entity_v2::shard::Shard for ReplayableDomainEvent {
-    fn topic(&self) -> u8 {
-        self.t
-    }
-    fn partition(&self) -> u8 {
-        self.p
-    }
-}
-
 /// Field-level state change produced by an entity diff.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EntityFieldChange {

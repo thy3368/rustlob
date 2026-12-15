@@ -5,23 +5,23 @@
 
 use std::fmt::Debug;
 
-use crate::{LogAttr, ReplayableEntityChanged};
+use crate::{LogEntry, ReplayableEntityChanged};
 
 /// 根据 command 与 authoritative state 推导 after truth 的 use case 契约。
 pub trait UseCaseV3: Clone + Debug + Send + Sync {
-    type Command: LogAttr;
+    type Command;
     type StateGiven;
     type Error;
     ///todo 好像可以优化
     type StateChanged: ReplayableEntityChanged;
 
-    fn check_command(&self, _cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, _cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         Ok(())
     }
 
     fn validate_state_given(
         &self,
-        _cmd: &Self::Command,
+        _cmd: &LogEntry<Self::Command>,
         _state_given: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         Ok(())
@@ -29,13 +29,13 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error>;
 
     fn compute_state_changed(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         self.check_command(cmd)?;

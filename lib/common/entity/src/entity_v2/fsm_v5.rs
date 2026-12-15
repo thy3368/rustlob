@@ -1,4 +1,4 @@
-use crate::{EntityError, LogAttr, LogEntryMetadata, ReplayableDomainEvent, Shard, TrackDiff};
+use crate::{EntityError, LogEntryMetadata, ReplayableDomainEvent, TrackDiff};
 
 /// v2 FSM 唯一接受的业务命令 envelope。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,30 +14,6 @@ impl<C> SequencedCommand<C> {
 
     pub fn into_parts(self) -> (LogEntryMetadata, C) {
         (self.metadata, self.payload)
-    }
-}
-
-impl<C> Shard for SequencedCommand<C> {
-    fn topic(&self) -> u8 {
-        self.metadata.topic()
-    }
-
-    fn partition(&self) -> u8 {
-        self.metadata.partition()
-    }
-
-    fn party_id(&self) -> String {
-        self.metadata.party_id()
-    }
-}
-
-impl<C> LogAttr for SequencedCommand<C> {
-    fn lsn(&self) -> u64 {
-        self.metadata.lsn()
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.metadata.logical_ts()
     }
 }
 

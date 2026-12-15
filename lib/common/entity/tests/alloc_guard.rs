@@ -16,12 +16,18 @@ fn zero_allocation_assertion_preserves_results_and_detects_allocations() {
     alloc_guard::enable();
 
     let use_case = ReserveBalanceUseCase;
-    let command = ReserveBalanceCommand {
-        account_id: 7,
-        amount: 40,
-        lsn: 11,
-        logical_ts: 12,
-    };
+    let command = entity::LogEntrySequencer::from_metadata_with_topic(
+        0,
+        7,
+        11,
+        12,
+        0,
+        "account-7".into(),
+        ReserveBalanceCommand {
+            account_id: 7,
+            amount: 40,
+        },
+    );
     let state_given = ReserveBalanceStateGiven { available: 100 };
 
     let result = entity::assert_zero_alloc!({

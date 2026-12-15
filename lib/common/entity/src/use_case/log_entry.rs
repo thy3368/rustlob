@@ -1,5 +1,3 @@
-use crate::entity_v2::shard::{LogAttr, Shard};
-
 /// 日志路由、时序与请求上下文组成的不可变技术值对象。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LogEntryMetadata {
@@ -72,34 +70,6 @@ impl LogEntryMetadata {
 
     pub fn party_id(&self) -> &str {
         &self.party_id
-    }
-}
-
-impl LogAttr for LogEntryMetadata {
-    fn lsn(&self) -> u64 {
-        self.lsn
-    }
-
-    fn command_index(&self) -> u32 {
-        self.command_index
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.logical_ts
-    }
-}
-
-impl Shard for LogEntryMetadata {
-    fn topic(&self) -> u8 {
-        self.topic
-    }
-
-    fn partition(&self) -> u8 {
-        self.partition
-    }
-
-    fn party_id(&self) -> String {
-        self.party_id.clone()
     }
 }
 
@@ -181,34 +151,6 @@ where
     }
 }
 
-impl<P> LogAttr for LogEntry<P> {
-    fn lsn(&self) -> u64 {
-        self.metadata.lsn()
-    }
-
-    fn command_index(&self) -> u32 {
-        self.metadata.command_index()
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.metadata.logical_ts()
-    }
-}
-
-impl<P> Shard for LogEntry<P> {
-    fn topic(&self) -> u8 {
-        self.metadata.topic()
-    }
-
-    fn partition(&self) -> u8 {
-        self.metadata.partition()
-    }
-
-    fn party_id(&self) -> String {
-        self.metadata.party_id().to_owned()
-    }
-}
-
 impl<P> std::ops::Deref for LogEntry<P> {
     type Target = P;
 
@@ -284,14 +226,12 @@ mod tests {
     }
 
     #[test]
-    fn metadata_getters_and_traits_map_all_fields() {
+    fn metadata_getters_map_all_fields() {
         let metadata = LogEntryMetadata::new_at(1, 2, 3, 4, 5, 6, "alice".into());
         assert_eq!((metadata.topic(), metadata.partition()), (1, 2));
         assert_eq!((metadata.lsn(), metadata.command_index()), (3, 4));
         assert_eq!((metadata.logical_ts(), metadata.request_id()), (5, 6));
         assert_eq!(metadata.party_id(), "alice");
-        assert_eq!(LogAttr::lsn(&metadata), 3);
-        assert_eq!(Shard::party_id(&metadata), "alice");
     }
 
     #[test]

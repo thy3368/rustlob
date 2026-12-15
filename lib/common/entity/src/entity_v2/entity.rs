@@ -1,6 +1,5 @@
 use std::fmt::Debug;
 
-use crate::entity_v2::shard::Shard;
 use crate::{
     EntityChangeType, EntityError, EntityFieldChange, LogEntryMetadata, ReplayFieldChange,
     ReplayableDomainEvent,
@@ -134,7 +133,7 @@ impl AggregateRole {
 }
 
 /// Enhanced entity contract for generating compact replayable entity events.
-pub trait Entity: Shard + Clone + Debug + Send + Sync + 'static {
+pub trait Entity: Clone + Debug + Send + Sync + 'static {
     /// 将已成功投影的 replay event 追加到实体运行时事件历史。
     fn append_event(&mut self, event: ReplayableDomainEvent);
 
@@ -381,16 +380,6 @@ mod tests {
         command_index: u32,
         value: u64,
         events: Vec<ReplayableDomainEvent>,
-    }
-
-    impl Shard for TestEntity {
-        fn topic(&self) -> u8 {
-            90
-        }
-
-        fn partition(&self) -> u8 {
-            91
-        }
     }
 
     impl Entity for TestEntity {

@@ -58,12 +58,6 @@ mod tests {
         replay_events: Vec<ReplayableDomainEvent>,
     }
 
-    impl crate::Shard for TestEntity {
-        fn partition(&self) -> u8 {
-            0
-        }
-    }
-
     impl Entity for TestEntity {
         fn append_event(&mut self, event: ReplayableDomainEvent) {
             self.replay_events.push(event);
