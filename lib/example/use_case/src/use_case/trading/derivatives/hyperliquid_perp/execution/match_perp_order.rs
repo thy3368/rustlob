@@ -75,22 +75,38 @@ impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges
 impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(self.created_trades.len() * 2 + 1);
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.push(trade.track_create_event(metadata)?);
-            events.push(
-                maker
-                    .after
-                    .track_update_event_from(&maker.before, metadata)?,
-            );
+            events.push(trade.track_create_event(
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
+            events.push(maker.after.track_update_event_from(
+                &maker.before,
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
-        events.push(
-            self.updated_taker_order
-                .after
-                .track_update_event_from(&self.updated_taker_order.before, metadata)?,
-        );
+        events.push(self.updated_taker_order.after.track_update_event_from(
+            &self.updated_taker_order.before,
+            topic,
+            partition,
+            lsn,
+            command_index,
+            logical_ts,
+        )?);
         Ok(events)
     }
 }

@@ -88,7 +88,11 @@ impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChan
 impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             self.created_fundings.len()
@@ -96,13 +100,33 @@ impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
                 + self.changed_margin_balances.len(),
         );
         for funding in &self.created_fundings {
-            events.push(funding.track_create_event(metadata)?);
+            events.push(funding.track_create_event(
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         for pair in &self.changed_positions {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
+            events.push(pair.after.track_update_event_from(
+                &pair.before,
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         for pair in &self.changed_margin_balances {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
+            events.push(pair.after.track_update_event_from(
+                &pair.before,
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         Ok(events)
     }

@@ -63,11 +63,15 @@ pub struct GenerateSpotKlinesFromHistoricalTradesUseCase;
 impl ReplayableChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, common_entity::EntityError> {
         self.created_klines
             .iter()
-            .map(|kline| kline.track_create_event(metadata))
+            .map(|kline| kline.track_create_event(topic, partition, lsn, command_index, logical_ts))
             .collect()
     }
 }

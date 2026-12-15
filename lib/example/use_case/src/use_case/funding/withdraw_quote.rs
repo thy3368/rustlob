@@ -37,12 +37,21 @@ pub struct WithdrawQuoteChanges {
 impl ReplayableChanges for WithdrawQuoteChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         Ok(vec![
-            self.updated_quote_balance
-                .after
-                .track_update_event_from(&self.updated_quote_balance.before, metadata)?,
+            self.updated_quote_balance.after.track_update_event_from(
+                &self.updated_quote_balance.before,
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?,
         ])
     }
 }

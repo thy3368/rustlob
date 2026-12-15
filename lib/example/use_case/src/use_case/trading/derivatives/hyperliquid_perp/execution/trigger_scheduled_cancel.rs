@@ -55,22 +55,50 @@ impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
 impl ReplayableChanges for TriggerScheduledCancelChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             1 + self.canceled_spot_orders.len()
                 + self.changed_spot_balances.len()
                 + self.canceled_perp_orders.len(),
         );
-        events.push(self.changed_schedule.to_replayable_event(metadata)?);
+        events.push(self.changed_schedule.to_replayable_event(
+            topic,
+            partition,
+            lsn,
+            command_index,
+            logical_ts,
+        )?);
         for pair in &self.canceled_spot_orders {
-            events.push(pair.to_replayable_event(metadata)?);
+            events.push(pair.to_replayable_event(
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         for pair in &self.changed_spot_balances {
-            events.push(pair.to_replayable_event(metadata)?);
+            events.push(pair.to_replayable_event(
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         for pair in &self.canceled_perp_orders {
-            events.push(pair.to_replayable_event(metadata)?);
+            events.push(pair.to_replayable_event(
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         Ok(events)
     }
@@ -226,8 +254,13 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
             trigger_count_today,
             events: Vec::new(),
         };
-        changed.events =
-            changed.to_replayable_events(common_entity::ReplayEventMetadata::from_log_attr(cmd))?;
+        changed.events = changed.to_replayable_events(
+            cmd.topic(),
+            cmd.partition(),
+            cmd.lsn(),
+            cmd.command_index(),
+            cmd.logical_ts(),
+        )?;
         for (index, event) in changed.events.iter_mut().enumerate() {
             event.command_index = u32::try_from(index)
                 .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;

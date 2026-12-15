@@ -101,15 +101,28 @@ impl common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges
 impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = vec![self.created_order.track_create_event(metadata)?];
+        let mut events = vec![self.created_order.track_create_event(
+            topic,
+            partition,
+            lsn,
+            command_index,
+            logical_ts,
+        )?];
         if let Some(balance) = &self.updated_margin_balance {
-            events.push(
-                balance
-                    .after
-                    .track_update_event_from(&balance.before, metadata)?,
-            );
+            events.push(balance.after.track_update_event_from(
+                &balance.before,
+                topic,
+                partition,
+                lsn,
+                command_index,
+                logical_ts,
+            )?);
         }
         Ok(events)
     }

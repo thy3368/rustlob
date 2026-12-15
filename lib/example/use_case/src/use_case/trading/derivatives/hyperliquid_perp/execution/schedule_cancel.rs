@@ -37,11 +37,19 @@ impl common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelChanges
 impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
     fn to_replayable_events(
         &self,
-        metadata: common_entity::ReplayEventMetadata,
+        topic: u8,
+        partition: u8,
+        lsn: u64,
+        command_index: u32,
+        logical_ts: u64,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         Ok(vec![self.changed_schedule.after.track_update_event_from(
             &self.changed_schedule.before,
-            metadata,
+            topic,
+            partition,
+            lsn,
+            command_index,
+            logical_ts,
         )?])
     }
 }
@@ -113,9 +121,13 @@ impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
             replaced_cancel_at_ms,
             events: Vec::new(),
         };
-        changed.events = match changed
-            .to_replayable_events(common_entity::ReplayEventMetadata::from_log_attr(cmd))
-        {
+        changed.events = match changed.to_replayable_events(
+            cmd.topic(),
+            cmd.partition(),
+            cmd.lsn(),
+            cmd.command_index(),
+            cmd.logical_ts(),
+        ) {
             Ok(events) => events,
             Err(EntityError::NoChangesDetected) => Vec::new(),
             Err(error) => return Err(error.into()),
