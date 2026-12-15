@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
+    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -75,38 +75,22 @@ impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges
 impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(self.created_trades.len() * 2 + 1);
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.push(trade.track_create_event(
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?);
-            events.push(maker.after.track_update_event_from(
-                &maker.before,
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?);
+            events.push(trade.track_create_event(metadata)?);
+            events.push(
+                maker
+                    .after
+                    .track_update_event_from(&maker.before, metadata)?,
+            );
         }
-        events.push(self.updated_taker_order.after.track_update_event_from(
-            &self.updated_taker_order.before,
-            topic,
-            partition,
-            lsn,
-            command_index,
-            logical_ts,
-        )?);
+        events.push(
+            self.updated_taker_order
+                .after
+                .track_update_event_from(&self.updated_taker_order.before, metadata)?,
+        );
         Ok(events)
     }
 }

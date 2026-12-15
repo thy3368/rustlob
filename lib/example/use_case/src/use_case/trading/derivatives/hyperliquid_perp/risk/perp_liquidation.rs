@@ -157,21 +157,11 @@ pub enum LiquidationError {
 impl ReplayableChanges for PlaceOnlySpotOrderV3AfterChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &common_entity::LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         match self {
             Self::Orders { orders, .. } => orders.iter().try_fold(Vec::new(), |mut all, order| {
-                all.extend(order.to_replayable_events(
-                    topic,
-                    partition,
-                    lsn,
-                    command_index,
-                    logical_ts,
-                )?);
+                all.extend(order.to_replayable_events(metadata)?);
                 Ok(all)
             }),
             _ => Ok(Vec::new()),

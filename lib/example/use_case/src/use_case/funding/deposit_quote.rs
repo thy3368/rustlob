@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent,
-    Shard, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    Entity, EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
+    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -35,21 +35,12 @@ pub struct DepositQuoteChanges {
 impl ReplayableChanges for DepositQuoteChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         Ok(vec![
-            self.updated_quote_balance.after.track_update_event_from(
-                &self.updated_quote_balance.before,
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?,
+            self.updated_quote_balance
+                .after
+                .track_update_event_from(&self.updated_quote_balance.before, metadata)?,
         ])
     }
 }

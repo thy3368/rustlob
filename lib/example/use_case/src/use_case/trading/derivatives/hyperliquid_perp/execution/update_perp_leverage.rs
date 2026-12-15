@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
+    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -57,19 +57,11 @@ impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageCha
 impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         Ok(vec![self.changed_position.after.track_update_event_from(
             &self.changed_position.before,
-            topic,
-            partition,
-            lsn,
-            command_index,
-            logical_ts,
+            metadata,
         )?])
     }
 }

@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use common_entity::{LogEntry, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UseCaseV3};
+use common_entity::{
+    LogEntry, LogEntryMetadata, ReplayableChanges, ReplayableDomainEvent, TrackDiff, UseCaseV3,
+};
 use example_core_entity::TradeBase;
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::spot::SpotTradeV3;
@@ -63,15 +65,11 @@ pub struct GenerateSpotKlinesFromHistoricalTradesUseCase;
 impl ReplayableChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, common_entity::EntityError> {
         self.created_klines
             .iter()
-            .map(|kline| kline.track_create_event(topic, partition, lsn, command_index, logical_ts))
+            .map(|kline| kline.track_create_event(metadata))
             .collect()
     }
 }

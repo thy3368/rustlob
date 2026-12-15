@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableChanges, ReplayableDomainEvent, Shard,
-    UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
+    ReplayableDomainEvent, Shard, UpdatedEntityPair, UseCaseV3,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{
@@ -55,50 +55,22 @@ impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
 impl ReplayableChanges for TriggerScheduledCancelChanges {
     fn to_replayable_events(
         &self,
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
         let mut events = Vec::with_capacity(
             1 + self.canceled_spot_orders.len()
                 + self.changed_spot_balances.len()
                 + self.canceled_perp_orders.len(),
         );
-        events.push(self.changed_schedule.to_replayable_event(
-            topic,
-            partition,
-            lsn,
-            command_index,
-            logical_ts,
-        )?);
+        events.push(self.changed_schedule.to_replayable_event(metadata)?);
         for pair in &self.canceled_spot_orders {
-            events.push(pair.to_replayable_event(
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         for pair in &self.changed_spot_balances {
-            events.push(pair.to_replayable_event(
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         for pair in &self.canceled_perp_orders {
-            events.push(pair.to_replayable_event(
-                topic,
-                partition,
-                lsn,
-                command_index,
-                logical_ts,
-            )?);
+            events.push(pair.to_replayable_event(metadata)?);
         }
         Ok(events)
     }
@@ -254,13 +226,7 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
             trigger_count_today,
             events: Vec::new(),
         };
-        changed.events = changed.to_replayable_events(
-            cmd.topic(),
-            cmd.partition(),
-            cmd.lsn(),
-            cmd.command_index(),
-            cmd.logical_ts(),
-        )?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         for (index, event) in changed.events.iter_mut().enumerate() {
             event.command_index = u32::try_from(index)
                 .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;

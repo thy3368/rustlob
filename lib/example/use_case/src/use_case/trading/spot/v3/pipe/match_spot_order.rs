@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    CreatedEntityEvent, Entity, EntityError, LogEntrySequencer, ReplayableDomainEvent,
-    ReplayableEntityChanged, Shard, TrackDiff, UpdatedEntityEvents,
+    CreatedEntityEvent, Entity, EntityError, LogEntryMetadata, LogEntrySequencer,
+    ReplayableDomainEvent, ReplayableEntityChanged, Shard, TrackDiff, UpdatedEntityEvents,
 };
 use example_core_entity::entity::common::common_trade::TradeBase;
 use example_core_entity::spot::{SpotTradeSettlementStatus, SpotTradeV3};
@@ -338,13 +338,16 @@ fn create_trade(
         lsn,
         command_index,
     };
-    let mut event = trade.track_create_event(
+    let metadata = LogEntryMetadata::new_at(
         input.topic,
         input.partition,
         lsn,
         command_index,
         input.logical_ts,
-    )?;
+        0,
+        String::new(),
+    );
+    let mut event = trade.track_create_event(&metadata)?;
     event.domain_event_type = 1;
     trade.append_event(event);
     Ok(CreatedEntityEvent::new(trade))
