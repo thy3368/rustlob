@@ -3,7 +3,7 @@ pub use entity_derive::{ActionType, ObjectType, action_type, function};
 mod entity_v2;
 pub use entity_v2::fsm_v2;
 mod stable_id;
-pub use stable_id::stable_string_entity_id;
+pub use stable_id::{stable_formatted_entity_id, stable_string_entity_id};
 
 mod sequence;
 mod use_case;
@@ -39,7 +39,7 @@ pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
 pub use use_case::support::{ReplayableChanges, UpdatedEntityPair};
-pub use use_case::use_case_v3::UseCaseV3;
+pub use use_case::use_case_v3::{ComputeIntoError, PreallocatedUseCaseV3, UseCaseV3};
 
 /// Error raised while tracking entity state into replayable events.
 #[derive(Debug, Clone, PartialEq, Eq)]

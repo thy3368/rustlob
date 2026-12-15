@@ -495,12 +495,15 @@ fn ensure_same_entity<T>(old_state: &T, new_state: &T) -> Result<(), EntityError
 where
     T: Entity,
 {
-    let expected = old_state.entity_id().to_string();
-    let actual = new_state.entity_id().to_string();
+    let expected = old_state.entity_id();
+    let actual = new_state.entity_id();
     if expected == actual {
         Ok(())
     } else {
-        Err(EntityError::EntityIdMismatch { expected, actual })
+        Err(EntityError::EntityIdMismatch {
+            expected: expected.to_string(),
+            actual: actual.to_string(),
+        })
     }
 }
 

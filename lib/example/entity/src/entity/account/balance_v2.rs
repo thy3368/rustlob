@@ -254,12 +254,18 @@ impl Fsm for BalanceV2 {
                 (self.available(), self.frozen(), BalanceV2Status::Closed)
             }
         };
-        after.clone_from(self);
+        if after.party_id != self.party_id {
+            after.party_id.clone_from(&self.party_id);
+        }
+        after.account_id = self.account_id;
+        after.coin_idx = self.coin_idx;
+        after.replay_events.clear();
         after.available = available;
         after.frozen = frozen;
         after.status = status;
         after.lsn = position.0;
         after.command_index = position.1;
+        after.created_at = self.created_at;
         after.updated_at = logical_ts;
         Ok(())
     }
@@ -431,7 +437,10 @@ impl Entity for BalanceV2 {
         self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
-        common_entity::stable_string_entity_id(&self.business_entity_id())
+        common_entity::stable_formatted_entity_id(format_args!(
+            "{}:{}",
+            self.account_id, self.coin_idx
+        ))
     }
 
     fn owner_id(&self) -> String {

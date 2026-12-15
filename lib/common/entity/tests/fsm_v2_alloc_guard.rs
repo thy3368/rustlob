@@ -4,8 +4,8 @@ use bumpalo::Bump;
 use entity::fsm_v2::Fsm;
 use entity::harness::alloc_guard::{self, Guard};
 use entity::{
-    finish_update_event, Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry,
-    LogEntryMetadata, LogEntrySequencer, ReplayFieldChange, ReplayableDomainEvent, TrackDiff,
+    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
+    LogEntrySequencer, ReplayFieldChange, ReplayableDomainEvent, TrackDiff, finish_update_event,
 };
 
 #[global_allocator]
