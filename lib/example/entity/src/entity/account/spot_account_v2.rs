@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype, LogEntry,
+    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype,
     ReplayableDomainEvent, Shard, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
@@ -143,15 +143,18 @@ impl Fsm for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let event = *command.payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
         let next_status = match (self.status, event) {
             (AccountStatus::Active, SpotAccountEvent::FreezeForRisk) => AccountStatus::Frozen,
             (AccountStatus::Frozen, SpotAccountEvent::UnfreezeFromRisk) => AccountStatus::Active,
             (state, event) => return Err(SpotAccountError::InvalidTransition { state, event }),
         };
 
-        let timestamp = command.logical_ts();
+        let timestamp = metadata.logical_ts();
         let earliest_allowed = self.created_at.max(self.updated_at);
         if timestamp < earliest_allowed {
             return Err(SpotAccountError::TimestampRegression {
@@ -160,7 +163,7 @@ impl Fsm for SpotAccount {
             });
         }
 
-        let incoming_position = (command.lsn(), command.command_index());
+        let incoming_position = (metadata.lsn(), metadata.command_index());
         let current_position = (self.lsn, self.command_index);
         if incoming_position <= current_position {
             return Err(SpotAccountError::StalePosition {
@@ -173,7 +176,7 @@ impl Fsm for SpotAccount {
 
         let mut after = self.clone();
         after.status = next_status;
-        after.operator_id = command.party_id().to_owned();
+        after.operator_id = metadata.party_id().to_owned();
         after.lsn = incoming_position.0;
         after.command_index = incoming_position.1;
         after.updated_at = timestamp;

@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -231,10 +231,13 @@ impl Fsm for SpotTradeV3 {
     }
 
     /// 使用 envelope 中的权威位置与逻辑时间纯计算结算后的成交事实。
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let position = (command.lsn(), command.command_index());
-        let logical_ts = command.logical_ts();
-        let command = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        command: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let position = (metadata.lsn(), metadata.command_index());
+        let logical_ts = metadata.logical_ts();
         match (self.settlement_status, command) {
             (SpotTradeSettlementStatus::Unsettled, SpotTradeV3Command::Settle) => {
                 if position < (self.lsn, self.command_index) {

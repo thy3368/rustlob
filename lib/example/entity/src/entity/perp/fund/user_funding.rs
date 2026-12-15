@@ -1,8 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, LogAttr, LogEntry, ReplayEventMetadata,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    FinancialClassification, FourColorArchetype, LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -200,12 +199,12 @@ impl UserFunding {
 impl UserFunding {
     fn transition_working(
         &mut self,
-        metadata: ReplayEventMetadata,
+        lsn: u64,
+        logical_ts: u64,
         event: UserFundingEvent,
     ) -> Result<(UserFundingState, UserFundingOutput), UserFundingError> {
         let UserFundingEvent::Settle { .. } = event;
-        let settled_at = metadata.logical_ts;
-        let lsn = metadata.lsn;
+        let settled_at = logical_ts;
         if lsn < self.version {
             return Err(UserFundingError::StaleLsn {
                 incoming_lsn: lsn,
@@ -234,11 +233,15 @@ impl Fsm for UserFunding {
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let event = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
         let mut after = self.clone();
-        after.transition_working(metadata, event)?;
+        after.transition_working(lsn, logical_ts, event)?;
         Ok(after)
     }
 

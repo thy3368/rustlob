@@ -2,7 +2,7 @@ use std::fmt::{self, Write};
 
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, ReplayEventMetadata,
+    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
     ReplayFieldChange, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use lob_repo_v2::lob::LobOrder;
@@ -257,12 +257,12 @@ impl SpotOrderV7 {
 
     fn compute_transition_into(
         &self,
-        command: LogEntry<SpotOrderV7Command>,
+        metadata: &LogEntryMetadata,
+        payload: SpotOrderV7Command,
         after: &mut Self,
     ) -> Result<(), EntityError> {
-        let position = (command.lsn(), command.command_index());
-        let timestamp = command.logical_ts();
-        let payload = command.into_payload();
+        let position = (metadata.lsn(), metadata.command_index());
+        let timestamp = metadata.logical_ts();
         if position < (self.order_base.lsn, self.command_index) {
             return Err(err("order command LSN is older than the current LSN"));
         }
@@ -429,19 +429,21 @@ impl Fsm for SpotOrderV7 {
 
     fn derive_transition(
         &self,
-        command: LogEntry<SpotOrderV7Command>,
+        metadata: &LogEntryMetadata,
+        command: SpotOrderV7Command,
     ) -> Result<Self, EntityError> {
         let mut after = self.clone();
-        self.compute_transition_into(command, &mut after)?;
+        self.compute_transition_into(metadata, command, &mut after)?;
         Ok(after)
     }
 
     fn derive_transition_into(
         &self,
-        command: LogEntry<SpotOrderV7Command>,
+        metadata: &LogEntryMetadata,
+        command: SpotOrderV7Command,
         after: &mut Self,
     ) -> Result<(), EntityError> {
-        self.compute_transition_into(command, after)
+        self.compute_transition_into(metadata, command, after)
     }
 }
 
@@ -640,7 +642,7 @@ impl TrackDiff for SpotOrderV7 {
     fn track_update_event_from_into(
         &self,
         old_state: &Self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
         event: &mut ReplayableDomainEvent,
     ) -> Result<(), EntityError> {
         if Entity::entity_id(old_state) != Entity::entity_id(self) {
@@ -651,15 +653,15 @@ impl TrackDiff for SpotOrderV7 {
         }
 
         event.domain_event_type = 0;
-        event.t = metadata.topic;
-        event.p = metadata.partition;
-        event.lsn = metadata.lsn;
-        event.command_index = metadata.command_index;
+        event.t = metadata.topic();
+        event.p = metadata.partition();
+        event.lsn = metadata.lsn();
+        event.command_index = metadata.command_index();
         event.entity_id = Entity::entity_id(self);
         event.entity_type = <Self as Entity>::entity_type();
         event.previous_lsn = old_state.lsn();
         event.previous_command_index = old_state.command_index();
-        event.logical_ts = metadata.logical_ts;
+        event.logical_ts = metadata.logical_ts();
         event.change_type = EntityChangeType::Updated.as_tag();
         event.field_changes.clear();
 

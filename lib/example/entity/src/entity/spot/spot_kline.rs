@@ -190,9 +190,8 @@ mod tests {
         let kline = kline();
         assert_eq!(kline.entity_id(), self::kline().entity_id());
         assert_eq!(kline.partition(), 10_001_u32 as u8);
-        let event = kline
-            .track_create_event(common_entity::ReplayEventMetadata::new(0, 0, 1, 0, 1))
-            .expect("create event");
+        let metadata = common_entity::LogEntryMetadata::new(0, 0, 1, 1, 0, String::new());
+        let event = kline.track_create_event(&metadata).expect("create event");
         assert!(
             event
                 .field_changes

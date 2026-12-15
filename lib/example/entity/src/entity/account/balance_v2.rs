@@ -1,7 +1,5 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::{
-    Entity, EntityError, EntityFieldChange, LogEntry, ReplayableDomainEvent, TrackDiff,
-};
+use common_entity::{Entity, EntityError, EntityFieldChange, ReplayableDomainEvent, TrackDiff};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -172,10 +170,13 @@ impl BalanceV2 {
 impl Fsm for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let position = (command.lsn(), command.command_index());
-        let logical_ts = command.logical_ts();
-        let command = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        command: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let position = (metadata.lsn(), metadata.command_index());
+        let logical_ts = metadata.logical_ts();
         if self.status() == BalanceV2Status::Closed {
             return Err(BalanceV2Error::BalanceClosed);
         }

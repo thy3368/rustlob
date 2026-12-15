@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
+    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -166,7 +166,8 @@ impl PerpOrderV3 {
     /// 使用事件提供的权威 LSN 原子推进订单；允许跳号和相等 LSN，拒绝 stale LSN。
     fn transition_working(
         &mut self,
-        metadata: ReplayEventMetadata,
+        envelope_lsn: u64,
+        envelope_logical_ts: u64,
         mut event: PerpOrderV3Event,
     ) -> Result<(SpotOrderStatus, Option<MatchPerpOrderV3Output>), PerpOrderV3Error> {
         match &mut event {
@@ -174,8 +175,8 @@ impl PerpOrderV3 {
             | PerpOrderV3Event::ReplaceOrFill { timestamp, lsn, .. }
             | PerpOrderV3Event::Modify { timestamp, lsn, .. }
             | PerpOrderV3Event::Cancel { timestamp, lsn } => {
-                *timestamp = metadata.logical_ts;
-                *lsn = metadata.lsn;
+                *timestamp = envelope_logical_ts;
+                *lsn = envelope_lsn;
             }
         }
         if is_terminal(self.comon_order.status) {
@@ -230,11 +231,15 @@ impl Fsm for PerpOrderV3 {
     type Command = PerpOrderV3Event;
     type Error = PerpOrderV3Error;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let event = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
         let mut after = self.clone();
-        after.transition_working(metadata, event)?;
+        after.transition_working(lsn, logical_ts, event)?;
         Ok(after)
     }
 

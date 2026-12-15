@@ -1,8 +1,8 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, LogAttr, LogEntry, ReplayEventMetadata,
-    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair,
+    FinancialClassification, FourColorArchetype, LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
+    UpdatedEntityPair,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -164,9 +164,14 @@ impl Fsm for BalanceLedgerV3 {
     ///
     /// 仅允许 `Pending -> Applied`。所有校验均在 clone 上一次性提交前完成，失败不会改变原实体；
     /// ledger 只记录余额事实，不负责把变更应用到余额实体。
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let BalanceLedgerV3Event::BalanceApplied { balance_update, .. } = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        command: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
+        let BalanceLedgerV3Event::BalanceApplied { balance_update, .. } = command;
 
         if self.state()? == BalanceLedgerV3State::Applied {
             return Err(BalanceLedgerV3Error::AlreadyApplied);
@@ -174,9 +179,9 @@ impl Fsm for BalanceLedgerV3 {
         if self.amount <= Decimal::ZERO {
             return Err(BalanceLedgerV3Error::InvalidAmount);
         }
-        if metadata.lsn < self.version {
+        if lsn < self.version {
             return Err(BalanceLedgerV3Error::StaleLsn {
-                incoming_lsn: metadata.lsn,
+                incoming_lsn: lsn,
                 current_lsn: self.version,
             });
         }
@@ -186,12 +191,10 @@ impl Fsm for BalanceLedgerV3 {
         if !self.matches_balance_identity(before) || !self.matches_balance_identity(balance_after) {
             return Err(BalanceLedgerV3Error::BalanceIdentityMismatch);
         }
-        if before.position().0 > metadata.lsn || balance_after.position().0 != metadata.lsn {
+        if before.position().0 > lsn || balance_after.position().0 != lsn {
             return Err(BalanceLedgerV3Error::BalanceVersionMismatch);
         }
-        if metadata.logical_ts < self.created_at
-            || balance_after.updated_at() != metadata.logical_ts
-        {
+        if logical_ts < self.created_at || balance_after.updated_at() != logical_ts {
             return Err(BalanceLedgerV3Error::TimeWentBackwards);
         }
 
@@ -200,8 +203,8 @@ impl Fsm for BalanceLedgerV3 {
         after.before_frozen = Some(before.frozen());
         after.after_available = Some(balance_after.available());
         after.after_frozen = Some(balance_after.frozen());
-        after.version = metadata.lsn;
-        after.updated_at = metadata.logical_ts;
+        after.version = lsn;
+        after.updated_at = logical_ts;
         Ok(after)
     }
 

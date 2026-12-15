@@ -1,7 +1,6 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    Entity, EntityError, EntityFieldChange, LogAttr, LogEntry, ReplayEventMetadata,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    Entity, EntityError, EntityFieldChange, LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -469,7 +468,8 @@ impl PerpPositionV3 {}
 impl PerpPositionV3 {
     fn transition_working(
         &mut self,
-        metadata: ReplayEventMetadata,
+        envelope_lsn: u64,
+        envelope_logical_ts: u64,
         mut event: PerpPositionV3Event,
     ) -> Result<(PerpPositionV3State, PerpPositionV3Output), PerpPositionV3Error> {
         match &mut event {
@@ -488,8 +488,8 @@ impl PerpPositionV3 {
             | PerpPositionV3Event::IsolatedMarginAdjusted {
                 logical_ts, lsn, ..
             } => {
-                *logical_ts = metadata.logical_ts;
-                *lsn = metadata.lsn;
+                *logical_ts = envelope_logical_ts;
+                *lsn = envelope_lsn;
             }
         }
         match event {
@@ -574,11 +574,15 @@ impl Fsm for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let event = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
         let mut after = self.clone();
-        after.transition_working(metadata, event)?;
+        after.transition_working(lsn, logical_ts, event)?;
         Ok(after)
     }
 

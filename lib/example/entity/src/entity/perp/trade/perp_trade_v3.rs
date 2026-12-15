@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
+    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -101,7 +101,8 @@ pub struct PerpTradeV3 {
 impl PerpTradeV3 {
     fn transition_working(
         &mut self,
-        metadata: ReplayEventMetadata,
+        lsn: u64,
+        logical_ts: u64,
         event: PerpTradeV3Event,
     ) -> Result<(PerpTradeV3State, PerpTradeV3Output), PerpTradeV3Error> {
         if self.state == PerpTradeV3State::Settled {
@@ -125,8 +126,7 @@ impl PerpTradeV3 {
                 timestamp: _,
                 lsn: _,
             } => {
-                let timestamp = metadata.logical_ts;
-                let lsn = metadata.lsn;
+                let timestamp = logical_ts;
                 if timestamp < base.created_at || timestamp < base.updated_at {
                     return Err(PerpTradeV3Error::TimestampRegression);
                 }
@@ -160,11 +160,15 @@ impl Fsm for PerpTradeV3 {
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let event = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
         let mut after = self.clone();
-        after.transition_working(metadata, event)?;
+        after.transition_working(lsn, logical_ts, event)?;
         Ok(after)
     }
 

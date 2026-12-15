@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, LogEntry, ReplayEventMetadata, ReplayableDomainEvent, Shard, TrackDiff,
+    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Signed;
@@ -242,7 +242,8 @@ impl PositionV4 {
     /// 使用事件的 LSN 与逻辑时间推进仓位，不从当前实体版本推导下一版本。
     fn transition_working(
         &mut self,
-        metadata: ReplayEventMetadata,
+        envelope_lsn: u64,
+        envelope_logical_ts: u64,
         mut event: PositionEvent,
     ) -> Result<(PositionState, PositionOutput), PositionError> {
         match &mut event {
@@ -258,8 +259,8 @@ impl PositionV4 {
             | PositionEvent::IsolatedMarginAdjusted {
                 logical_ts, lsn, ..
             } => {
-                *logical_ts = metadata.logical_ts;
-                *lsn = metadata.lsn;
+                *logical_ts = envelope_logical_ts;
+                *lsn = envelope_lsn;
             }
         }
         let lsn = event.lsn();
@@ -440,11 +441,15 @@ impl Fsm for PositionV4 {
     type Command = PositionEvent;
     type Error = PositionError;
 
-    fn derive_transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let metadata = ReplayEventMetadata::from_log_attr(&command);
-        let event = command.into_payload();
+    fn derive_transition(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let lsn = metadata.lsn();
+        let logical_ts = metadata.logical_ts();
         let mut after = self.clone();
-        after.transition_working(metadata, event)?;
+        after.transition_working(lsn, logical_ts, event)?;
         Ok(after)
     }
 
