@@ -138,6 +138,7 @@ impl Fsm for TestEntity {
 }
 
 #[test]
+/// 一次性把所有的mem分配完
 fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
     let before = TestEntity {
         value: 1,
