@@ -8,6 +8,8 @@ pub use stable_id::stable_string_entity_id;
 mod sequence;
 mod use_case;
 
+pub mod harness;
+
 pub use entity_v2::entity::{
     AggregateRole, Entity, EntityMutationModel, FinancialClassification, FourColorArchetype,
     ReplayEventMetadata, TrackDiff,
