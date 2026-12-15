@@ -1,64 +1,18 @@
-use crate::{EntityError, LogAttr, ReplayableDomainEvent, Shard, TrackDiff};
-
-/// 已由日志定序器确定的 v2 command 元数据。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CommandMetadata {
-    pub lsn: u64,
-    pub logical_ts: u64,
-    pub topic: u8,
-    pub partition: u8,
-    pub party_id: String,
-}
-
-impl CommandMetadata {
-    pub fn new(lsn: u64, logical_ts: u64, topic: u8, partition: u8, party_id: String) -> Self {
-        Self {
-            lsn,
-            logical_ts,
-            topic,
-            partition,
-            party_id,
-        }
-    }
-}
-
-impl Shard for CommandMetadata {
-    fn topic(&self) -> u8 {
-        self.topic
-    }
-
-    fn partition(&self) -> u8 {
-        self.partition
-    }
-
-    fn party_id(&self) -> String {
-        self.party_id.clone()
-    }
-}
-
-impl LogAttr for CommandMetadata {
-    fn lsn(&self) -> u64 {
-        self.lsn
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.logical_ts
-    }
-}
+use crate::{EntityError, LogAttr, LogEntryMetadata, ReplayableDomainEvent, Shard, TrackDiff};
 
 /// v2 FSM 唯一接受的业务命令 envelope。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SequencedCommand<C> {
-    pub metadata: CommandMetadata,
+    pub metadata: LogEntryMetadata,
     pub payload: C,
 }
 
 impl<C> SequencedCommand<C> {
-    pub const fn new(metadata: CommandMetadata, payload: C) -> Self {
+    pub const fn new(metadata: LogEntryMetadata, payload: C) -> Self {
         Self { metadata, payload }
     }
 
-    pub fn into_parts(self) -> (CommandMetadata, C) {
+    pub fn into_parts(self) -> (LogEntryMetadata, C) {
         (self.metadata, self.payload)
     }
 }
@@ -79,11 +33,11 @@ impl<C> Shard for SequencedCommand<C> {
 
 impl<C> LogAttr for SequencedCommand<C> {
     fn lsn(&self) -> u64 {
-        self.metadata.lsn
+        self.metadata.lsn()
     }
 
     fn logical_ts(&self) -> u64 {
-        self.metadata.logical_ts
+        self.metadata.logical_ts()
     }
 }
 

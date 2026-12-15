@@ -1,5 +1,5 @@
 use crate::entity_v2::entity::TrackDiff;
-use crate::{EntityError, ReplayEventMetadata, ReplayableDomainEvent};
+use crate::{EntityError, LogEntryMetadata, ReplayableDomainEvent};
 
 /// 实体业务变更的最小回放契约。
 ///
@@ -8,7 +8,7 @@ use crate::{EntityError, ReplayEventMetadata, ReplayableDomainEvent};
 pub trait ReplayableChanges {
     fn to_replayable_events(
         &self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
     ) -> Result<Vec<ReplayableDomainEvent>, EntityError>;
 }
 
@@ -33,7 +33,7 @@ where
     #[inline]
     pub fn to_replayable_event(
         &self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError> {
         self.after.track_update_event_from(&self.before, metadata)
     }

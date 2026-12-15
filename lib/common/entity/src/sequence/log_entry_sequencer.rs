@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::LogEntry;
+use crate::{LogEntry, LogEntryMetadata};
 
 pub const SYSTEM_USER_ID: &str = "system";
 
@@ -61,7 +61,10 @@ impl LogEntrySequencer {
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        LogEntry::new(lsn, logical_ts, request_id, party_id, payload)
+        Self::from_entry_metadata(
+            LogEntryMetadata::new(0, 0, lsn, logical_ts, request_id, party_id),
+            payload,
+        )
     }
 
     /// 使用已有权威元数据及同一 LSN 内序号创建日志。
@@ -74,9 +77,10 @@ impl LogEntrySequencer {
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        let mut entry = Self::from_metadata(lsn, logical_ts, request_id, party_id, payload);
-        entry.command_index = command_index;
-        entry
+        Self::from_entry_metadata(
+            LogEntryMetadata::new_at(0, 0, lsn, command_index, logical_ts, request_id, party_id),
+            payload,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -89,7 +93,10 @@ impl LogEntrySequencer {
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        LogEntry::new_with_topic(t, p, lsn, logical_ts, request_id, party_id, payload)
+        Self::from_entry_metadata(
+            LogEntryMetadata::new(t, p, lsn, logical_ts, request_id, party_id),
+            payload,
+        )
     }
 
     /// 使用已有权威路由元数据及同一 LSN 内序号创建日志。
@@ -104,35 +111,34 @@ impl LogEntrySequencer {
         party_id: String,
         payload: P,
     ) -> LogEntry<P> {
-        let mut entry =
-            Self::from_metadata_with_topic(t, p, lsn, logical_ts, request_id, party_id, payload);
-        entry.command_index = command_index;
-        entry
-    }
-
-    /// 为子命令复用父日志的元数据，不分配新的序号。
-    pub fn derive<P, Q>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
-        Self::from_metadata_with_topic(
-            parent.topic(),
-            parent.partition(),
-            parent.lsn(),
-            parent.logical_ts(),
-            parent.request_id(),
-            parent.party_id().to_owned(),
+        Self::from_entry_metadata(
+            LogEntryMetadata::new_at(t, p, lsn, command_index, logical_ts, request_id, party_id),
             payload,
         )
     }
 
+    /// 使用完整权威元数据创建日志，不改变定序器检查点。
+    pub const fn from_entry_metadata<P>(metadata: LogEntryMetadata, payload: P) -> LogEntry<P> {
+        LogEntry::new(metadata, payload)
+    }
+
+    /// 为子命令复用父日志的元数据，不分配新的序号。
+    pub fn derive<P, Q>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
+        Self::from_entry_metadata(parent.metadata().clone(), payload)
+    }
+
     /// 为流水线子命令复用父日志元数据，并显式设置同一 LSN 内序号。
     pub fn derive_at<P, Q>(parent: &LogEntry<P>, command_index: u32, payload: Q) -> LogEntry<Q> {
-        Self::from_metadata_with_topic_at(
-            parent.topic(),
-            parent.partition(),
-            parent.lsn(),
-            command_index,
-            parent.logical_ts(),
-            parent.request_id(),
-            parent.party_id().to_owned(),
+        Self::from_entry_metadata(
+            LogEntryMetadata::new_at(
+                parent.topic(),
+                parent.partition(),
+                parent.lsn(),
+                command_index,
+                parent.logical_ts(),
+                parent.request_id(),
+                parent.party_id().to_owned(),
+            ),
             payload,
         )
     }
@@ -327,6 +333,19 @@ mod tests {
     }
 
     #[test]
+    fn complete_metadata_constructor_and_into_parts_preserve_context() {
+        let metadata = LogEntryMetadata::new_at(8, 6, 42, 3, 123, 5, "alice".into());
+        let entry = LogEntrySequencer::from_entry_metadata(metadata.clone(), String::from("x"));
+
+        assert_eq!(entry.metadata(), &metadata);
+        assert_eq!(entry.payload(), "x");
+
+        let (actual_metadata, payload) = entry.into_parts();
+        assert_eq!(actual_metadata, metadata);
+        assert_eq!(payload, "x");
+    }
+
+    #[test]
     fn serde_defaults_missing_command_index_and_round_trips_explicit_index() {
         let without_command_index = r#"{"t":1,"p":2,"lsn":3,"logical_ts":4,"request_id":6,"party_id":"alice","payload":"x"}"#;
         let decoded: LogEntry<String> = serde_json::from_str(without_command_index).unwrap();
@@ -346,6 +365,19 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
         assert_eq!(round_trip, entry);
         let serialized = serde_json::to_value(&entry).unwrap();
+        assert_eq!(
+            serialized,
+            serde_json::json!({
+                "t": 1,
+                "p": 2,
+                "lsn": 3,
+                "command_index": 7,
+                "logical_ts": 4,
+                "request_id": 6,
+                "party_id": "alice",
+                "payload": "x"
+            })
+        );
         assert_eq!(serialized["request_id"], 6);
         assert!(serialized.get("client_id").is_none());
     }

@@ -1,8 +1,9 @@
 use std::fmt::Debug;
 
-use crate::entity_v2::shard::{LogAttr, Shard};
+use crate::entity_v2::shard::Shard;
 use crate::{
-    EntityChangeType, EntityError, EntityFieldChange, ReplayFieldChange, ReplayableDomainEvent,
+    EntityChangeType, EntityError, EntityFieldChange, LogEntryMetadata, ReplayFieldChange,
+    ReplayableDomainEvent,
 };
 
 /// 四色建模中的实体原型分类。
@@ -239,46 +240,6 @@ pub trait Entity: Shard + Clone + Debug + Send + Sync + 'static {
     }
 }
 
-/// 已定序 command 为 replay 投影提供的确定性元数据。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ReplayEventMetadata {
-    pub topic: u8,
-    pub partition: u8,
-    pub lsn: u64,
-    pub command_index: u32,
-    pub logical_ts: u64,
-}
-
-impl ReplayEventMetadata {
-    #[inline]
-    pub const fn new(
-        topic: u8,
-        partition: u8,
-        lsn: u64,
-        command_index: u32,
-        logical_ts: u64,
-    ) -> Self {
-        Self {
-            topic,
-            partition,
-            lsn,
-            command_index,
-            logical_ts,
-        }
-    }
-
-    #[inline]
-    pub fn from_log_attr(log: &impl LogAttr) -> Self {
-        Self::new(
-            log.topic(),
-            log.partition(),
-            log.lsn(),
-            log.command_index(),
-            log.logical_ts(),
-        )
-    }
-}
-
 pub trait TrackDiff: Entity {
     fn diff(&self, other: &Self) -> Vec<EntityFieldChange>;
 
@@ -290,7 +251,7 @@ pub trait TrackDiff: Entity {
     fn track_update_event_from_into(
         &self,
         old_state: &Self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
         event: &mut ReplayableDomainEvent,
     ) -> Result<(), EntityError>
     where
@@ -308,7 +269,7 @@ pub trait TrackDiff: Entity {
     #[inline]
     fn track_create_event(
         &self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
@@ -327,7 +288,7 @@ pub trait TrackDiff: Entity {
     fn track_update_event_from(
         &self,
         old_state: &Self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
@@ -350,7 +311,7 @@ pub trait TrackDiff: Entity {
     #[inline]
     fn track_delete_event(
         &self,
-        metadata: ReplayEventMetadata,
+        metadata: &LogEntryMetadata,
     ) -> Result<ReplayableDomainEvent, EntityError>
     where
         Self: Sized,
@@ -368,20 +329,20 @@ pub trait TrackDiff: Entity {
 
 fn build_event<T: TrackDiff>(
     entity: &T,
-    metadata: ReplayEventMetadata,
+    metadata: &LogEntryMetadata,
     previous_lsn: u64,
     previous_command_index: u32,
     change_type: EntityChangeType,
     changes: Vec<EntityFieldChange>,
 ) -> ReplayableDomainEvent {
     let mut event = ReplayableDomainEvent::new_at(
-        metadata.topic,
-        metadata.partition,
-        metadata.logical_ts,
+        metadata.topic(),
+        metadata.partition(),
+        metadata.logical_ts(),
         previous_lsn,
         previous_command_index,
-        metadata.lsn,
-        metadata.command_index,
+        metadata.lsn(),
+        metadata.command_index(),
         entity.entity_id(),
         T::entity_type(),
         change_type.as_tag(),
@@ -510,8 +471,8 @@ mod tests {
         }
     }
 
-    fn metadata() -> ReplayEventMetadata {
-        ReplayEventMetadata::new(3, 4, 20, 5, 30)
+    fn metadata() -> LogEntryMetadata {
+        LogEntryMetadata::new_at(3, 4, 20, 5, 30, 40, "owner".into())
     }
 
     #[test]
@@ -528,7 +489,9 @@ mod tests {
 
     #[test]
     fn create_uses_complete_command_metadata_and_field_type() {
-        let event = entity(7, 99, 8, 11).track_create_event(metadata()).unwrap();
+        let event = entity(7, 99, 8, 11)
+            .track_create_event(&metadata())
+            .unwrap();
 
         assert_eq!((event.t, event.p), (3, 4));
         assert_eq!((event.lsn, event.command_index), (20, 5));
@@ -543,7 +506,7 @@ mod tests {
     fn update_uses_before_position_and_rejects_invalid_pairs() {
         let before = entity(7, 10, 2, 11);
         let after = entity(7, 20, 5, 12);
-        let event = after.track_update_event_from(&before, metadata()).unwrap();
+        let event = after.track_update_event_from(&before, &metadata()).unwrap();
 
         assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
         assert_eq!((event.lsn, event.command_index), (20, 5));
@@ -551,21 +514,23 @@ mod tests {
         assert_eq!(event.field_changes[0].old_value_bytes(), b"11");
         assert_eq!(event.field_changes[0].new_value_bytes(), b"12");
         assert_eq!(
-            entity(8, 20, 5, 12).track_update_event_from(&before, metadata()),
+            entity(8, 20, 5, 12).track_update_event_from(&before, &metadata()),
             Err(EntityError::EntityIdMismatch {
                 expected: "7".into(),
                 actual: "8".into(),
             })
         );
         assert_eq!(
-            before.track_update_event_from(&before, metadata()),
+            before.track_update_event_from(&before, &metadata()),
             Err(EntityError::NoChangesDetected)
         );
     }
 
     #[test]
     fn delete_uses_current_entity_as_predecessor() {
-        let event = entity(7, 10, 2, 11).track_delete_event(metadata()).unwrap();
+        let event = entity(7, 10, 2, 11)
+            .track_delete_event(&metadata())
+            .unwrap();
 
         assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
         assert_eq!((event.lsn, event.command_index), (20, 5));
@@ -577,8 +542,8 @@ mod tests {
     fn identical_projection_inputs_produce_identical_events() {
         let entity = entity(7, 10, 2, 11);
         assert_eq!(
-            entity.track_create_event(metadata()),
-            entity.track_create_event(metadata())
+            entity.track_create_event(&metadata()),
+            entity.track_create_event(&metadata())
         );
     }
 }
