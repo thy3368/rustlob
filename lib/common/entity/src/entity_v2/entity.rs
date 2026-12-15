@@ -1,4 +1,4 @@
-use std::fmt::Debug;
+use std::fmt::{self, Debug, Write};
 
 use crate::{
     EntityChangeType, EntityError, EntityFieldChange, LogEntryMetadata, ReplayFieldChange,
@@ -143,6 +143,9 @@ pub trait Entity: Clone + Debug + Send + Sync + 'static {
     /// 清空仅属于当前 use case 的 transient replay event history。
     fn clear_replay_events(&mut self);
 
+    /// 在迁移热路径外为后续追加的 replay events 预留容量。
+    fn reserve_replay_events(&mut self, _additional: usize) {}
+
     fn entity_id(&self) -> u64;
 
     ///记录owner
@@ -240,13 +243,14 @@ pub trait Entity: Clone + Debug + Send + Sync + 'static {
 }
 
 pub trait TrackDiff: Entity {
+    /// 单次 update event 最多包含的字段变化数。
+    const MAX_FIELD_CHANGES: usize;
+
     fn diff(&self, other: &Self) -> Vec<EntityFieldChange>;
 
     /// 将 update event 投影到调用方提供的缓冲区。
     ///
-    /// 默认实现保持与 [`TrackDiff::track_update_event_from`] 兼容；需要避免分配的实体可以覆盖该
-    /// 方法，并复用 `event.field_changes` 的既有容量。
-    #[inline]
+    /// 实现必须复用 `event.field_changes` 的既有容量，不得回退到 [`TrackDiff::diff`]。
     fn track_update_event_from_into(
         &self,
         old_state: &Self,
@@ -254,11 +258,7 @@ pub trait TrackDiff: Entity {
         event: &mut ReplayableDomainEvent,
     ) -> Result<(), EntityError>
     where
-        Self: Sized,
-    {
-        *event = self.track_update_event_from(old_state, metadata)?;
-        Ok(())
-    }
+        Self: Sized;
 
     #[inline]
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
@@ -323,6 +323,141 @@ pub trait TrackDiff: Entity {
             EntityChangeType::Deleted,
             Vec::new(),
         ))
+    }
+}
+
+/// 初始化 update event 的公共 metadata，并保留调用方预分配的字段缓冲区。
+pub fn prepare_update_event<T: Entity>(
+    entity: &T,
+    old_state: &T,
+    metadata: &LogEntryMetadata,
+    event: &mut ReplayableDomainEvent,
+) -> Result<(), EntityError> {
+    ensure_same_entity(old_state, entity)?;
+    event.domain_event_type = 0;
+    event.t = metadata.topic();
+    event.p = metadata.partition();
+    event.lsn = metadata.lsn();
+    event.command_index = metadata.command_index();
+    event.entity_id = entity.entity_id();
+    event.entity_type = T::entity_type();
+    event.previous_lsn = old_state.lsn();
+    event.previous_command_index = old_state.command_index();
+    event.logical_ts = metadata.logical_ts();
+    event.change_type = EntityChangeType::Updated.as_tag();
+    event.field_changes.clear();
+    Ok(())
+}
+
+/// 追加一个使用 `Display` 格式化的字段变化，不产生堆分配。
+pub fn push_replay_display_change<T: PartialEq + fmt::Display>(
+    changes: &mut Vec<ReplayFieldChange>,
+    field_name: &str,
+    before: &T,
+    after: &T,
+    field_type: u8,
+) {
+    if before == after {
+        return;
+    }
+    let mut old_value = TruncatedValue::new();
+    let mut new_value = TruncatedValue::new();
+    let _ = write!(&mut old_value, "{before}");
+    let _ = write!(&mut new_value, "{after}");
+    changes.push(ReplayFieldChange::new(
+        ReplayFieldChange::field_name_from_str(field_name),
+        old_value.as_bytes(),
+        new_value.as_bytes(),
+        field_type,
+    ));
+}
+
+/// 追加一个使用 `Debug` 格式化的字段变化，不产生堆分配。
+pub fn push_replay_debug_change<T: PartialEq + fmt::Debug>(
+    changes: &mut Vec<ReplayFieldChange>,
+    field_name: &str,
+    before: &T,
+    after: &T,
+    field_type: u8,
+) {
+    if before == after {
+        return;
+    }
+    let mut old_value = TruncatedValue::new();
+    let mut new_value = TruncatedValue::new();
+    let _ = write!(&mut old_value, "{before:?}");
+    let _ = write!(&mut new_value, "{after:?}");
+    changes.push(ReplayFieldChange::new(
+        ReplayFieldChange::field_name_from_str(field_name),
+        old_value.as_bytes(),
+        new_value.as_bytes(),
+        field_type,
+    ));
+}
+
+/// 完成 update event 投影并拒绝无变化或容量不足的实现。
+pub fn finish_update_event<T: TrackDiff>(event: &ReplayableDomainEvent) -> Result<(), EntityError> {
+    if event.field_changes.is_empty() {
+        return Err(EntityError::NoChangesDetected);
+    }
+    if event.field_changes.len() > T::MAX_FIELD_CHANGES {
+        return Err(EntityError::Custom(
+            "replay field changes exceeded declared capacity".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// 为非热路径实体提供显式兼容投影；FSM 实现不得使用该分配式 helper。
+pub fn project_update_event_from_diff<T: TrackDiff>(
+    entity: &T,
+    old_state: &T,
+    metadata: &LogEntryMetadata,
+    event: &mut ReplayableDomainEvent,
+) -> Result<(), EntityError> {
+    prepare_update_event(entity, old_state, metadata, event)?;
+    for change in old_state.diff(entity) {
+        event
+            .field_changes
+            .push(ReplayFieldChange::from_entity_field_change(
+                &change,
+                T::replay_field_type(change.field_name.as_ref()),
+            ));
+    }
+    finish_update_event::<T>(event)
+}
+
+struct TruncatedValue {
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl TruncatedValue {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 64],
+            len: 0,
+        }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        self.bytes.get(..self.len).unwrap_or(&[])
+    }
+}
+
+impl Write for TruncatedValue {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let remaining = self.bytes.len().saturating_sub(self.len);
+        let len = remaining.min(value.len());
+        let end = self.len.saturating_add(len);
+        if let (Some(dst), Some(src)) = (
+            self.bytes.get_mut(self.len..end),
+            value.as_bytes().get(..len),
+        ) {
+            dst.copy_from_slice(src);
+            self.len = end;
+        }
+        Ok(())
     }
 }
 
@@ -436,6 +571,8 @@ mod tests {
     }
 
     impl TrackDiff for TestEntity {
+        const MAX_FIELD_CHANGES: usize = 1;
+
         fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
             (self.value != other.value)
                 .then(|| {
@@ -447,6 +584,15 @@ mod tests {
 
         fn created_field_changes(&self) -> Vec<EntityFieldChange> {
             vec![EntityFieldChange::new("value", "", self.value.to_string())]
+        }
+
+        fn track_update_event_from_into(
+            &self,
+            old: &Self,
+            metadata: &LogEntryMetadata,
+            event: &mut ReplayableDomainEvent,
+        ) -> Result<(), EntityError> {
+            project_update_event_from_diff(self, old, metadata, event)
         }
     }
 

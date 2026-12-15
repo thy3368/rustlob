@@ -1,4 +1,4 @@
-use crate::{EntityError, LogEntry, LogEntryMetadata, TrackDiff};
+use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, TrackDiff};
 
 /// FSM v2：只接受已定序 command envelope 的单一路径。
 ///
@@ -8,50 +8,25 @@ pub trait Fsm: TrackDiff + Sized {
     type Command;
     type Error: From<EntityError>;
 
-    /// 基于当前实体只读推导迁移后的完整实体。
-    ///
-    /// 实现不得修改当前实体、发布事件或产生外部副作用。
-    #[doc(hidden)]
-    fn derive_transition(
-        &self,
-        metadata: &LogEntryMetadata,
-        command: Self::Command,
-    ) -> Result<Self, Self::Error>;
-
     /// 将迁移后实体写入调用方提供的缓冲区。
-    ///
-    /// 默认实现兼容现有分配式迁移；低延迟实体可以覆盖该方法以复用 `after` 内部容量。
     #[doc(hidden)]
     fn derive_transition_into(
         &self,
         metadata: &LogEntryMetadata,
         command: Self::Command,
         after: &mut Self,
-    ) -> Result<(), Self::Error> {
-        *after = self.derive_transition(metadata, command)?;
-        Ok(())
-    }
+    ) -> Result<(), Self::Error>;
 
     /// 返回 command 对应的稳定、非零业务事件码。
     fn event_type(command: &Self::Command) -> u8;
 
-    /// 先纯计算 after entity，再将 replay event 追加到实体历史；原实体始终保持不变。
-    ///
-    /// replay event 的 `topic` 和 `partition` 以已定序 command metadata 为权威来源，
-    /// 不使用实体自身的 shard 覆盖日志路由。
-    fn transition(&self, command: LogEntry<Self::Command>) -> Result<Self, Self::Error> {
-        let event_type = Self::event_type(command.payload());
-        if event_type == 0 {
-            return Err(EntityError::Custom("FSM event type must be non-zero".into()).into());
-        }
-        let (metadata, payload) = command.into_parts();
-        let mut after = self.derive_transition(&metadata, payload)?;
-        let mut replay_event = after.track_update_event_from(self, &metadata)?;
-        replay_event.domain_event_type = event_type;
-
-        after.append_event(replay_event);
-
-        Ok(after)
+    /// 在热路径外准备可复用的 after entity 与 replay event 缓冲区。
+    fn prepare_transition_buffers(&self) -> (Self, ReplayableDomainEvent) {
+        let mut after = self.clone();
+        after.reserve_replay_events(1);
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(Self::MAX_FIELD_CHANGES);
+        (after, event)
     }
 
     /// 使用调用方预分配的实体与事件缓冲区完成完整迁移。
@@ -59,11 +34,17 @@ pub trait Fsm: TrackDiff + Sized {
         &self,
         command: LogEntry<Self::Command>,
         after: &mut Self,
-        replay_event: crate::ReplayableDomainEvent,
+        replay_event: ReplayableDomainEvent,
     ) -> Result<(), Self::Error> {
         let event_type = Self::event_type(command.payload());
         if event_type == 0 {
             return Err(EntityError::Custom("FSM event type must be non-zero".into()).into());
+        }
+        if replay_event.field_changes.capacity() < Self::MAX_FIELD_CHANGES {
+            return Err(EntityError::Custom(
+                "replay field change buffer capacity is insufficient".into(),
+            )
+            .into());
         }
         let (metadata, payload) = command.into_parts();
         self.derive_transition_into(&metadata, payload, after)?;
@@ -77,6 +58,10 @@ pub trait Fsm: TrackDiff + Sized {
 
 #[cfg(test)]
 mod tests {
+    use std::mem::size_of;
+
+    use bumpalo::Bump;
+
     use super::*;
     use crate::{Entity, EntityFieldChange, LogEntrySequencer, ReplayableDomainEvent};
 
@@ -104,6 +89,10 @@ mod tests {
 
         fn clear_replay_events(&mut self) {
             self.events.clear();
+        }
+
+        fn reserve_replay_events(&mut self, additional: usize) {
+            self.events.reserve(additional);
         }
 
         fn entity_id(&self) -> u64 {
@@ -144,6 +133,8 @@ mod tests {
     }
 
     impl TrackDiff for TestEntity {
+        const MAX_FIELD_CHANGES: usize = 1;
+
         fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
             (self.value != other.value)
                 .then(|| {
@@ -152,22 +143,31 @@ mod tests {
                 .into_iter()
                 .collect()
         }
+        fn track_update_event_from_into(
+            &self,
+            old: &Self,
+            metadata: &LogEntryMetadata,
+            event: &mut ReplayableDomainEvent,
+        ) -> Result<(), EntityError> {
+            crate::project_update_event_from_diff(self, old, metadata, event)
+        }
     }
 
     impl Fsm for TestEntity {
         type Command = Command;
         type Error = EntityError;
 
-        fn derive_transition(
+        fn derive_transition_into(
             &self,
             _metadata: &LogEntryMetadata,
             command: Self::Command,
-        ) -> Result<Self, Self::Error> {
-            let mut after = self.clone();
+            after: &mut Self,
+        ) -> Result<(), Self::Error> {
+            after.clone_from(self);
             if command == Command::Change {
                 after.value += 1;
             }
-            Ok(after)
+            Ok(())
         }
 
         fn event_type(command: &Self::Command) -> u8 {
@@ -188,7 +188,11 @@ mod tests {
 
     #[test]
     fn transition_projects_all_log_fields_and_previous_position() {
-        let after = entity().transition(command(Command::Change)).unwrap();
+        let before = entity();
+        let (mut after, event_buffer) = before.prepare_transition_buffers();
+        before
+            .transition_into(command(Command::Change), &mut after, event_buffer)
+            .unwrap();
         let event = after.replay_events().last().unwrap();
 
         assert_eq!(after.value, 2);
@@ -200,9 +204,38 @@ mod tests {
     }
 
     #[test]
+    fn bump_workspace_reuses_preallocated_arena_and_transition_buffers() {
+        let before = entity();
+        let workspace = before.prepare_transition_buffers();
+        let arena = Bump::with_capacity(size_of::<(TestEntity, ReplayableDomainEvent)>());
+        let allocated_bytes = arena.allocated_bytes();
+
+        let (after, event_buffer) = arena.alloc(workspace);
+
+        assert_eq!(arena.allocated_bytes(), allocated_bytes);
+        assert!(after.events.capacity() >= 1);
+        assert!(event_buffer.field_changes.capacity() >= TestEntity::MAX_FIELD_CHANGES);
+
+        let event_buffer = std::mem::replace(
+            event_buffer,
+            ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        );
+        before
+            .transition_into(command(Command::Change), after, event_buffer)
+            .unwrap();
+
+        assert_eq!(after.value, 2);
+        let event = after.replay_events().last().unwrap();
+        assert_eq!(event.domain_event_type, 1);
+        assert_eq!(event.field_changes.len(), TestEntity::MAX_FIELD_CHANGES);
+    }
+
+    #[test]
     fn transition_rejects_zero_event_type_before_deriving() {
+        let before = entity();
+        let (mut after, event_buffer) = before.prepare_transition_buffers();
         assert_eq!(
-            entity().transition(command(Command::InvalidEventType)),
+            before.transition_into(command(Command::InvalidEventType), &mut after, event_buffer),
             Err(EntityError::Custom(
                 "FSM event type must be non-zero".into()
             ))
@@ -211,9 +244,25 @@ mod tests {
 
     #[test]
     fn transition_rejects_unchanged_state() {
+        let before = entity();
+        let (mut after, event_buffer) = before.prepare_transition_buffers();
         assert_eq!(
-            entity().transition(command(Command::NoChange)),
+            before.transition_into(command(Command::NoChange), &mut after, event_buffer),
             Err(EntityError::NoChangesDetected)
+        );
+    }
+
+    #[test]
+    fn transition_rejects_insufficient_field_capacity() {
+        let before = entity();
+        let mut after = before.clone();
+        after.reserve_replay_events(1);
+        let event_buffer = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        assert_eq!(
+            before.transition_into(command(Command::Change), &mut after, event_buffer),
+            Err(EntityError::Custom(
+                "replay field change buffer capacity is insufficient".into()
+            ))
         );
     }
 }

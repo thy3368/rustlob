@@ -12,7 +12,8 @@ pub mod harness;
 
 pub use entity_v2::entity::{
     AggregateRole, Entity, EntityMutationModel, FinancialClassification, FourColorArchetype,
-    TrackDiff,
+    TrackDiff, finish_update_event, prepare_update_event, project_update_event_from_diff,
+    push_replay_debug_change, push_replay_display_change,
 };
 pub use entity_v2::entity_replayable_event::{
     EntityChangeType, EntityFieldChange, ReplayEventFieldParseError, ReplayFieldChange,
