@@ -84,7 +84,11 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
                 E::Error::from(EntityError::Custom("replay event buffer exhausted".into()))
             })?;
         before.transition_into(command, &mut self.after, event)?;
-        self.active_event_count += 1;
+        self.active_event_count = self.active_event_count.checked_add(1).ok_or_else(|| {
+            E::Error::from(EntityError::Custom(
+                "active replay event count overflow".into(),
+            ))
+        })?;
         Ok(())
     }
 }

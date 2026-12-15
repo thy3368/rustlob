@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UseCaseV3};
+use common_entity::{LogEntry, LogEntrySequencer, TrackDiff, UpdatedEntityEvents, UseCaseV3};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -103,17 +103,23 @@ pub struct UnFreezeSpotOrderV2State {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnFreezeSpotOrderV2AfterChanges {
-    pub trade_after: SpotTradeV3,
-    pub buyer_base_balance_after: BalanceV2,
-    pub buyer_quote_balance_after: BalanceV2,
-    pub seller_base_balance_after: BalanceV2,
-    pub seller_quote_balance_after: BalanceV2,
-    pub events: Vec<ReplayableDomainEvent>,
+    pub trade: UpdatedEntityEvents<SpotTradeV3>,
+    pub buyer_base_balance: UpdatedEntityEvents<BalanceV2>,
+    pub buyer_quote_balance: UpdatedEntityEvents<BalanceV2>,
+    pub seller_base_balance: UpdatedEntityEvents<BalanceV2>,
+    pub seller_quote_balance: UpdatedEntityEvents<BalanceV2>,
 }
 
 impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
-        self.events.iter().collect()
+        self.trade
+            .replayable_events()
+            .into_iter()
+            .chain(self.buyer_base_balance.replayable_events())
+            .chain(self.buyer_quote_balance.replayable_events())
+            .chain(self.seller_base_balance.replayable_events())
+            .chain(self.seller_quote_balance.replayable_events())
+            .collect()
     }
 }
 
@@ -270,28 +276,39 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
                 )?;
             }
 
-            let mut events = vec![
-                trade_after.track_update_event_from(&given_state.trade, cmd.metadata())?,
-                buyer_base_balance_after
-                    .track_update_event_from(&given_state.buyer_base_balance, cmd.metadata())?,
-                buyer_quote_balance_after
-                    .track_update_event_from(&given_state.buyer_quote_balance, cmd.metadata())?,
-                seller_base_balance_after
-                    .track_update_event_from(&given_state.seller_base_balance, cmd.metadata())?,
-                seller_quote_balance_after
-                    .track_update_event_from(&given_state.seller_quote_balance, cmd.metadata())?,
-            ];
-            for (index, event) in events.iter_mut().enumerate() {
-                event.command_index = u32::try_from(index)
-                    .map_err(|_| UnFreezeSpotOrderV2Error::ArithmeticOverflow)?;
-            }
+            let mut trade_event =
+                trade_after.track_update_event_from(&given_state.trade, cmd.metadata())?;
+            let mut buyer_base_event = buyer_base_balance_after
+                .track_update_event_from(&given_state.buyer_base_balance, cmd.metadata())?;
+            let mut buyer_quote_event = buyer_quote_balance_after
+                .track_update_event_from(&given_state.buyer_quote_balance, cmd.metadata())?;
+            let mut seller_base_event = seller_base_balance_after
+                .track_update_event_from(&given_state.seller_base_balance, cmd.metadata())?;
+            let mut seller_quote_event = seller_quote_balance_after
+                .track_update_event_from(&given_state.seller_quote_balance, cmd.metadata())?;
+            trade_event.command_index = 0;
+            buyer_base_event.command_index = 1;
+            buyer_quote_event.command_index = 2;
+            seller_base_event.command_index = 3;
+            seller_quote_event.command_index = 4;
             Ok(UnFreezeSpotOrderV2AfterChanges {
-                trade_after,
-                buyer_base_balance_after,
-                buyer_quote_balance_after,
-                seller_base_balance_after,
-                seller_quote_balance_after,
-                events,
+                trade: UpdatedEntityEvents::new(trade_after, vec![trade_event]),
+                buyer_base_balance: UpdatedEntityEvents::new(
+                    buyer_base_balance_after,
+                    vec![buyer_base_event],
+                ),
+                buyer_quote_balance: UpdatedEntityEvents::new(
+                    buyer_quote_balance_after,
+                    vec![buyer_quote_event],
+                ),
+                seller_base_balance: UpdatedEntityEvents::new(
+                    seller_base_balance_after,
+                    vec![seller_base_event],
+                ),
+                seller_quote_balance: UpdatedEntityEvents::new(
+                    seller_quote_balance_after,
+                    vec![seller_quote_event],
+                ),
             })
         })()?;
         *state_changed = changed;

@@ -1,12 +1,10 @@
-use common_entity::{LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UseCaseV3};
+use common_entity::{LogEntry, LogEntrySequencer, UpdatedEntityEvents, UseCaseV3};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-use crate::support::transition_balance;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct UnFreezeSpotOrderV2Cmd {
@@ -21,13 +19,12 @@ pub struct UnFreezeSpotOrderV2State {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnFreezeSpotOrderV2AfterChanges {
-    pub balance_after: BalanceV2,
-    pub event: ReplayableDomainEvent,
+    pub balance: UpdatedEntityEvents<BalanceV2>,
 }
 
 impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
-        vec![&self.event]
+        self.balance.replayable_events()
     }
 }
 
@@ -100,17 +97,15 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
             cmd.lsn(),
             cmd.logical_ts(),
             0,
-            given_state.balance.party_id().to_string(),
+            String::new(),
             BalanceV2Command::Freeze {
                 amount: requirement.amount(),
             },
         );
-        let (balance_after, event) =
-            crate::support::transition_fsm_with_event(&given_state.balance, command)?;
-        *state_changed = UnFreezeSpotOrderV2AfterChanges {
-            balance_after,
-            event,
-        };
-        Ok(())
+        state_changed.balance.reset_events();
+        state_changed
+            .balance
+            .transition_from(&given_state.balance, command)
+            .map_err(Into::into)
     }
 }

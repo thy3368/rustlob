@@ -26,6 +26,7 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
         Ok(())
     }
 
+    ///注意 0分配检查
     fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,

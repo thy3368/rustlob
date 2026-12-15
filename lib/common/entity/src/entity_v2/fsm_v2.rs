@@ -10,6 +10,7 @@ pub trait Fsm: TrackDiff + Sized {
 
     /// 将迁移后实体写入调用方提供的缓冲区。
     #[doc(hidden)]
+    ///注意 0分配检查
     fn derive_transition_into(
         &self,
         metadata: &LogEntryMetadata,

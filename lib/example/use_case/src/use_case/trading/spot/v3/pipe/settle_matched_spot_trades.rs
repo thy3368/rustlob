@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
+    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff,
+    UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
 use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, PartyId};
@@ -215,9 +216,15 @@ fn transition_trades(
             trade.comon_trade.taker_party.0.to_string(),
             SpotTradeV3Command::Settle,
         );
-        let (after, event) = crate::support::transition_fsm_with_event(trade, command)
+        let mut after = trade.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(SpotTradeV3::MAX_FIELD_CHANGES);
+        crate::support::transition_fsm_with_event(trade, command, &mut after, &mut event)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after, vec![event]));
+        output.push(UpdatedEntityEvents::new(
+            after,
+            vec![created.event().clone(), event],
+        ));
     }
     Ok(output)
 }
@@ -247,7 +254,10 @@ fn transition_balances(
             balance.party_id().to_string(),
             command,
         );
-        let (after, event) = crate::support::transition_fsm_with_event(&balance, command)
+        let mut after = balance.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        crate::support::transition_fsm_with_event(&balance, command, &mut after, &mut event)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after, vec![event]));
     }

@@ -302,7 +302,10 @@ fn transition_order(
         String::new(),
         command,
     );
-    let (after, event) = crate::support::transition_fsm_with_event(before, command)?;
+    let mut after = before.clone();
+    let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    event.field_changes.reserve(SpotOrderV7::MAX_FIELD_CHANGES);
+    crate::support::transition_fsm_with_event(before, command, &mut after, &mut event)?;
     Ok(UpdatedEntityEvents::new(after, vec![event]))
 }
 

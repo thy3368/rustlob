@@ -101,9 +101,16 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
                     amount: cmd.amount.into(),
                 },
             );
-            let (quote_balance_after, event) =
-                crate::support::transition_fsm_with_event(&quote_balance_before, command)
-                    .map_err(map_balance_error)?;
+            let mut quote_balance_after = quote_balance_before.clone();
+            let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+            crate::support::transition_fsm_with_event(
+                &quote_balance_before,
+                command,
+                &mut quote_balance_after,
+                &mut event,
+            )
+            .map_err(map_balance_error)?;
 
             Ok(WithdrawQuoteChanges {
                 updated_quote_balance: UpdatedEntityPair {

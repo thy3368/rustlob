@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
+    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff,
+    UpdatedEntityEvents,
 };
 use example_core_entity::{
     BalanceV2, BalanceV2Command, OrderSide, PartyId, SpotOrderStatus, SpotOrderV7,
@@ -275,9 +276,16 @@ fn transition_balances(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let (after, event) =
-            crate::support::transition_fsm_with_event(&release.balance, command)
-                .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
+        let mut after = release.balance.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        crate::support::transition_fsm_with_event(
+            &release.balance,
+            command,
+            &mut after,
+            &mut event,
+        )
+        .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after, vec![event]));
     }
     Ok(output)
@@ -291,8 +299,9 @@ fn error(message: impl Into<String>) -> UnfreezeMatchedSpotOrdersError {
 mod tests {
     use std::collections::BTreeMap;
 
-    use common_entity::fsm_v2::Fsm as FsmV2;
-    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents};
+    use common_entity::{
+        Entity, LogEntrySequencer, ReplayableEntityChanged, TrackDiff, UpdatedEntityEvents,
+    };
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;
@@ -378,8 +387,11 @@ mod tests {
                 payment_amount: Decimal::ZERO,
             },
         );
-        let (after, event) =
-            crate::support::transition_fsm_with_event(&before, command).expect("余额解冻应成功");
+        let mut after = before.clone();
+        let mut event = common_entity::ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        crate::support::transition_fsm_with_event(&before, command, &mut after, &mut event)
+            .expect("余额解冻应成功");
         UpdatedEntityEvents::new(after, vec![event])
     }
 
