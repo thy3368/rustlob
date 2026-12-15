@@ -29,6 +29,11 @@ pub trait Fsm: TrackDiff + Sized {
         (after, event)
     }
 
+    /// 从 after entity 中取出调用方预先放入的空 replay event 缓冲。
+    fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
+        None
+    }
+
     /// 使用调用方预分配的实体与事件缓冲区完成完整迁移。
     fn transition_into(
         &self,

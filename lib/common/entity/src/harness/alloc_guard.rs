@@ -1,11 +1,15 @@
-//! 测试与压测使用的进程级分配计数探针。
+//! 测试与压测使用的线程级分配计数探针。
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static ALLOCATION_BYTES: AtomicU64 = AtomicU64::new(0);
 static ALLOCATION_COUNT: AtomicU64 = AtomicU64::new(0);
-static ENABLED: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    static ENABLED: Cell<bool> = const { Cell::new(false) };
+}
 
 /// 可安装为测试目标全局分配器的计数包装器。
 pub struct Guard;
@@ -14,7 +18,7 @@ pub struct Guard;
 // layout contract; atomic accounting does not alter allocation results or ownership.
 unsafe impl GlobalAlloc for Guard {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ENABLED.load(Ordering::Relaxed) == 1 {
+        if ENABLED.get() {
             ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
             ALLOCATION_BYTES.fetch_add(layout.size() as u64, Ordering::Relaxed);
         }
@@ -29,7 +33,7 @@ unsafe impl GlobalAlloc for Guard {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if ENABLED.load(Ordering::Relaxed) == 1 {
+        if ENABLED.get() {
             ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
             ALLOCATION_BYTES.fetch_add(
                 new_size.saturating_sub(layout.size()) as u64,
@@ -45,13 +49,13 @@ unsafe impl GlobalAlloc for Guard {
 
 /// 开启分配统计，并清空此前计数。
 pub fn enable() {
-    ENABLED.store(1, Ordering::Relaxed);
+    ENABLED.set(true);
     reset();
 }
 
 /// 关闭分配统计。
 pub fn disable() {
-    ENABLED.store(0, Ordering::Relaxed);
+    ENABLED.set(false);
 }
 
 /// 清空分配次数和分配字节数。

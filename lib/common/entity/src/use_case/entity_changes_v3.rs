@@ -1,4 +1,5 @@
-use crate::{Entity, ReplayableDomainEvent};
+use crate::fsm_v2::Fsm;
+use crate::{Entity, LogEntry, ReplayableDomainEvent};
 
 /// 新建实体的 after truth。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +29,23 @@ impl<E> UpdatedEntityEvents<E> {
     }
     pub fn after(&self) -> &E {
         &self.after
+    }
+}
+
+impl<E: Fsm> UpdatedEntityEvents<E> {
+    /// 取出预先放入 after truth 的一次性 replay event 缓冲。
+    pub fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
+        self.after.take_transition_event_buffer()
+    }
+
+    /// 使用调用方提供的 after truth 与 replay event 缓冲原地完成 FSM 迁移。
+    pub fn transition_from(
+        &mut self,
+        before: &E,
+        command: LogEntry<E::Command>,
+        replay_event: ReplayableDomainEvent,
+    ) -> Result<(), E::Error> {
+        before.transition_into(command, &mut self.after, replay_event)
     }
 }
 
