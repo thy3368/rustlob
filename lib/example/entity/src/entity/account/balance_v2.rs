@@ -192,6 +192,11 @@ impl BalanceV2 {
 impl Fsm for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
+
+    fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
+        BalanceV2::take_transition_event_buffer(self)
+    }
+
     fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,

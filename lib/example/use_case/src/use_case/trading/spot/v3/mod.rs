@@ -1,4 +1,3 @@
-pub use pipe::cancel_spot_order::cancel_spot_order;
 pub use pipe::freeze_spot_order::{FreezeSpotOrderPipeChanges, freeze_spot_order_from};
 pub use pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, place_spot_order_pipeline_v2,
@@ -14,7 +13,6 @@ pub use pipe::unfreeze_matched_spot_orders::{
     UnfreezeMatchedSpotOrdersError, UnfreezeMatchedSpotOrdersPipeChanges,
     unfreeze_matched_spot_orders,
 };
-
 pub mod pipe_line;
 pub mod settle_matched_spot_trades2;
 pub use pipe_line::*;

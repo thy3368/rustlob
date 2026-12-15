@@ -1,12 +1,15 @@
-use common_entity::{EntityError, LogEntry, UseCaseV3};
+use common_entity::{
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
+    UpdatedEntityEvents, UseCaseV3,
+};
 use example_core_entity::common::identifiers::OrderId;
-use example_core_entity::{BalanceV2, OrderSide, SpotOrderStatus, SpotOrderV7};
+use example_core_entity::{
+    BalanceV2, BalanceV2Command, BalanceV2Error, OrderSide, SpotOrderStatus, SpotOrderV7,
+    SpotOrderV7Command,
+};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-use crate::use_case::trading::spot::v3::pipe::cancel_spot_order::{
-    CancelSpotOrderPipeChanges, cancel_spot_order,
-};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CancelSpotOrderFsmV3Cmd {
@@ -20,7 +23,21 @@ pub struct CancelSpotOrderFsmV3State {
 }
 
 /// 取消后的聚合状态与 FSM 原生 replay 事件。
-pub type CancelSpotOrderFsmV3Changes = CancelSpotOrderPipeChanges;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelSpotOrderFsmV3Changes {
+    pub order: UpdatedEntityEvents<SpotOrderV7>,
+    pub balance: Option<UpdatedEntityEvents<BalanceV2>>,
+}
+
+impl ReplayableEntityChanged for CancelSpotOrderFsmV3Changes {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        let mut events = self.order.replayable_events();
+        if let Some(balance) = &self.balance {
+            events.extend(balance.replayable_events());
+        }
+        events
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CancelSpotOrderFsmV3Error {
@@ -42,6 +59,8 @@ pub enum CancelSpotOrderFsmV3Error {
     PartyMismatch,
     #[error("balance coin does not match the asset held by the order")]
     CoinMismatch,
+    #[error("cancel replay event buffer is unavailable")]
+    ReplayEventBufferUnavailable,
     #[error(transparent)]
     Entity(#[from] EntityError),
 }
@@ -79,10 +98,15 @@ impl UseCaseV3 for CancelSpotOrderFsmV3UseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed =
-            (|| -> Result<Self::StateChanged, Self::Error> { compute_changes(cmd, state) })()?;
-        *state_changed = changed;
-        Ok(())
+        compute_changes_into(
+            &state.order,
+            &state.balance,
+            cmd.lsn(),
+            cmd.logical_ts(),
+            cmd.topic(),
+            cmd.partition(),
+            state_changed,
+        )
     }
 }
 
@@ -129,17 +153,84 @@ fn validate_state(
     Ok(())
 }
 
-fn compute_changes(
-    cmd: &LogEntry<CancelSpotOrderFsmV3Cmd>,
-    state: &CancelSpotOrderFsmV3State,
-) -> Result<CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Error> {
-    cancel_spot_order(
-        &state.order,
-        &state.balance,
-        cmd.lsn(),
-        cmd.logical_ts(),
-        cmd.topic(),
-        cmd.partition(),
-    )
-    .map_err(CancelSpotOrderFsmV3Error::from)
+/// 使用调用方准备的一次性目标缓冲原地取消现货订单。
+#[allow(clippy::too_many_arguments)]
+fn compute_changes_into(
+    order: &SpotOrderV7,
+    balance: &BalanceV2,
+    lsn: u64,
+    logical_ts: u64,
+    topic: u8,
+    partition: u8,
+    changes: &mut CancelSpotOrderFsmV3Changes,
+) -> Result<(), CancelSpotOrderFsmV3Error> {
+    let order_replay_event = changes
+        .order
+        .take_transition_event_buffer()
+        .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
+    let mut balance_changes = changes
+        .balance
+        .take()
+        .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
+    let balance_replay_event = balance_changes
+        .take_transition_event_buffer()
+        .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
+
+    let order_command = LogEntrySequencer::from_metadata_with_topic_at(
+        topic,
+        partition,
+        lsn,
+        0,
+        logical_ts,
+        0,
+        String::new(),
+        SpotOrderV7Command::Cancel,
+    );
+    changes
+        .order
+        .transition_from(order, order_command, order_replay_event)
+        .map_err(CancelSpotOrderFsmV3Error::from)?;
+    let release_requirement = changes
+        .order
+        .after()
+        .terminal_unfreeze_delta(order)
+        .map_err(|error| {
+            CancelSpotOrderFsmV3Error::Entity(EntityError::Custom(error.to_string()))
+        })?;
+
+    let release_amount = release_requirement.amount();
+    if release_amount != Decimal::ZERO {
+        if balance.coin_idx() != u64::from(release_requirement.currency().index()) {
+            return Err(CancelSpotOrderFsmV3Error::Entity(EntityError::Custom(
+                "balance coin does not match the asset released by the order".to_owned(),
+            )));
+        }
+        let balance_command = LogEntrySequencer::from_metadata_with_topic_at(
+            topic,
+            partition,
+            lsn,
+            1,
+            logical_ts,
+            0,
+            String::new(),
+            BalanceV2Command::UnfreezeAndPay {
+                unfreeze_amount: release_amount,
+                payment_amount: Decimal::ZERO,
+            },
+        );
+        balance_changes
+            .transition_from(balance, balance_command, balance_replay_event)
+            .map_err(map_balance_error)?;
+        changes.balance = Some(balance_changes);
+    }
+    Ok(())
+}
+
+fn map_balance_error(error: BalanceV2Error) -> CancelSpotOrderFsmV3Error {
+    match error {
+        BalanceV2Error::Replay(error) => CancelSpotOrderFsmV3Error::Entity(error),
+        error => CancelSpotOrderFsmV3Error::Entity(EntityError::Custom(format!(
+            "failed to release frozen balance: {error}"
+        ))),
+    }
 }

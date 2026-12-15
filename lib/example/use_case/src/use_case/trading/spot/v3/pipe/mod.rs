@@ -1,4 +1,3 @@
-pub mod cancel_spot_order;
 pub mod freeze_spot_order;
 pub mod match_spot_order;
 pub mod place_spot_order;

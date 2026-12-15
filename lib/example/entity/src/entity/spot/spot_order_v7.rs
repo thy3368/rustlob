@@ -417,6 +417,27 @@ impl Fsm for SpotOrderV7 {
         command.event_type()
     }
 
+    fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
+        let event = self.replay_events.last()?;
+        if self.replay_events.len() != 1
+            || event.domain_event_type != 0
+            || event.t != 0
+            || event.p != 0
+            || event.lsn != 0
+            || event.command_index != 0
+            || event.entity_id != 0
+            || event.entity_type != 0
+            || event.previous_lsn != 0
+            || event.previous_command_index != 0
+            || event.logical_ts != 0
+            || event.change_type != 0
+            || !event.field_changes.is_empty()
+        {
+            return None;
+        }
+        self.replay_events.pop()
+    }
+
     fn derive_transition_into(
         &self,
         metadata: &LogEntryMetadata,

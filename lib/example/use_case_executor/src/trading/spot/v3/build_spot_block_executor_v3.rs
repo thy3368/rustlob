@@ -1,7 +1,10 @@
+use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged, StateSourceV3,
+    Entity, ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged, StateSourceV3,
+    UpdatedEntityEvents,
 };
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
+use example_core_use_case::PlaceSpotOrderPipelineV2UseCase;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, place_spot_order_pipeline_v2,
 };
@@ -9,7 +12,6 @@ use example_core_use_case::pipe_line::cancel_spot_order::{
     CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Cmd, CancelSpotOrderFsmV3Error,
     CancelSpotOrderFsmV3UseCase,
 };
-use example_core_use_case::{PlaceSpotOrderPipelineV2UseCase, cancel_spot_order};
 use example_outbound_adapter::database::build_block_cancel_spot_order::CancelSpotOrderBuildBlockSinkError;
 use example_outbound_adapter::database::{
     CancelSpotOrderBuildBlockSourceError, PlaceSpotOrderBuildBlockSinkError,
@@ -170,17 +172,16 @@ pub fn build_block_spot_v3(
                         CancelSpotOrderFsmV3UseCase,
                     >>::load_given_state(state, &command)
                     .map_err(ExecutionErrorV3::LoadState)?;
-                    let mut state_changed = cancel_spot_order(
-                        &given.order,
-                        &given.balance,
-                        command.lsn(),
-                        command.logical_ts(),
-                        command.topic(),
-                        command.partition(),
-                    )
-                    .map_err(|error| {
-                        ExecutionErrorV3::Business(CancelSpotOrderFsmV3Error::from(error))
-                    })?;
+                    let (mut order_after, order_replay_event) =
+                        given.order.prepare_transition_buffers();
+                    order_after.append_event(order_replay_event);
+                    let (mut balance_after, balance_replay_event) =
+                        given.balance.prepare_transition_buffers();
+                    balance_after.append_event(balance_replay_event);
+                    let mut state_changed = CancelSpotOrderFsmV3Changes {
+                        order: UpdatedEntityEvents::new(order_after),
+                        balance: Some(UpdatedEntityEvents::new(balance_after)),
+                    };
                     execute_cancel_spot_order_v3_in_build_block(
                         &command,
                         state,
