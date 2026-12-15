@@ -1,10 +1,14 @@
+use std::fmt::{self, Write};
+
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    Entity, EntityError, EntityFieldChange, LogEntry, ReplayableDomainEvent, Shard, TrackDiff,
+    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, ReplayEventMetadata,
+    ReplayFieldChange, ReplayableDomainEvent, Shard, TrackDiff,
 };
 use lob_repo_v2::lob::LobOrder;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 
 use crate::account::coin::{CoinAmount, CoinAmountError};
 use crate::common::PriceType;
@@ -74,10 +78,12 @@ impl SpotOrderV7Command {
 pub struct SpotOrderV7 {
     order_base: OrderBase,
     command_index: u32,
-    replay_events: Vec<ReplayableDomainEvent>,
+    replay_events: SmallVec<[ReplayableDomainEvent; 1]>,
 }
 
 impl SpotOrderV7 {
+    const REPLAY_FIELD_CAPACITY: usize = 15;
+
     /// 由创建命令建立一个 `Pending` 订单。
     pub fn create(command: SpotOrderV7Command) -> Result<Self, EntityError> {
         let SpotOrderV7Command::Create(command) = command else {
@@ -154,7 +160,7 @@ impl SpotOrderV7 {
         Self {
             order_base: order,
             command_index: 0,
-            replay_events: Vec::new(),
+            replay_events: SmallVec::new(),
         }
     }
 
@@ -172,7 +178,7 @@ impl SpotOrderV7 {
                 Self {
                     order_base: child,
                     command_index: 0,
-                    replay_events: Vec::new(),
+                    replay_events: SmallVec::new(),
                 }
             })
             .collect();
@@ -188,8 +194,17 @@ impl SpotOrderV7 {
         Ok(Self {
             order_base: order,
             command_index,
-            replay_events: Vec::new(),
+            replay_events: SmallVec::new(),
         })
+    }
+
+    /// 为一次成功迁移准备可复用的 after entity 与 replay event 缓冲区。
+    pub fn prepare_transition_buffers(&self) -> (Self, ReplayableDomainEvent) {
+        let mut after = self.clone();
+        after.replay_events.reserve(1);
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(Self::REPLAY_FIELD_CAPACITY);
+        (after, event)
     }
     pub fn order_base(&self) -> &OrderBase {
         &self.order_base
@@ -240,10 +255,11 @@ impl SpotOrderV7 {
         Ok(())
     }
 
-    fn compute_transition(
+    fn compute_transition_into(
         &self,
         command: LogEntry<SpotOrderV7Command>,
-    ) -> Result<OrderBase, EntityError> {
+        after: &mut Self,
+    ) -> Result<(), EntityError> {
         let position = (command.lsn(), command.command_index());
         let timestamp = command.logical_ts();
         let payload = command.into_payload();
@@ -256,9 +272,13 @@ impl SpotOrderV7 {
         ) {
             return Err(err("order is terminal"));
         }
-        match &payload {
+        copy_order_base_into(&self.order_base, &mut after.order_base);
+        after.command_index = position.1;
+        after.replay_events.truncate(self.replay_events.len());
+        let next = &mut after.order_base;
+        match payload {
             SpotOrderV7Command::Create(_) => {
-                return Err(err("create cannot be applied to an existing order"));
+                Err(err("create cannot be applied to an existing order"))
             }
             SpotOrderV7Command::Freeze => {
                 if self.status() != SpotOrderStatus::Pending {
@@ -267,7 +287,6 @@ impl SpotOrderV7 {
                 let freeze_amount = self
                     .taker_freeze_amount()
                     .map_err(|error| err(&error.to_string()))?;
-                let mut next = self.order_base.clone();
                 if next.side == OrderSide::Buy {
                     next.buy_quote_principal_frozen = next
                         .limit_px
@@ -282,7 +301,7 @@ impl SpotOrderV7 {
                 next.updated_at = timestamp;
                 next.lsn = position.0;
                 let _ = freeze_amount;
-                Ok(next)
+                Ok(())
             }
             SpotOrderV7Command::MatchedAsTaker {
                 filled_size,
@@ -290,16 +309,16 @@ impl SpotOrderV7 {
                 quote_fee,
             } => {
                 self.validate_matchable_as_taker()?;
-                let next = matched_order(
+                matched_order(
                     &self.order_base,
-                    *filled_size,
-                    *quote_notional,
-                    *quote_fee,
+                    next,
+                    filled_size,
+                    quote_notional,
+                    quote_fee,
                     position.0,
                     timestamp,
                     MatchRole::Taker,
-                )?;
-                Ok(next)
+                )
             }
             SpotOrderV7Command::MatchedAsMaker {
                 filled_size,
@@ -307,28 +326,27 @@ impl SpotOrderV7 {
                 quote_fee,
             } => {
                 self.validate_matchable_as_maker()?;
-                let next = matched_order(
+                matched_order(
                     &self.order_base,
-                    *filled_size,
-                    *quote_notional,
-                    *quote_fee,
+                    next,
+                    filled_size,
+                    quote_notional,
+                    quote_fee,
                     position.0,
                     timestamp,
                     MatchRole::Maker,
-                )?;
-                Ok(next)
+                )
             }
             SpotOrderV7Command::RejectedAsTaker => {
                 self.validate_matchable_as_taker()?;
                 if self.order_base.effective_tif() != OrderTif::Alo {
                     return Err(err("order cannot be rejected as ALO taker"));
                 }
-                let mut next = self.order_base.clone();
                 next.status = SpotOrderStatus::Rejected;
-                settle_terminal_unfreeze(&mut next)?;
+                settle_terminal_unfreeze(next)?;
                 next.updated_at = timestamp;
                 next.lsn = position.0;
-                Ok(next)
+                Ok(())
             }
             SpotOrderV7Command::Modify {
                 price,
@@ -342,30 +360,63 @@ impl SpotOrderV7 {
                 ) {
                     return Err(err("order is not modifiable"));
                 }
-                let mut next =
-                    modified_order(&self.order_base, *price, *size, position.0, timestamp)?;
+                modified_order(&self.order_base, next, price, size, position.0, timestamp)?;
                 if let Some(tif) = tif {
-                    next.tif = *tif;
+                    next.tif = tif;
                 }
-                if let Some(cloid) = cloid {
-                    next.cloid = Some(cloid.clone());
+                if cloid.is_some() {
+                    next.cloid = cloid;
                 }
-                apply_buy_modify_counters(&self.order_base, &mut next)?;
-                apply_sell_modify_counters(&self.order_base, &mut next)?;
-                Ok(next)
+                apply_buy_modify_counters(&self.order_base, next)?;
+                apply_sell_modify_counters(&self.order_base, next)?;
+                Ok(())
             }
             SpotOrderV7Command::Cancel => {
                 let was_pending = self.status() == SpotOrderStatus::Pending;
-                let mut next = canceled_order(&self.order_base, position.0, timestamp)?;
+                next.status = SpotOrderStatus::Canceled;
+                next.updated_at = timestamp;
+                next.lsn = position.0;
                 if was_pending {
                     next.size = Decimal::ZERO;
                 } else {
-                    settle_terminal_unfreeze(&mut next)?;
+                    settle_terminal_unfreeze(next)?;
                 }
-                Ok(next)
+                Ok(())
             }
         }
     }
+}
+
+fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
+    target.owner.0.clone_from(&source.owner.0);
+    target.order_id = source.order_id;
+    target.symbol = source.symbol;
+    target.side = source.side;
+    target.limit_px = source.limit_px;
+    target.size = source.size;
+    target.orig_size = source.orig_size;
+    target.execution = source.execution;
+    target.tif = source.tif;
+    target.trigger = source.trigger;
+    target.trigger_px = source.trigger_px;
+    target.group_relation.clone_from(&source.group_relation);
+    target.is_position_tpsl = source.is_position_tpsl;
+    target.reduce_only = source.reduce_only;
+    target.status = source.status;
+    target.buy_quote_principal_frozen = source.buy_quote_principal_frozen;
+    target.buy_quote_fee_reserve_bps = source.buy_quote_fee_reserve_bps;
+    target.buy_quote_fee_reserve_frozen = source.buy_quote_fee_reserve_frozen;
+    target.buy_quote_principal_paid = source.buy_quote_principal_paid;
+    target.buy_quote_fee_reserve_paid = source.buy_quote_fee_reserve_paid;
+    target.buy_quote_principal_unfrozen = source.buy_quote_principal_unfrozen;
+    target.buy_quote_fee_reserve_unfrozen = source.buy_quote_fee_reserve_unfrozen;
+    target.sell_quote_fee_paid = source.sell_quote_fee_paid;
+    target.sell_base_principal_frozen = source.sell_base_principal_frozen;
+    target.sell_base_principal_unfrozen = source.sell_base_principal_unfrozen;
+    target.cloid.clone_from(&source.cloid);
+    target.created_at = source.created_at;
+    target.updated_at = source.updated_at;
+    target.lsn = source.lsn;
 }
 
 impl Fsm for SpotOrderV7 {
@@ -380,13 +431,17 @@ impl Fsm for SpotOrderV7 {
         &self,
         command: LogEntry<SpotOrderV7Command>,
     ) -> Result<Self, EntityError> {
-        let command_index = command.command_index();
-        let next = self.compute_transition(command)?;
-        Ok(Self {
-            order_base: next,
-            command_index,
-            replay_events: self.replay_events.clone(),
-        })
+        let mut after = self.clone();
+        self.compute_transition_into(command, &mut after)?;
+        Ok(after)
+    }
+
+    fn derive_transition_into(
+        &self,
+        command: LogEntry<SpotOrderV7Command>,
+        after: &mut Self,
+    ) -> Result<(), EntityError> {
+        self.compute_transition_into(command, after)
     }
 }
 
@@ -398,13 +453,14 @@ enum MatchRole {
 
 fn matched_order(
     current: &OrderBase,
+    next: &mut OrderBase,
     filled_size: Decimal,
     quote_notional: Decimal,
     quote_fee: Decimal,
     lsn: u64,
     timestamp: u64,
     role: MatchRole,
-) -> Result<OrderBase, EntityError> {
+) -> Result<(), EntityError> {
     if filled_size < Decimal::ZERO
         || filled_size > current.size
         || (filled_size > Decimal::ZERO && quote_notional <= Decimal::ZERO)
@@ -416,7 +472,6 @@ fn matched_order(
         return Err(err("maker fill must be greater than zero"));
     }
 
-    let mut next = current.clone();
     let limit_notional = current
         .limit_px
         .checked_mul(filled_size)
@@ -471,20 +526,21 @@ fn matched_order(
         next.status,
         SpotOrderStatus::Filled | SpotOrderStatus::Canceled | SpotOrderStatus::Rejected
     ) {
-        settle_terminal_unfreeze(&mut next)?;
+        settle_terminal_unfreeze(next)?;
     }
     next.updated_at = timestamp;
     next.lsn = lsn;
-    Ok(next)
+    Ok(())
 }
 
 fn modified_order(
     current: &OrderBase,
+    next: &mut OrderBase,
     price: Decimal,
     size: Decimal,
     lsn: u64,
     timestamp: u64,
-) -> Result<OrderBase, EntityError> {
+) -> Result<(), EntityError> {
     let filled = current
         .orig_size
         .checked_sub(current.size)
@@ -492,7 +548,6 @@ fn modified_order(
     if price <= Decimal::ZERO || size <= Decimal::ZERO || size < filled {
         return Err(err("invalid modified order"));
     }
-    let mut next = current.clone();
     next.limit_px = price;
     next.orig_size = size;
     next.size = size
@@ -500,15 +555,7 @@ fn modified_order(
         .ok_or_else(|| err("size overflow"))?;
     next.updated_at = timestamp;
     next.lsn = lsn;
-    Ok(next)
-}
-
-fn canceled_order(current: &OrderBase, lsn: u64, timestamp: u64) -> Result<OrderBase, EntityError> {
-    let mut next = current.clone();
-    next.status = SpotOrderStatus::Canceled;
-    next.updated_at = timestamp;
-    next.lsn = lsn;
-    Ok(next)
+    Ok(())
 }
 
 impl TrackDiff for SpotOrderV7 {
@@ -589,6 +636,212 @@ impl TrackDiff for SpotOrderV7 {
         }
         v
     }
+
+    fn track_update_event_from_into(
+        &self,
+        old_state: &Self,
+        metadata: ReplayEventMetadata,
+        event: &mut ReplayableDomainEvent,
+    ) -> Result<(), EntityError> {
+        if Entity::entity_id(old_state) != Entity::entity_id(self) {
+            return Err(EntityError::EntityIdMismatch {
+                expected: Entity::entity_id(old_state).to_string(),
+                actual: Entity::entity_id(self).to_string(),
+            });
+        }
+
+        event.domain_event_type = 0;
+        event.t = metadata.topic;
+        event.p = metadata.partition;
+        event.lsn = metadata.lsn;
+        event.command_index = metadata.command_index;
+        event.entity_id = Entity::entity_id(self);
+        event.entity_type = <Self as Entity>::entity_type();
+        event.previous_lsn = old_state.lsn();
+        event.previous_command_index = old_state.command_index();
+        event.logical_ts = metadata.logical_ts;
+        event.change_type = EntityChangeType::Updated.as_tag();
+        event.field_changes.clear();
+
+        let before = &old_state.order_base;
+        let after = &self.order_base;
+        push_display_change(
+            &mut event.field_changes,
+            "limit_px",
+            &before.limit_px,
+            &after.limit_px,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "size",
+            &before.size,
+            &after.size,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "orig_size",
+            &before.orig_size,
+            &after.orig_size,
+            0,
+        );
+        push_debug_change(
+            &mut event.field_changes,
+            "status",
+            &before.status,
+            &after.status,
+            0,
+        );
+        push_debug_change(&mut event.field_changes, "tif", &before.tif, &after.tif, 0);
+        push_debug_change(
+            &mut event.field_changes,
+            "cloid",
+            &before.cloid,
+            &after.cloid,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "buy_quote_fee_reserve_paid",
+            &before.buy_quote_fee_reserve_paid,
+            &after.buy_quote_fee_reserve_paid,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "buy_quote_principal_frozen",
+            &before.buy_quote_principal_frozen,
+            &after.buy_quote_principal_frozen,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "buy_quote_principal_paid",
+            &before.buy_quote_principal_paid,
+            &after.buy_quote_principal_paid,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "buy_quote_principal_unfrozen",
+            &before.buy_quote_principal_unfrozen,
+            &after.buy_quote_principal_unfrozen,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "buy_quote_fee_reserve_unfrozen",
+            &before.buy_quote_fee_reserve_unfrozen,
+            &after.buy_quote_fee_reserve_unfrozen,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "sell_quote_fee_paid",
+            &before.sell_quote_fee_paid,
+            &after.sell_quote_fee_paid,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "sell_base_principal_frozen",
+            &before.sell_base_principal_frozen,
+            &after.sell_base_principal_frozen,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "sell_base_principal_unfrozen",
+            &before.sell_base_principal_unfrozen,
+            &after.sell_base_principal_unfrozen,
+            0,
+        );
+        push_display_change(
+            &mut event.field_changes,
+            "updated_at",
+            &before.updated_at,
+            &after.updated_at,
+            1,
+        );
+
+        if event.field_changes.is_empty() {
+            return Err(EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+}
+
+struct TruncatedValue {
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl TruncatedValue {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 64],
+            len: 0,
+        }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+impl Write for TruncatedValue {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let remaining = self.bytes.len().saturating_sub(self.len);
+        let len = remaining.min(value.len());
+        self.bytes[self.len..self.len + len].copy_from_slice(&value.as_bytes()[..len]);
+        self.len += len;
+        Ok(())
+    }
+}
+
+fn push_display_change<T: PartialEq + fmt::Display>(
+    changes: &mut Vec<ReplayFieldChange>,
+    field_name: &str,
+    before: &T,
+    after: &T,
+    field_type: u8,
+) {
+    if before == after {
+        return;
+    }
+    let mut old_value = TruncatedValue::new();
+    let mut new_value = TruncatedValue::new();
+    let _ = write!(&mut old_value, "{before}");
+    let _ = write!(&mut new_value, "{after}");
+    changes.push(ReplayFieldChange::new(
+        ReplayFieldChange::field_name_from_str(field_name),
+        old_value.as_bytes(),
+        new_value.as_bytes(),
+        field_type,
+    ));
+}
+
+fn push_debug_change<T: PartialEq + fmt::Debug>(
+    changes: &mut Vec<ReplayFieldChange>,
+    field_name: &str,
+    before: &T,
+    after: &T,
+    field_type: u8,
+) {
+    if before == after {
+        return;
+    }
+    let mut old_value = TruncatedValue::new();
+    let mut new_value = TruncatedValue::new();
+    let _ = write!(&mut old_value, "{before:?}");
+    let _ = write!(&mut new_value, "{after:?}");
+    changes.push(ReplayFieldChange::new(
+        ReplayFieldChange::field_name_from_str(field_name),
+        old_value.as_bytes(),
+        new_value.as_bytes(),
+        field_type,
+    ));
 }
 
 impl Entity for SpotOrderV7 {

@@ -1,4 +1,4 @@
-use common_entity::{ReadModel, Function};
+use common_entity::{Function, ReadModel};
 use thiserror::Error;
 
 use crate::{
@@ -122,7 +122,7 @@ impl Function<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDetailRe
 mod compute_query_tests {
     use std::convert::Infallible;
 
-    use common_entity::{QueryExecutionError, FunctionExecutor, ReadModelSource};
+    use common_entity::{FunctionExecutor, QueryExecutionError, ReadModelSource};
 
     use super::*;
 

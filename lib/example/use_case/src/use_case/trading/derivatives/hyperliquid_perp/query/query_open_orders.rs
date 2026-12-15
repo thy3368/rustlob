@@ -1,4 +1,4 @@
-use common_entity::{ReadModel, Function};
+use common_entity::{Function, ReadModel};
 use thiserror::Error;
 
 use crate::{

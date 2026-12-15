@@ -1,4 +1,4 @@
-use common_entity::{ReadModel, Function};
+use common_entity::{Function, ReadModel};
 use example_core_entity::spot::SpotOrderV7;
 use thiserror::Error;
 
