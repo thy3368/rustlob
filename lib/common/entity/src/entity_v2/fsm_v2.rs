@@ -206,11 +206,10 @@ mod tests {
     #[test]
     fn bump_workspace_reuses_preallocated_arena_and_transition_buffers() {
         let before = entity();
-        let workspace = before.prepare_transition_buffers();
         let arena = Bump::with_capacity(size_of::<(TestEntity, ReplayableDomainEvent)>());
         let allocated_bytes = arena.allocated_bytes();
 
-        let (after, event_buffer) = arena.alloc(workspace);
+        let (after, event_buffer) = arena.alloc_with(|| before.prepare_transition_buffers());
 
         assert_eq!(arena.allocated_bytes(), allocated_bytes);
         assert!(after.events.capacity() >= 1);
