@@ -125,6 +125,7 @@ mod tests {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum BusinessError {
         Rejected,
+        ComputeRejected,
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -150,6 +151,9 @@ mod tests {
             state: &Self::StateGiven,
             state_changed: &mut Self::StateChanged,
         ) -> Result<(), Self::Error> {
+            if state.first().is_some_and(|event| event.command_index == 99) {
+                return Err(BusinessError::ComputeRejected);
+            }
             state_changed.events.clone_from(state);
             Ok(())
         }
@@ -249,6 +253,30 @@ mod tests {
         .expect_err("invalid command should fail");
 
         assert_eq!(error, ExecutionErrorV3::Business(BusinessError::Rejected));
+        assert!(!sink.replayed);
+    }
+
+    #[test]
+    fn compute_failure_is_reported_as_business_error() {
+        let source = Source {
+            events: vec![event(10, 99, 20)],
+        };
+        let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
+
+        let error = execute_use_case_v3(
+            &TestUseCase,
+            &command(false),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect_err("compute business error should fail execution");
+
+        assert_eq!(
+            error,
+            ExecutionErrorV3::Business(BusinessError::ComputeRejected)
+        );
         assert!(!sink.replayed);
     }
 
