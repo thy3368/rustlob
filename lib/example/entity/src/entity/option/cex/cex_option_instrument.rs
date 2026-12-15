@@ -111,6 +111,8 @@ impl CexOptionInstrument {
 }
 
 impl TrackDiff for CexOptionInstrument {
+    const MAX_FIELD_CHANGES: usize = 7;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("instrument_id", "", self.instrument_id.clone()),
@@ -169,6 +171,14 @@ impl TrackDiff for CexOptionInstrument {
             other.status.as_str(),
         );
         changes
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 

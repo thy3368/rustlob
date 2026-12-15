@@ -1,4 +1,3 @@
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
     ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
@@ -103,8 +102,8 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
                 amount: cmd.amount.into(),
             },
         );
-        let quote_balance_after =
-            FsmV2::transition(&quote_balance_before, command).map_err(map_balance_error)?;
+        let quote_balance_after = crate::support::transition_fsm(&quote_balance_before, command)
+            .map_err(map_balance_error)?;
 
         Ok(WithdrawQuoteChanges {
             updated_quote_balance: UpdatedEntityPair {

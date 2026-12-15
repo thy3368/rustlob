@@ -79,6 +79,8 @@ impl SpotKline {
 }
 
 impl TrackDiff for SpotKline {
+    const MAX_FIELD_CHANGES: usize = 0;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("symbol", "", self.symbol.id().to_string()),
@@ -98,6 +100,14 @@ impl TrackDiff for SpotKline {
     }
     fn diff(&self, _other: &Self) -> Vec<EntityFieldChange> {
         Vec::new()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 

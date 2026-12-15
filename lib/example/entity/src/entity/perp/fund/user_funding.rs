@@ -218,16 +218,17 @@ impl Fsm for UserFunding {
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let mut after = self.clone();
+        after.clone_from(self);
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -236,6 +237,8 @@ impl Fsm for UserFunding {
 }
 
 impl TrackDiff for UserFunding {
+    const MAX_FIELD_CHANGES: usize = 5;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("funding_id", "", self.funding_id.to_string()),
@@ -292,6 +295,51 @@ impl TrackDiff for UserFunding {
             .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
             .collect()
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_display_change(
+            changes,
+            "party_id",
+            &old.party_id,
+            &self.party_id,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "state",
+            &old.state.as_str(),
+            &self.state.as_str(),
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "version",
+            &old.version,
+            &self.version,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "created_at",
+            &old.created_at,
+            &self.created_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 
 impl UserFunding {
@@ -309,6 +357,9 @@ impl Entity for UserFunding {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.funding_id

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
@@ -216,7 +215,7 @@ fn transition_trades(
             trade.comon_trade.taker_party.0.to_string(),
             SpotTradeV3Command::Settle,
         );
-        let after = FsmV2::transition(trade, command)
+        let after = crate::support::transition_fsm(trade, command)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after));
     }
@@ -248,7 +247,7 @@ fn transition_balances(
             balance.party_id().to_string(),
             command,
         );
-        let after = FsmV2::transition(&balance, command)
+        let after = crate::support::transition_fsm(&balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after));
     }

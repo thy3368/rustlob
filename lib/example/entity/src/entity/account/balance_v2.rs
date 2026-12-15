@@ -170,11 +170,12 @@ impl BalanceV2 {
 impl Fsm for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let position = (metadata.lsn(), metadata.command_index());
         let logical_ts = metadata.logical_ts();
         if self.status() == BalanceV2Status::Closed {
@@ -253,20 +254,14 @@ impl Fsm for BalanceV2 {
                 (self.available(), self.frozen(), BalanceV2Status::Closed)
             }
         };
-        let after = Self {
-            replay_events: self.replay_events.clone(),
-            party_id: self.party_id.clone(),
-            account_id: self.account_id,
-            coin_idx: self.coin_idx,
-            available,
-            frozen,
-            status,
-            lsn: position.0,
-            command_index: position.1,
-            created_at: self.created_at,
-            updated_at: logical_ts,
-        };
-        Ok(after)
+        after.clone_from(self);
+        after.available = available;
+        after.frozen = frozen;
+        after.status = status;
+        after.lsn = position.0;
+        after.command_index = position.1;
+        after.updated_at = logical_ts;
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -295,6 +290,8 @@ fn checked_sub(a: Decimal, b: Decimal) -> Result<Decimal, BalanceV2Error> {
 }
 
 impl TrackDiff for BalanceV2 {
+    const MAX_FIELD_CHANGES: usize = 8;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("party_id", "", self.party_id.to_string()),
@@ -351,6 +348,66 @@ impl TrackDiff for BalanceV2 {
             .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
             .collect()
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_display_change(
+            changes,
+            "party_id",
+            &old.party_id,
+            &self.party_id,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "account_id",
+            &old.account_id,
+            &self.account_id,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "coin_idx",
+            &old.coin_idx,
+            &self.coin_idx,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "available",
+            &old.available,
+            &self.available,
+            0,
+        );
+        common_entity::push_replay_display_change(changes, "frozen", &old.frozen, &self.frozen, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "status",
+            &old.status.as_str(),
+            &self.status.as_str(),
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "created_at",
+            &old.created_at,
+            &self.created_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 fn change(name: &'static str, before: &str, after: u64) -> EntityFieldChange {
     EntityFieldChange::new(name, before, after.to_string())
@@ -369,6 +426,9 @@ impl Entity for BalanceV2 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         common_entity::stable_string_entity_id(&self.business_entity_id())

@@ -65,6 +65,8 @@ pub struct SpotTradeV3 {
 }
 
 impl TrackDiff for SpotTradeV3 {
+    const MAX_FIELD_CHANGES: usize = 2;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         let trade = &self.comon_trade;
         vec![
@@ -103,6 +105,30 @@ impl TrackDiff for SpotTradeV3 {
         }
         changes
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_debug_change(
+            changes,
+            "settlement_status",
+            &old.settlement_status,
+            &self.settlement_status,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.comon_trade.updated_at,
+            &self.comon_trade.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 
 impl Entity for SpotTradeV3 {
@@ -114,6 +140,9 @@ impl Entity for SpotTradeV3 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.comon_trade.trade_id
@@ -231,11 +260,12 @@ impl Fsm for SpotTradeV3 {
     }
 
     /// 使用 envelope 中的权威位置与逻辑时间纯计算结算后的成交事实。
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let position = (metadata.lsn(), metadata.command_index());
         let logical_ts = metadata.logical_ts();
         match (self.settlement_status, command) {
@@ -246,13 +276,13 @@ impl Fsm for SpotTradeV3 {
                         current_lsn: self.lsn,
                     });
                 }
-                let mut after = self.clone();
+                after.clone_from(self);
                 after.settlement_status = SpotTradeSettlementStatus::Settled;
                 after.comon_trade.version = position.0;
                 after.comon_trade.updated_at = logical_ts;
                 after.lsn = position.0;
                 after.command_index = position.1;
-                Ok(after)
+                Ok(())
             }
             (SpotTradeSettlementStatus::Settled, SpotTradeV3Command::Settle) => {
                 Err(SpotTradeStateError::AlreadySettled)

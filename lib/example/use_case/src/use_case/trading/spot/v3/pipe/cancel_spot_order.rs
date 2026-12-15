@@ -1,4 +1,3 @@
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
     UpdatedEntityEvents,
@@ -44,7 +43,7 @@ pub fn cancel_spot_order(
         String::new(),
         SpotOrderV7Command::Cancel,
     );
-    let order_after = FsmV2::transition(order, order_command)?;
+    let order_after = crate::support::transition_fsm(order, order_command)?;
     let release_requirement = order_after
         .terminal_unfreeze_delta(order)
         .map_err(|error| EntityError::Custom(error.to_string()))?;
@@ -72,7 +71,8 @@ pub fn cancel_spot_order(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition(balance, balance_command).map_err(map_balance_error)?;
+        let after =
+            crate::support::transition_fsm(balance, balance_command).map_err(map_balance_error)?;
         Some(UpdatedEntityEvents::new(after))
     };
 

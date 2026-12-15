@@ -145,16 +145,17 @@ impl Fsm for PerpTradeV3 {
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let mut after = self.clone();
+        after.clone_from(self);
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -163,6 +164,8 @@ impl Fsm for PerpTradeV3 {
 }
 
 impl TrackDiff for PerpTradeV3 {
+    const MAX_FIELD_CHANGES: usize = 16;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         trade_values(self)
             .into_iter()
@@ -177,6 +180,106 @@ impl TrackDiff for PerpTradeV3 {
             .filter(|((_, before), (_, after))| before != after)
             .map(|((name, before), (_, after))| EntityFieldChange::new(name, before, after))
             .collect()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        let before = &old.trade_base;
+        let after = &self.trade_base;
+        common_entity::push_replay_display_change(
+            changes,
+            "symbol",
+            &before.symbol.id(),
+            &after.symbol.id(),
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "taker_party",
+            &before.taker_party,
+            &after.taker_party,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "maker_party",
+            &before.maker_party,
+            &after.maker_party,
+            0,
+        );
+        common_entity::push_replay_display_change(changes, "price", &before.price, &after.price, 0);
+        common_entity::push_replay_display_change(changes, "size", &before.size, &after.size, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "taker_fee",
+            &before.taker_fee,
+            &after.taker_fee,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "maker_fee",
+            &before.maker_fee,
+            &after.maker_fee,
+            0,
+        );
+        common_entity::push_replay_debug_change(changes, "kind", &old.kind, &self.kind, 0);
+        common_entity::push_replay_debug_change(changes, "state", &old.state, &self.state, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "taker_start_position",
+            &old.taker_start_position,
+            &self.taker_start_position,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "maker_start_position",
+            &old.maker_start_position,
+            &self.maker_start_position,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "taker_closed_pnl",
+            &old.taker_closed_pnl,
+            &self.taker_closed_pnl,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "maker_closed_pnl",
+            &old.maker_closed_pnl,
+            &self.maker_closed_pnl,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "created_at",
+            &before.created_at,
+            &after.created_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &before.updated_at,
+            &after.updated_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "version",
+            &before.version,
+            &after.version,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
     }
 }
 
@@ -223,6 +326,9 @@ impl Entity for PerpTradeV3 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.trade_base.trade_id

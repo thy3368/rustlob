@@ -101,8 +101,8 @@ impl HyperliquidPerpTrade {
         }
         let trade = self.trade(tu, mu, base, taker.signed_size(), maker.signed_size())?;
         let taker_pnl_before = taker.realized_pnl();
-        let ta = Fsm::transition(
-            taker,
+        let (mut ta, taker_event) = taker.prepare_transition_buffers();
+        taker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
                 self.created_at,
@@ -114,10 +114,12 @@ impl HyperliquidPerpTrade {
                     lsn: trade.trade_base.version,
                 },
             ),
+            &mut ta,
+            taker_event,
         )?;
         let maker_pnl_before = maker.realized_pnl();
-        let ma = Fsm::transition(
-            maker,
+        let (mut ma, maker_event) = maker.prepare_transition_buffers();
+        maker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
                 self.created_at,
@@ -129,6 +131,8 @@ impl HyperliquidPerpTrade {
                     logical_ts: self.created_at,
                 },
             ),
+            &mut ma,
+            maker_event,
         )?;
         let taker_realized_pnl = ta.realized_pnl() - taker_pnl_before;
         let maker_realized_pnl = ma.realized_pnl() - maker_pnl_before;
@@ -200,11 +204,21 @@ fn parse_coin(s: &str) -> Result<Coin, HyperliquidPerpTradeError> {
     }
 }
 impl TrackDiff for HyperliquidPerpTrade {
+    const MAX_FIELD_CHANGES: usize = 0;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         Vec::new()
     }
     fn diff(&self, _: &Self) -> Vec<EntityFieldChange> {
         Vec::new()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 impl HyperliquidPerpTrade {

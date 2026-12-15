@@ -410,6 +410,8 @@ impl HyperliquidPerpOrder {
 }
 
 impl TrackDiff for HyperliquidPerpOrder {
+    const MAX_FIELD_CHANGES: usize = 15;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("order_id", "", self.order_id.to_string()),
@@ -529,6 +531,14 @@ impl TrackDiff for HyperliquidPerpOrder {
         );
 
         changes
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 

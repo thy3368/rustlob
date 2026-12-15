@@ -293,6 +293,8 @@ impl PerpPositionV3 {
 }
 
 impl TrackDiff for PerpPositionV3 {
+    const MAX_FIELD_CHANGES: usize = 14;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         position_fields(self, "")
     }
@@ -306,6 +308,102 @@ impl TrackDiff for PerpPositionV3 {
             .filter(|((_, before), (_, after))| before != after)
             .map(|((name, before), (_, after))| EntityFieldChange::new(name, before, after))
             .collect()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_display_change(
+            changes,
+            "party_id",
+            &old.party_id,
+            &self.party_id,
+            0,
+        );
+        common_entity::push_replay_display_change(changes, "coin", &old.coin, &self.coin, 0);
+        common_entity::push_replay_display_change(changes, "szi", &old.szi, &self.szi, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "entry_px",
+            &old.entry_px,
+            &self.entry_px,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "leverage",
+            &old.leverage,
+            &self.leverage,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "margin_mode",
+            &old.margin_mode,
+            &self.margin_mode,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "isolated_margin",
+            &old.isolated_margin,
+            &self.isolated_margin,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "realized_pnl",
+            &old.realized_pnl,
+            &self.realized_pnl,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "cum_fee",
+            &old.cum_fee,
+            &self.cum_fee,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "funding_all_time",
+            &old.cum_funding.all_time,
+            &self.cum_funding.all_time,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "funding_since_open",
+            &old.cum_funding.since_open,
+            &self.cum_funding.since_open,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "funding_since_change",
+            &old.cum_funding.since_change,
+            &self.cum_funding.since_change,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "created_at",
+            &old.created_at,
+            &self.created_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
     }
 }
 
@@ -365,6 +463,9 @@ impl Entity for PerpPositionV3 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.position_id
@@ -543,16 +644,17 @@ impl Fsm for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let mut after = self.clone();
+        after.clone_from(self);
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {

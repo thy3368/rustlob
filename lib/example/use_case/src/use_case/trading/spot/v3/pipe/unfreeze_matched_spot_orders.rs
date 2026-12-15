@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
@@ -279,7 +278,7 @@ fn transition_balances(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition(&release.balance, command)
+        let after = crate::support::transition_fsm(&release.balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after));
     }
@@ -381,7 +380,7 @@ mod tests {
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = FsmV2::transition(&before, command).expect("余额解冻应成功");
+        let after = crate::support::transition_fsm(&before, command).expect("余额解冻应成功");
         UpdatedEntityEvents::new(after)
     }
 

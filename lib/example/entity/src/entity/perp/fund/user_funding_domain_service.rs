@@ -238,7 +238,9 @@ pub fn settle_user_funding_batch(
             before.party_id().to_string(),
             UserFundingEvent::Settle { settled_at, lsn },
         );
-        let after = FsmV2::transition(&before, command)
+        let (mut after, event) = before.prepare_transition_buffers();
+        before
+            .transition_into(command, &mut after, event)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
         changed_fundings.push(UpdatedEntityPair::new(before, after));
     }
@@ -261,7 +263,9 @@ pub fn settle_user_funding_batch(
                 lsn,
             },
         );
-        let after = FsmV2::transition(before, command)
+        let (mut after, event) = before.prepare_transition_buffers();
+        before
+            .transition_into(command, &mut after, event)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
         changed_positions.push(UpdatedEntityPair::new(before.clone(), after));
     }
@@ -290,7 +294,9 @@ pub fn settle_user_funding_batch(
             before.party_id().to_string(),
             event,
         );
-        let after = FsmV2::transition(before, command)
+        let (mut after, replay_event) = before.prepare_transition_buffers();
+        before
+            .transition_into(command, &mut after, replay_event)
             .map_err(|error| map_balance_error(error, before.account_id()))?;
         changed_balances.push(UpdatedEntityPair::new(before.clone(), after));
     }
@@ -635,7 +641,10 @@ mod settle_user_funding_batch_tests {
             before_close.party_id().to_string(),
             BalanceV2Command::Close,
         );
-        let closed = FsmV2::transition(&before_close, command).unwrap();
+        let (mut closed, event) = before_close.prepare_transition_buffers();
+        before_close
+            .transition_into(command, &mut closed, event)
+            .unwrap();
         assert_eq!(
             settle_user_funding_batch(
                 &[funding(1, Decimal::ONE)],

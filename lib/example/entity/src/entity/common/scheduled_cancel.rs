@@ -130,6 +130,8 @@ impl ScheduledCancel {
 }
 
 impl TrackDiff for ScheduledCancel {
+    const MAX_FIELD_CHANGES: usize = 4;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("party_id", "", self.party_id.to_string()),
@@ -167,6 +169,14 @@ impl TrackDiff for ScheduledCancel {
         .filter(|(_, before, after)| before != after)
         .map(|(name, before, after)| EntityFieldChange::new(name, before, after))
         .collect()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 

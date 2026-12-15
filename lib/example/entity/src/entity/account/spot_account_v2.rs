@@ -143,11 +143,12 @@ impl Fsm for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let next_status = match (self.status, event) {
             (AccountStatus::Active, SpotAccountEvent::FreezeForRisk) => AccountStatus::Frozen,
             (AccountStatus::Frozen, SpotAccountEvent::UnfreezeFromRisk) => AccountStatus::Active,
@@ -174,13 +175,13 @@ impl Fsm for SpotAccount {
             });
         }
 
-        let mut after = self.clone();
+        after.clone_from(self);
         after.status = next_status;
         after.operator_id = metadata.party_id().to_owned();
         after.lsn = incoming_position.0;
         after.command_index = incoming_position.1;
         after.updated_at = timestamp;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -192,6 +193,8 @@ impl Fsm for SpotAccount {
 }
 
 impl TrackDiff for SpotAccount {
+    const MAX_FIELD_CHANGES: usize = 3;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("account_id", "", self.account_id.to_string()),
@@ -228,6 +231,37 @@ impl TrackDiff for SpotAccount {
         }
         changes
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_display_change(
+            changes,
+            "status",
+            &old.status.as_str(),
+            &self.status.as_str(),
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "operator_id",
+            &old.operator_id,
+            &self.operator_id,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 
 impl SpotAccount {
@@ -245,6 +279,9 @@ impl Entity for SpotAccount {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.account_id

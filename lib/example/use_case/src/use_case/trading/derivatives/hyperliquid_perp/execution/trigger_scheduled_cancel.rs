@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
     ReplayableDomainEvent, UpdatedEntityPair, UseCaseV3,
@@ -165,7 +164,7 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
                 String::new(),
                 SpotOrderV7Command::Cancel,
             );
-            let after = FsmV2::transition(before, command)?;
+            let after = crate::support::transition_fsm(before, command)?;
             let release = after.terminal_unfreeze_delta(before)?;
             let coin_idx = u64::from(release.currency().index());
             let mut matching = balances_after.iter_mut().filter(|balance| {
@@ -214,7 +213,7 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
                     lsn: cmd.lsn(),
                 },
             );
-            let after = FsmV2::transition(before, command)?;
+            let after = crate::support::transition_fsm(before, command)?;
             canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
         }
 

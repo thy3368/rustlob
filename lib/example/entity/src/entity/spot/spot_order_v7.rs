@@ -82,8 +82,6 @@ pub struct SpotOrderV7 {
 }
 
 impl SpotOrderV7 {
-    const REPLAY_FIELD_CAPACITY: usize = 15;
-
     /// 由创建命令建立一个 `Pending` 订单。
     pub fn create(command: SpotOrderV7Command) -> Result<Self, EntityError> {
         let SpotOrderV7Command::Create(command) = command else {
@@ -198,14 +196,6 @@ impl SpotOrderV7 {
         })
     }
 
-    /// 为一次成功迁移准备可复用的 after entity 与 replay event 缓冲区。
-    pub fn prepare_transition_buffers(&self) -> (Self, ReplayableDomainEvent) {
-        let mut after = self.clone();
-        after.replay_events.reserve(1);
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(Self::REPLAY_FIELD_CAPACITY);
-        (after, event)
-    }
     pub fn order_base(&self) -> &OrderBase {
         &self.order_base
     }
@@ -427,16 +417,6 @@ impl Fsm for SpotOrderV7 {
         command.event_type()
     }
 
-    fn derive_transition(
-        &self,
-        metadata: &LogEntryMetadata,
-        command: SpotOrderV7Command,
-    ) -> Result<Self, EntityError> {
-        let mut after = self.clone();
-        self.compute_transition_into(metadata, command, &mut after)?;
-        Ok(after)
-    }
-
     fn derive_transition_into(
         &self,
         metadata: &LogEntryMetadata,
@@ -561,6 +541,8 @@ fn modified_order(
 }
 
 impl TrackDiff for SpotOrderV7 {
+    const MAX_FIELD_CHANGES: usize = 15;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("order_id", "", self.order_base.order_id.to_string()),
@@ -855,6 +837,9 @@ impl Entity for SpotOrderV7 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.order_base.order_id

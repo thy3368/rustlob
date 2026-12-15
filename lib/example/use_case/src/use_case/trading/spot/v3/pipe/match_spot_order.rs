@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, LogEntryMetadata, LogEntrySequencer,
     ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff, UpdatedEntityEvents,
@@ -303,7 +302,7 @@ fn transition_order(
         String::new(),
         command,
     );
-    let after = FsmV2::transition(before, command)?;
+    let after = crate::support::transition_fsm(before, command)?;
     Ok(UpdatedEntityEvents::new(after))
 }
 

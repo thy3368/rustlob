@@ -1,5 +1,5 @@
-use common_entity::LogEntrySequencer;
 use common_entity::fsm_v2::Fsm as FsmV2;
+use common_entity::{LogEntry, LogEntrySequencer};
 use example_core_entity::{BalanceV2, BalanceV2Command, BalanceV2Error};
 
 pub(crate) fn transition_balance(
@@ -17,7 +17,16 @@ pub(crate) fn transition_balance(
         balance.party_id().to_string(),
         command,
     );
-    FsmV2::transition(balance, command)
+    transition_fsm(balance, command)
+}
+
+pub(crate) fn transition_fsm<T: FsmV2>(
+    before: &T,
+    command: LogEntry<T::Command>,
+) -> Result<T, T::Error> {
+    let (mut after, event) = before.prepare_transition_buffers();
+    before.transition_into(command, &mut after, event)?;
+    Ok(after)
 }
 
 pub(crate) fn concat2(a: &str, b: &str) -> String {

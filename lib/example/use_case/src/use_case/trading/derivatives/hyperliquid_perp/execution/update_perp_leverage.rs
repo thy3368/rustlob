@@ -1,4 +1,3 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
     ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
@@ -112,7 +111,7 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
                 lsn: cmd.lsn(),
             },
         );
-        let after = Fsm::transition(&before, command).map_err(map_position_error)?;
+        let after = crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
         Ok(UpdateHyperliquidPerpLeverageChanges {
             changed_position: UpdatedEntityPair { before, after },
         })

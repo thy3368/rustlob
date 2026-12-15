@@ -1,4 +1,3 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
     ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
@@ -147,7 +146,7 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
                 lsn: cmd.lsn(),
             },
         );
-        let taker_after = Fsm::transition(&taker_before, command)?;
+        let taker_after = crate::support::transition_fsm(&taker_before, command)?;
         let (_, maker_orders_after, created_trades) = outcome.into_parts();
         let updated_maker_orders = state
             .maker_orders

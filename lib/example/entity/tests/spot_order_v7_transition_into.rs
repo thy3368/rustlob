@@ -129,8 +129,9 @@ fn run_case(mut source: SpotOrderV7, payload: SpotOrderV7Command, event_type: u8
         "non-empty-owner".to_owned(),
         payload,
     );
-    let expected = source
-        .transition(command.clone())
+    let (mut expected, expected_buffer) = source.prepare_transition_buffers();
+    source
+        .transition_into(command.clone(), &mut expected, expected_buffer)
         .expect("普通 transition 应成功");
     let expected_event = expected
         .replay_events()

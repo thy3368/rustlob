@@ -219,16 +219,17 @@ impl Fsm for PerpOrderV3 {
     type Command = PerpOrderV3Event;
     type Error = PerpOrderV3Error;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let mut after = self.clone();
+        after.clone_from(self);
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -505,6 +506,8 @@ fn is_terminal(status: SpotOrderStatus) -> bool {
 }
 
 impl TrackDiff for PerpOrderV3 {
+    const MAX_FIELD_CHANGES: usize = 12;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         fields(self, "")
     }
@@ -516,6 +519,78 @@ impl TrackDiff for PerpOrderV3 {
             .filter(|((_, before), (_, after))| before != after)
             .map(|((name, before), (_, after))| EntityFieldChange::new(name, before, after))
             .collect()
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        let before = &old.comon_order;
+        let after = &self.comon_order;
+        common_entity::push_replay_display_change(changes, "owner", &before.owner, &after.owner, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "symbol",
+            &before.symbol.id(),
+            &after.symbol.id(),
+            0,
+        );
+        common_entity::push_replay_debug_change(changes, "side", &before.side, &after.side, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "limit_px",
+            &before.limit_px,
+            &after.limit_px,
+            0,
+        );
+        common_entity::push_replay_display_change(changes, "size", &before.size, &after.size, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "orig_size",
+            &before.orig_size,
+            &after.orig_size,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "status",
+            &before.status,
+            &after.status,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "reduce_only",
+            &old.reduce_only,
+            &self.reduce_only,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "is_liquidation",
+            &old.is_liquidation,
+            &self.is_liquidation,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "created_at",
+            &before.created_at,
+            &after.created_at,
+            1,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &before.updated_at,
+            &after.updated_at,
+            1,
+        );
+        common_entity::push_replay_display_change(changes, "version", &before.lsn, &after.lsn, 1);
+        common_entity::finish_update_event::<Self>(event)
     }
 }
 
@@ -559,6 +634,9 @@ impl Entity for PerpOrderV3 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.comon_order.order_id

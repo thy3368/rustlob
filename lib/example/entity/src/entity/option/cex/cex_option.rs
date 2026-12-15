@@ -510,6 +510,8 @@ impl CexOptionOrder {
 }
 
 impl TrackDiff for CexOptionOrder {
+    const MAX_FIELD_CHANGES: usize = 12;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("order_id", "", self.order_id.clone()),
@@ -600,6 +602,14 @@ impl TrackDiff for CexOptionOrder {
             other.client_order_id.clone().unwrap_or_default(),
         );
         changes
+    }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::project_update_event_from_diff(self, old, metadata, event)
     }
 }
 

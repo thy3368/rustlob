@@ -148,11 +148,12 @@ impl Fsm for BalanceLedgerV3 {
     ///
     /// 仅允许 `Pending -> Applied`。所有校验均在 clone 上一次性提交前完成，失败不会改变原实体；
     /// ledger 只记录余额事实，不负责把变更应用到余额实体。
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
         let BalanceLedgerV3Event::BalanceApplied { balance_update, .. } = command;
@@ -182,14 +183,14 @@ impl Fsm for BalanceLedgerV3 {
             return Err(BalanceLedgerV3Error::TimeWentBackwards);
         }
 
-        let mut after = self.clone();
+        after.clone_from(self);
         after.before_available = Some(before.available());
         after.before_frozen = Some(before.frozen());
         after.after_available = Some(balance_after.available());
         after.after_frozen = Some(balance_after.frozen());
         after.version = lsn;
         after.updated_at = logical_ts;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(_: &Self::Command) -> u8 {
@@ -198,6 +199,8 @@ impl Fsm for BalanceLedgerV3 {
 }
 
 impl TrackDiff for BalanceLedgerV3 {
+    const MAX_FIELD_CHANGES: usize = 5;
+
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
             EntityFieldChange::new("entry_id", "", self.entry_id.to_string()),
@@ -250,6 +253,51 @@ impl TrackDiff for BalanceLedgerV3 {
         .map(|(name, before, after)| EntityFieldChange::new(name, before, after))
         .collect()
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_debug_change(
+            changes,
+            "before_available",
+            &old.before_available,
+            &self.before_available,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "before_frozen",
+            &old.before_frozen,
+            &self.before_frozen,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "after_available",
+            &old.after_available,
+            &self.after_available,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "after_frozen",
+            &old.after_frozen,
+            &self.after_frozen,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 
 impl BalanceLedgerV3 {
@@ -267,6 +315,9 @@ impl Entity for BalanceLedgerV3 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.entry_id

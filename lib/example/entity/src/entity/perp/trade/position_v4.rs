@@ -429,16 +429,17 @@ impl Fsm for PositionV4 {
     type Command = PositionEvent;
     type Error = PositionError;
 
-    fn derive_transition(
+    fn derive_transition_into(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-    ) -> Result<Self, Self::Error> {
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let mut after = self.clone();
+        after.clone_from(self);
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(after)
+        Ok(())
     }
 
     fn event_type(command: &Self::Command) -> u8 {
@@ -517,6 +518,8 @@ impl PositionV4 {
     }
 }
 impl TrackDiff for PositionV4 {
+    const MAX_FIELD_CHANGES: usize = 6;
+
     fn diff(&self, o: &Self) -> Vec<EntityFieldChange> {
         [
             (
@@ -551,6 +554,46 @@ impl TrackDiff for PositionV4 {
         .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
         .collect()
     }
+    fn track_update_event_from_into(
+        &self,
+        old: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<(), common_entity::EntityError> {
+        common_entity::prepare_update_event(self, old, metadata, event)?;
+        let changes = &mut event.field_changes;
+        common_entity::push_replay_debug_change(changes, "state", &old.state, &self.state, 0);
+        common_entity::push_replay_display_change(changes, "szi", &old.szi, &self.szi, 0);
+        common_entity::push_replay_display_change(
+            changes,
+            "entry_px",
+            &old.entry_px,
+            &self.entry_px,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "leverage",
+            &old.leverage,
+            &self.leverage,
+            0,
+        );
+        common_entity::push_replay_debug_change(
+            changes,
+            "cum_funding",
+            &old.cum_funding,
+            &self.cum_funding,
+            0,
+        );
+        common_entity::push_replay_display_change(
+            changes,
+            "updated_at",
+            &old.updated_at,
+            &self.updated_at,
+            1,
+        );
+        common_entity::finish_update_event::<Self>(event)
+    }
 }
 impl PositionV4 {
     pub fn partition(&self) -> u8 {
@@ -566,6 +609,9 @@ impl Entity for PositionV4 {
     }
     fn clear_replay_events(&mut self) {
         self.replay_events.clear();
+    }
+    fn reserve_replay_events(&mut self, additional: usize) {
+        self.replay_events.reserve(additional);
     }
     fn entity_id(&self) -> u64 {
         self.position_id

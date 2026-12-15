@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
     ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
@@ -207,7 +206,8 @@ fn derive_changes(
                     lsn: cmd.lsn(),
                 },
             );
-            let after = Fsm::transition(&before, command).map_err(map_position_error)?;
+            let after =
+                crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
             let closed_pnl = after.realized_pnl() - pnl_before;
             closed_pnls[index] = closed_pnl;
             positions.insert(key, after.clone());
@@ -236,7 +236,7 @@ fn derive_changes(
                 lsn: cmd.lsn(),
             },
         );
-        let after = Fsm::transition(&before, command).map_err(map_trade_error)?;
+        let after = crate::support::transition_fsm(&before, command).map_err(map_trade_error)?;
         changed_trades.push(UpdatedEntityPair { before, after });
     }
 
