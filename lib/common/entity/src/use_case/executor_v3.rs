@@ -1,4 +1,4 @@
-use crate::{LogAttr, ReplayableDomainEvent, ReplayableEntityChanges, UseCaseV3};
+use crate::{LogAttr, ReplayableDomainEvent, ReplayableEntityChanged, UseCaseV3};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UseCaseContractError {

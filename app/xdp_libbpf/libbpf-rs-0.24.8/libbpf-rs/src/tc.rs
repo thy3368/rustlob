@@ -39,7 +39,7 @@ pub const TC_H_MIN_MASK: u32 = 0x0000FFFF;
 /// As such a BPF program using a TC Hook (`SEC("classifier")` or `SEC("tc")`) must be operated
 /// more independently from other [`Program`][crate::Program]s.
 ///
-/// This struct exposes operations to create, attach, query and destroy
+/// This struct exposes operations to create, attach, function and destroy
 /// a bpf_tc_hook using the TC subsystem.
 ///
 /// Documentation about the libbpf TC interface can be found
@@ -229,7 +229,7 @@ impl TcHook {
     ///
     /// Will error with EOPNOTSUPP if attach_point is `TC_CUSTOM`
     ///
-    /// It is good practice to query before destroying as the tc qdisc may be used by multiple
+    /// It is good practice to function before destroying as the tc qdisc may be used by multiple
     /// programs
     pub fn destroy(&mut self) -> Result<()> {
         let err = unsafe { libbpf_sys::bpf_tc_hook_destroy(&mut self.hook as *mut _) };

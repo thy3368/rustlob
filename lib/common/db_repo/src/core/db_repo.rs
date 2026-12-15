@@ -458,8 +458,8 @@ pub trait QueryRepo: Send + Sync {
     ///     order_id: OrderId,
     /// }
     ///
-    /// let query = OrderQuery { order_id: "123".parse()? };
-    /// let order = repo.find_one_by_condition(query)?;
+    /// let function = OrderQuery { order_id: "123".parse()? };
+    /// let order = repo.find_one_by_condition(function)?;
     /// ```
     fn find_one_by_condition(&self, condition: Self::E) -> Result<Option<Self::E>, RepoError>;
 
@@ -496,8 +496,8 @@ pub trait QueryRepo: Send + Sync {
     ///     symbol: Symbol,
     /// }
     ///
-    /// let query = SymbolQuery { symbol: "BTCUSDT".parse()? };
-    /// let orders = repo.find_all_by_condition(query)?;
+    /// let function = SymbolQuery { symbol: "BTCUSDT".parse()? };
+    /// let orders = repo.find_all_by_condition(function)?;
     /// println!("找到 {} 个订单", orders.len());
     /// ```
     fn find_all_by_condition(&self, condition: Self::E) -> Result<Vec<Self::E>, RepoError>;

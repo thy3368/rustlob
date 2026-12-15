@@ -99,7 +99,7 @@ paths:
       operationId: ExchangeRESTAPI_GetProducts
       parameters:
         - name: type
-          in: query
+          in: function
           schema:
             type: string
       responses:

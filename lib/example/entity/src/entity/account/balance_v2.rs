@@ -408,4 +408,3 @@ impl Entity for BalanceV2 {
         }
     }
 }
-

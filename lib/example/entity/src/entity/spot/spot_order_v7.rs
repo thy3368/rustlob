@@ -1002,4 +1002,3 @@ fn validate_terminal_buy_conservation(order: &OrderBase) -> Result<(), EntityErr
     }
     Ok(())
 }
-

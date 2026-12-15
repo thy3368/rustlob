@@ -1,12 +1,12 @@
-use super::QueryUseCase;
-use crate::DomainReadModel;
+use super::Function;
+use crate::ReadModel;
 
 /// 根据查询加载结构一致领域事实的 outbound port。
 ///
 /// source 不判断这些事实是否被某个具体查询用例接受。同一个 source 加载的读模型
-/// 可以交给多个实现 [`QueryUseCase`] 的具体查询用例解释。
+/// 可以交给多个实现 [`Function`] 的具体查询用例解释。
 pub trait ReadModelSource<Q>: Send + Sync {
-    type ReadModel: DomainReadModel;
+    type ReadModel: ReadModel;
     type Error: std::error::Error;
 
     fn load_read_model(&self, query: &Q) -> Result<Self::ReadModel, Self::Error>;
@@ -20,9 +20,9 @@ pub enum QueryExecutionError<BE, OE> {
 
 /// 查询运行时编排器，只固定 `validate -> load -> compute` 的执行顺序。
 #[derive(Debug, Clone, Copy, Default)]
-pub struct QueryExecutor;
+pub struct FunctionExecutor;
 
-impl QueryExecutor {
+impl FunctionExecutor {
     pub fn execute<Q, S, C>(
         &self,
         query: &Q,
@@ -31,7 +31,7 @@ impl QueryExecutor {
     ) -> Result<C::Output, QueryExecutionError<C::Error, S::Error>>
     where
         S: ReadModelSource<Q>,
-        C: QueryUseCase<Q, S::ReadModel>,
+        C: Function<Q, S::ReadModel>,
     {
         use_case
             .validate_query(query)
@@ -56,7 +56,7 @@ mod tests {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     struct TestReadModel(u64);
 
-    impl DomainReadModel for TestReadModel {}
+    impl ReadModel for TestReadModel {}
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     struct TestError;
@@ -88,7 +88,7 @@ mod tests {
         compute_calls: &'a AtomicUsize,
     }
 
-    impl QueryUseCase<u64, TestReadModel> for AddQueryValue<'_> {
+    impl Function<u64, TestReadModel> for AddQueryValue<'_> {
         type Output = u64;
         type Error = TestError;
 
@@ -116,7 +116,7 @@ mod tests {
 
     struct TracedUseCase<'a>(&'a Mutex<Vec<&'static str>>);
 
-    impl QueryUseCase<u64, TestReadModel> for TracedUseCase<'_> {
+    impl Function<u64, TestReadModel> for TracedUseCase<'_> {
         type Output = u64;
         type Error = TestError;
 
@@ -143,7 +143,7 @@ mod tests {
             calls: AtomicUsize::new(0),
         };
 
-        let result = QueryExecutor.execute(
+        let result = FunctionExecutor.execute(
             &0,
             &source,
             &AddQueryValue {
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn source_error_is_mapped_without_calling_use_case() {
         let compute_calls = AtomicUsize::new(0);
-        let result = QueryExecutor.execute(
+        let result = FunctionExecutor.execute(
             &2,
             &TestSource {
                 result: Err(TestError),
@@ -179,7 +179,7 @@ mod tests {
         let calls = Mutex::new(Vec::new());
 
         assert_eq!(
-            QueryExecutor.execute(&2, &TracedSource(&calls), &TracedUseCase(&calls)),
+            FunctionExecutor.execute(&2, &TracedSource(&calls), &TracedUseCase(&calls)),
             Ok(42)
         );
         assert_eq!(

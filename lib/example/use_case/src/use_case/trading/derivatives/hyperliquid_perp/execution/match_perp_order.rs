@@ -58,7 +58,7 @@ pub struct MatchHyperliquidPerpOrderChanges {
     pub updated_taker_order: UpdatedEntityPair<PerpOrderV3>,
 }
 
-impl common_entity::ReplayableEntityChanges for MatchHyperliquidPerpOrderChanges {
+impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         let mut events = Vec::new();
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {

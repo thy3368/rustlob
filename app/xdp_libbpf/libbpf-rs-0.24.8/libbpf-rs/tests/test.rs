@@ -1597,7 +1597,7 @@ fn test_map_probes() {
 
     let supported = MapType::Array
         .is_supported()
-        .expect("failed to query if Array map is supported");
+        .expect("failed to function if Array map is supported");
     assert!(supported);
     let supported_res = MapType::Unknown.is_supported();
     assert!(supported_res.is_err());
@@ -1610,7 +1610,7 @@ fn test_program_probes() {
 
     let supported = ProgramType::SocketFilter
         .is_supported()
-        .expect("failed to query if SocketFilter program is supported");
+        .expect("failed to function if SocketFilter program is supported");
     assert!(supported);
     let supported_res = ProgramType::Unknown.is_supported();
     assert!(supported_res.is_err());
@@ -1623,12 +1623,12 @@ fn test_program_helper_probes() {
 
     let supported = ProgramType::SocketFilter
         .is_helper_supported(libbpf_sys::BPF_FUNC_map_lookup_elem)
-        .expect("failed to query if helper supported");
+        .expect("failed to function if helper supported");
     assert!(supported);
     // redirect should not be supported from socket filter, as it is only used in TC/XDP.
     let supported = ProgramType::SocketFilter
         .is_helper_supported(libbpf_sys::BPF_FUNC_redirect)
-        .expect("failed to query if helper supported");
+        .expect("failed to function if helper supported");
     assert!(!supported);
     let supported_res = MapType::Unknown.is_supported();
     assert!(supported_res.is_err());

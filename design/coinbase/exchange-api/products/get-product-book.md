@@ -131,7 +131,7 @@ paths:
           schema:
             type: string
         - name: level
-          in: query
+          in: function
           schema:
             type: integer
             format: int32

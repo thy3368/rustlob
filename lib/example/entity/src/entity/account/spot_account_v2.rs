@@ -283,4 +283,3 @@ impl Entity for SpotAccount {
         }
     }
 }
-

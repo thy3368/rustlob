@@ -38,12 +38,12 @@ pub enum PlaceOnlySpotOrderV3AfterChanges {
     },
 }
 
-impl common_entity::ReplayableEntityChanges for PlaceOnlySpotOrderV3AfterChanges {
+impl common_entity::ReplayableEntityChanged for PlaceOnlySpotOrderV3AfterChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         match self {
             Self::Orders { orders, .. } => orders
                 .iter()
-                .flat_map(common_entity::ReplayableEntityChanges::replayable_events)
+                .flat_map(common_entity::ReplayableEntityChanged::replayable_events)
                 .collect(),
             Self::NoAction | Self::Adl { .. } | Self::Backstop { .. } => Vec::new(),
         }

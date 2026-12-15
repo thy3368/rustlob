@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use common_entity::ReplayableEntityChanges;
+use common_entity::ReplayableEntityChanged;
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use example_core_use_case::BalanceV2;
 use example_outbound_adapter::database::{

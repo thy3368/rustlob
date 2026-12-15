@@ -86,7 +86,7 @@ pub struct PlaceHyperliquidPerpOrderChanges {
     pub updated_margin_balance: Option<UpdatedEntityPair<BalanceV2>>,
 }
 
-impl common_entity::ReplayableEntityChanges for PlaceHyperliquidPerpOrderChanges {
+impl common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         let mut events: Vec<_> = common_entity::Entity::replay_events(&self.created_order)
             .iter()

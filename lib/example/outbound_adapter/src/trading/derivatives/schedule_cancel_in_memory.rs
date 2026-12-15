@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use common_entity::{
-    Entity, LogEntry, ReplayableDomainEvent, ReplayableEntityChanges, StateSinkV3, StateSourceV3,
+    Entity, LogEntry, ReplayableDomainEvent, ReplayableEntityChanged, StateSinkV3, StateSourceV3,
 };
 use example_core_use_case::{
     BalanceV2, DueScheduledCancelSource, PartyId, PerpOrderV3, ScheduleHyperliquidCancelChanges,
@@ -261,4 +261,3 @@ impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInM
         Ok(())
     }
 }
-

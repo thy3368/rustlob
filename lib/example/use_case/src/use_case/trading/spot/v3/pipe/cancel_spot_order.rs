@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, Shard,
+    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, Shard,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -15,7 +15,7 @@ pub struct CancelSpotOrderPipeChanges {
     pub balance: Option<UpdatedEntityEvents<BalanceV2>>,
 }
 
-impl ReplayableEntityChanges for CancelSpotOrderPipeChanges {
+impl ReplayableEntityChanged for CancelSpotOrderPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         let mut events = self.order.replayable_events();
         if let Some(balance) = &self.balance {

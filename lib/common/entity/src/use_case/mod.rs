@@ -9,4 +9,4 @@ pub mod rewal_log_entry_repo;
 pub mod support;
 pub mod use_case_v3;
 
-pub mod query;
+pub mod function;

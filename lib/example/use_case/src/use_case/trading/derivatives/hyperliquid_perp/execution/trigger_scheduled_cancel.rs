@@ -46,7 +46,7 @@ pub struct TriggerScheduledCancelChanges {
     events: Vec<ReplayableDomainEvent>,
 }
 
-impl common_entity::ReplayableEntityChanges for TriggerScheduledCancelChanges {
+impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
     }
@@ -235,4 +235,3 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
         Ok(changed)
     }
 }
-

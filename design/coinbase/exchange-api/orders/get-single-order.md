@@ -82,7 +82,7 @@ paths:
           schema:
             type: string
         - name: market_type
-          in: query
+          in: function
           description: Market type which the order was traded in.
           schema:
             type: string

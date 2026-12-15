@@ -1,6 +1,6 @@
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, LogEntry, ReplayEventMetadata, ReplayableDomainEvent,
-    ReplayableEntityChanges, TrackDiff,
+    ReplayableEntityChanged, TrackDiff,
 };
 use example_core_entity::{PlaceSpotOrderPipelineV2Cmd, SpotOrderV7, SpotOrderV7Command};
 
@@ -16,7 +16,7 @@ impl PlaceSpotOrderPipeChanges {
     }
 }
 
-impl ReplayableEntityChanges for PlaceSpotOrderPipeChanges {
+impl ReplayableEntityChanged for PlaceSpotOrderPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.order.replayable_events()
     }

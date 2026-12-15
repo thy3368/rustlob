@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, UpdatedEntityEvents,
+    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
 use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, PartyId};
@@ -24,15 +24,15 @@ pub struct SettleTradesPipeChanges {
     pub updated_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
 }
 
-impl ReplayableEntityChanges for SettleTradesPipeChanges {
+impl ReplayableEntityChanged for SettleTradesPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.settled_trades
             .iter()
-            .flat_map(ReplayableEntityChanges::replayable_events)
+            .flat_map(ReplayableEntityChanged::replayable_events)
             .chain(
                 self.updated_balances
                     .iter()
-                    .flat_map(ReplayableEntityChanges::replayable_events),
+                    .flat_map(ReplayableEntityChanged::replayable_events),
             )
             .collect()
     }

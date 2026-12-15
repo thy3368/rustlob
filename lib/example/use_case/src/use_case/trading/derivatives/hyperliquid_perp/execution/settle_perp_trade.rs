@@ -60,7 +60,7 @@ pub struct SettleHyperliquidPerpTradeChanges {
     pub changed_trades: Vec<UpdatedEntityPair<PerpTradeV3>>,
 }
 
-impl common_entity::ReplayableEntityChanges for SettleHyperliquidPerpTradeChanges {
+impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpTradeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.changed_positions
             .iter()
@@ -289,4 +289,3 @@ fn map_balance_error(error: BalanceV2Error) -> SettleHyperliquidPerpTradeError {
         _ => SettleHyperliquidPerpTradeError::ArithmeticOverflow,
     }
 }
-

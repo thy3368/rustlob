@@ -62,7 +62,7 @@ paths:
       operationId: ExchangeRESTAPI_GetProfiles
       parameters:
         - name: active
-          in: query
+          in: function
           schema:
             type: boolean
       responses:

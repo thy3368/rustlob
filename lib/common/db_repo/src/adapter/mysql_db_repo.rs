@@ -216,9 +216,9 @@ impl<E: Entity> MySqlDbRepo<E> {
             return Ok(false);
         }
 
-        // TODO: Implement actual MySQL query
-        // let query = "SELECT EXISTS(SELECT 1 FROM entities WHERE entity_id = ? AND
-        // entity_type = ?)"; Execute query with parameters
+        // TODO: Implement actual MySQL function
+        // let function = "SELECT EXISTS(SELECT 1 FROM entities WHERE entity_id = ? AND
+        // entity_type = ?)"; Execute function with parameters
         Ok(false)
     }
 
@@ -337,8 +337,8 @@ impl<E: Entity> MySqlDbRepo<E> {
         // 3. 处理查询错误
         //
         // 示例代码框架：
-        // let query = "SELECT data FROM entities WHERE entity_id = ? AND entity_type =
-        // ? LIMIT 1"; let result: Option<String> = self.pool.exec_first(query,
+        // let function = "SELECT data FROM entities WHERE entity_id = ? AND entity_type =
+        // ? LIMIT 1"; let result: Option<String> = self.pool.exec_first(function,
         // (entity_id, E::entity_type())) .map_err(|e|
         // RepoError::DeserializationFailed(e.to_string()))?;
         //

@@ -329,4 +329,3 @@ impl Entity for BalanceLedgerV3 {
         self.updated_at
     }
 }
-

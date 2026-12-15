@@ -77,17 +77,17 @@ paths:
       operationId: ExchangeRESTAPI_GetRepaymentPreviewXM
       parameters:
         - name: loan_id
-          in: query
+          in: function
           required: true
           schema:
             type: string
         - name: currency
-          in: query
+          in: function
           required: true
           schema:
             type: string
         - name: native_amount
-          in: query
+          in: function
           required: true
           schema:
             type: string

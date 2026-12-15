@@ -1,4 +1,4 @@
-use common_entity::{DomainReadModel, QueryUseCase};
+use common_entity::{ReadModel, Function};
 use example_core_entity::spot::SpotOrderV7;
 use thiserror::Error;
 
@@ -13,7 +13,7 @@ pub struct OpenSpotOrdersQuery {
 #[derive(Debug, Clone)]
 pub struct SpotOrderV7ReadModel(pub Vec<SpotOrderV7>);
 
-impl DomainReadModel for SpotOrderV7ReadModel {}
+impl ReadModel for SpotOrderV7ReadModel {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum OpenSpotOrdersError {
@@ -27,7 +27,7 @@ pub enum OpenSpotOrdersError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OpenSpotOrdersQueryUseCase;
 
-impl QueryUseCase<OpenSpotOrdersQuery, SpotOrderV7ReadModel> for OpenSpotOrdersQueryUseCase {
+impl Function<OpenSpotOrdersQuery, SpotOrderV7ReadModel> for OpenSpotOrdersQueryUseCase {
     type Output = Vec<SpotOrderV7>;
     type Error = OpenSpotOrdersError;
 

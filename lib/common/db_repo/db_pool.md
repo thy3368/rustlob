@@ -399,7 +399,7 @@ lazy_static! {
     ).unwrap();
 
     static ref DB_QUERY_DURATION: Histogram = Histogram::with_opts(
-        HistogramOpts::new("db_query_duration_seconds", "Database query duration")
+        HistogramOpts::new("db_query_duration_seconds", "Database function duration")
     ).unwrap();
 }
 

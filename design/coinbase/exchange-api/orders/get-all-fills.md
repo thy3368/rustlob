@@ -85,38 +85,38 @@ paths:
       operationId: ExchangeRESTAPI_GetFills
       parameters:
         - name: order_id
-          in: query
+          in: function
           description: >-
             limit to fills on a specific order. Either `order_id` or
             `product_id` is required.
           schema:
             type: string
         - name: product_id
-          in: query
+          in: function
           description: >-
             limit to fills on a specific product. Either `order_id` or
             `product_id` is required.
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           description: Limit on number of results to return.
           schema:
             type: integer
             format: int64
             default: 100
         - name: before
-          in: query
+          in: function
           description: Used for pagination. Sets start cursor to `before` id.
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           description: Used for pagination. Sets end cursor to `after` id.
           schema:
             type: string
         - name: market_type
-          in: query
+          in: function
           description: Market type which the order was filled in.
           schema:
             type: string
@@ -125,7 +125,7 @@ paths:
               - spot
               - rfq
         - name: start_date
-          in: query
+          in: function
           description: >-
             Search by minimum posted date time and is inclusive of time
             provided. Valid formats are either RFC3339, date or date time and
@@ -133,7 +133,7 @@ paths:
           schema:
             type: string
         - name: end_date
-          in: query
+          in: function
           description: >-
             Search by maximum posted date time and is inclusive of time
             provided. Valid formats are either RFC3339, date or date time and

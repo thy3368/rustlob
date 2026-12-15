@@ -78,11 +78,11 @@ paths:
       operationId: ExchangeRESTAPI_GetLoanPreview
       parameters:
         - name: currency
-          in: query
+          in: function
           schema:
             type: string
         - name: native_amount
-          in: query
+          in: function
           schema:
             type: string
       responses:

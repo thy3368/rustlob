@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use common_entity::{LogEntry, LogEntrySequencer, ReplayableEntityChanges};
+use common_entity::{LogEntry, LogEntrySequencer, ReplayableEntityChanged};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use example_core_use_case::entity::account::coin::Coin;
 use example_core_use_case::entity::account::symbol::Symbol;

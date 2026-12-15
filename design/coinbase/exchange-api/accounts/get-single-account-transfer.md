@@ -68,24 +68,24 @@ paths:
           schema:
             type: string
         - name: before
-          in: query
+          in: function
           description: Used for pagination. Sets start cursor to `before` date.
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           description: Used for pagination. Sets end cursor to `after` date.
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           description: Limit on number of results to return.
           schema:
             type: integer
             format: int64
             default: 100
         - name: type
-          in: query
+          in: function
           schema:
             type: string
       responses:

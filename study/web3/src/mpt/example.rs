@@ -642,7 +642,7 @@ pub fn run_ethereum_transaction_example() -> Result<(), Box<dyn std::error::Erro
         "   QPS: {:.0} queries/s",
         query_count as f64 / query_duration.as_secs_f64()
     );
-    println!("   延迟: {:.2?} per query", query_duration / query_count);
+    println!("   延迟: {:.2?} per function", query_duration / query_count);
     println!();
 
     println!("💾 存储统计:");
@@ -713,7 +713,7 @@ pub fn run_ethereum_transaction_example() -> Result<(), Box<dyn std::error::Erro
     println!("   ✓ 查询 {} 次完成", stress_query_count);
     println!("   - 总耗时: {:?}", stress_query_duration);
     println!(
-        "   - 平均延迟: {:.2?}/query",
+        "   - 平均延迟: {:.2?}/function",
         stress_query_duration / stress_query_count
     );
     println!(

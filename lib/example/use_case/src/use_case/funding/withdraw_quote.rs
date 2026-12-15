@@ -47,7 +47,7 @@ impl ReplayableChanges for WithdrawQuoteChanges {
     }
 }
 
-impl common_entity::ReplayableEntityChanges for WithdrawQuoteChanges {
+impl common_entity::ReplayableEntityChanged for WithdrawQuoteChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.updated_quote_balance
             .after
@@ -134,4 +134,3 @@ fn map_balance_error(error: BalanceV2Error) -> WithdrawQuoteError {
         | BalanceV2Error::StaleLsn { .. } => WithdrawQuoteError::ArithmeticOverflow,
     }
 }
-

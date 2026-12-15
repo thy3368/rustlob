@@ -28,7 +28,7 @@ pub struct ScheduleHyperliquidCancelChanges {
     events: Vec<ReplayableDomainEvent>,
 }
 
-impl common_entity::ReplayableEntityChanges for ScheduleHyperliquidCancelChanges {
+impl common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
     }
@@ -123,5 +123,3 @@ impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
         Ok(changed)
     }
 }
-
-

@@ -45,7 +45,7 @@ struct Command {
     #[arg(short = 'D', long = "destroy")]
     destroy: bool,
 
-    /// query existing hook
+    /// function existing hook
     #[arg(short, long)]
     query: bool,
 

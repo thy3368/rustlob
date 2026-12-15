@@ -111,7 +111,7 @@ pub struct UnFreezeSpotOrderV2AfterChanges {
     pub seller_quote_balance_after: BalanceV2,
 }
 
-impl common_entity::ReplayableEntityChanges for UnFreezeSpotOrderV2AfterChanges {
+impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
         let mut events = Vec::new();
         events.extend(common_entity::Entity::replay_events(&self.trade_after));

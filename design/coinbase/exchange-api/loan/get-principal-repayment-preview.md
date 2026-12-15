@@ -75,15 +75,15 @@ paths:
       operationId: ExchangeRESTAPI_GetRepaymentPreview
       parameters:
         - name: loan_id
-          in: query
+          in: function
           schema:
             type: string
         - name: currency
-          in: query
+          in: function
           schema:
             type: string
         - name: native_amount
-          in: query
+          in: function
           schema:
             type: string
       responses:

@@ -32,17 +32,17 @@ impl<E> UpdatedEntityEvents<E> {
 }
 
 /// `StateChanged` 按确定业务顺序暴露本次 use case 的全部事件。
-pub trait ReplayableEntityChanges {
+pub trait ReplayableEntityChanged {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent>;
 }
 
-impl<E: Entity> ReplayableEntityChanges for CreatedEntityEvent<E> {
+impl<E: Entity> ReplayableEntityChanged for CreatedEntityEvent<E> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.after.replay_events().iter().collect()
     }
 }
 
-impl<E: Entity> ReplayableEntityChanges for UpdatedEntityEvents<E> {
+impl<E: Entity> ReplayableEntityChanged for UpdatedEntityEvents<E> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.after.replay_events().iter().collect()
     }

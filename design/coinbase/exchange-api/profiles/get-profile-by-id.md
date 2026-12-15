@@ -69,7 +69,7 @@ paths:
           schema:
             type: string
         - name: active
-          in: query
+          in: function
           schema:
             type: boolean
       responses:

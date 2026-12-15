@@ -1,4 +1,4 @@
-use common_entity::{LogEntrySequencer, ReplayableEntityChanges};
+use common_entity::{LogEntrySequencer, ReplayableEntityChanged};
 use example_core_use_case::entity::common::identifiers::OrderId;
 use example_core_use_case::{
     CancelSpotOrderFsmV3Cmd, OrderGroupRelation, OrderSide, OrderTif, OrderType,
@@ -82,7 +82,7 @@ fn project_command(item: &SpotBlockCommandExecutionV3) -> SpotCommandResponse {
 
 fn project_result<T, E>(result: &Result<T, E>) -> SpotCommandResponse
 where
-    T: ReplayableEntityChanges,
+    T: ReplayableEntityChanged,
     E: std::fmt::Debug,
 {
     match result {

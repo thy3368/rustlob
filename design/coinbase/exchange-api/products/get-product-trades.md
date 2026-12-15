@@ -77,19 +77,19 @@ paths:
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           description: Limit on number of results to return.
           schema:
             type: integer
             format: int64
             default: 1000
         - name: before
-          in: query
+          in: function
           description: Used for pagination. Sets start cursor to `before` id.
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           description: Used for pagination. Sets end cursor to `after` id.
           schema:
             type: string

@@ -48,7 +48,7 @@ pub struct GenerateSpotKlinesFromHistoricalTradesChanges {
     pub created_klines: Vec<SpotKline>,
 }
 
-impl common_entity::ReplayableEntityChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
+impl common_entity::ReplayableEntityChanged for GenerateSpotKlinesFromHistoricalTradesChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.created_klines
             .iter()
@@ -225,4 +225,3 @@ impl KlineAccumulator {
         Ok(())
     }
 }
-

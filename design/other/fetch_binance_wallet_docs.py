@@ -31,10 +31,10 @@ DOCS = [
 
     # 资产部分
     ("asset", "上架资产详情"),
-    ("asset/query-user-wallet-balance", "查询用户钱包余额"),
+    ("asset/function-user-wallet-balance", "查询用户钱包余额"),
     ("asset/user-assets", "用户持仓"),
     ("asset/user-universal-transfer", "用户万向划转"),
-    ("asset/query-user-universal-transfer", "查询用户万向划转历史"),
+    ("asset/function-user-universal-transfer", "查询用户万向划转历史"),
     ("asset/Toggle-BNB-Burn-On-Spot-Trade-And-Margin-Interest", "BNB抵扣开关"),
     ("asset/assets-can-convert-bnb", "获取可以转换成BNB的小额资产"),
     ("asset/dust-transfer", "小额资产转换"),
@@ -43,7 +43,7 @@ DOCS = [
     ("asset/trade-fee", "交易手续费率查询"),
     ("asset/funding-wallet", "查询资金账户"),
     ("asset/cloud-mining-payment-and-refund-history", "云算力历史记录"),
-    ("asset/query-user-delegation", "查询用户委托资金历史"),
+    ("asset/function-user-delegation", "查询用户委托资金历史"),
     ("asset/spot-delist-schedule", "查询现货下架计划"),
     ("asset/open-symbol-list", "查询即将开放币对列表"),
     ("asset/dust-convert", "小额资产兑换"),

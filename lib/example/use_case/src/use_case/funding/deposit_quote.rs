@@ -45,7 +45,7 @@ impl ReplayableChanges for DepositQuoteChanges {
     }
 }
 
-impl common_entity::ReplayableEntityChanges for DepositQuoteChanges {
+impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.updated_quote_balance
             .after
@@ -126,4 +126,3 @@ fn map_balance_error(error: BalanceV2Error) -> DepositQuoteError {
         | BalanceV2Error::StaleLsn { .. } => DepositQuoteError::ArithmeticOverflow,
     }
 }
-

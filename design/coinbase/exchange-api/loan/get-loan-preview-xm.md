@@ -75,12 +75,12 @@ paths:
       operationId: ExchangeRESTAPI_GetLoanPreviewXM
       parameters:
         - name: currency
-          in: query
+          in: function
           required: true
           schema:
             type: string
         - name: native_amount
-          in: query
+          in: function
           required: true
           schema:
             type: string

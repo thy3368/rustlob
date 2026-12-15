@@ -32,7 +32,7 @@ bitflags! {
 
 /// Represents a XDP program.
 ///
-/// This struct exposes operations to attach, detach and query a XDP program
+/// This struct exposes operations to attach, detach and function a XDP program
 #[derive(Debug)]
 pub struct Xdp<'fd> {
     fd: BorrowedFd<'fd>,

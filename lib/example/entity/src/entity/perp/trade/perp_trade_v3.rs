@@ -306,4 +306,3 @@ pub enum LiqMethod {
     Market,
     Backstop, // HLP 的 liquidator vault 接盘
 }
-

@@ -62,19 +62,19 @@ paths:
       operationId: ExchangeRESTAPI_GetAllConversions
       parameters:
         - name: profile_id
-          in: query
+          in: function
           schema:
             type: string
         - name: before
-          in: query
+          in: function
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           schema:
             type: integer
             format: int64

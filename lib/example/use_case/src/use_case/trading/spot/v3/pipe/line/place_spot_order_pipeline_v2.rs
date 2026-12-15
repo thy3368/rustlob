@@ -3,7 +3,7 @@ use std::fmt;
 
 use common_entity::{
     Entity, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent,
-    ReplayableEntityChanges,
+    ReplayableEntityChanged,
 };
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::{
@@ -61,7 +61,7 @@ pub enum PlaceSpotOrderPipelineV2Changes {
     },
 }
 
-impl ReplayableEntityChanges for PlaceSpotOrderPipelineV2Changes {
+impl ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         let (created, frozen, matched, settled, unfrozen) = match self {
             Self::Resting {
@@ -458,7 +458,7 @@ fn replace_balance_snapshot(
 
 fn next_command_index(
     start: u32,
-    changes: &impl ReplayableEntityChanges,
+    changes: &impl ReplayableEntityChanged,
 ) -> Result<u32, PlaceSpotOrderPipelineV2Error> {
     let count = u32::try_from(changes.replayable_events().len())
         .map_err(|_| invalid("command index overflow"))?;
@@ -467,7 +467,7 @@ fn next_command_index(
         .ok_or_else(|| invalid("command index overflow"))
 }
 
-fn last_position(changes: &impl ReplayableEntityChanges) -> Option<(u64, u32)> {
+fn last_position(changes: &impl ReplayableEntityChanged) -> Option<(u64, u32)> {
     changes
         .replayable_events()
         .into_iter()

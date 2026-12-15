@@ -66,7 +66,7 @@ pub struct SettleHyperliquidPerpFundingChanges {
     pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
 }
 
-impl common_entity::ReplayableEntityChanges for SettleHyperliquidPerpFundingChanges {
+impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.created_fundings
             .iter()
@@ -209,4 +209,3 @@ impl SettleHyperliquidPerpFundingUseCase {
         )?)
     }
 }
-

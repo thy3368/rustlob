@@ -77,7 +77,7 @@ paths:
       operationId: ExchangeRESTAPI_GetLoanLendingOverviewXM
       parameters:
         - name: user_id
-          in: query
+          in: function
           description: Optional, user in admin auth
           schema:
             type: string

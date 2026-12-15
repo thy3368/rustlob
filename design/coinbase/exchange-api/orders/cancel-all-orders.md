@@ -76,12 +76,12 @@ paths:
       operationId: ExchangeRESTAPI_DeleteOrders
       parameters:
         - name: profile_id
-          in: query
+          in: function
           description: Cancels orders on a specific profile
           schema:
             type: string
         - name: product_id
-          in: query
+          in: function
           description: Cancels orders on a specific product only
           schema:
             type: string

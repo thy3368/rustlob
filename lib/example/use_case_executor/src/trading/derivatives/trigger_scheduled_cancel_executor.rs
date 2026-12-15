@@ -1,4 +1,4 @@
-use common_entity::{execute_use_case_v3, ExecutionErrorV3, StateSinkV3, StateSourceV3};
+use common_entity::{ExecutionErrorV3, StateSinkV3, StateSourceV3, execute_use_case_v3};
 use example_core_use_case::{
     TriggerScheduledCancelChanges, TriggerScheduledCancelCmd, TriggerScheduledCancelError,
     TriggerScheduledCancelUseCase,

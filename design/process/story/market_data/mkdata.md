@@ -2704,7 +2704,7 @@ SELECT add_compression_policy('klines', INTERVAL '7 days');
 ### Rust服务端实现
 
 ```rust
-// src/application/query/ticker_query.rs
+// src/application/function/ticker_query.rs
 use axum::{extract::Path, Json};
 use redis::AsyncCommands;
 
@@ -3016,7 +3016,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Market data query latency is high"
+          summary: "Market data function latency is high"
           description: "P99 latency is {{ $value }}s, above 10ms"
 
       # 更新延迟过高

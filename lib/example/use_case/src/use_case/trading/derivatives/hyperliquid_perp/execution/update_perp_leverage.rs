@@ -46,7 +46,7 @@ pub struct UpdateHyperliquidPerpLeverageChanges {
     pub changed_position: UpdatedEntityPair<PerpPositionV3>,
 }
 
-impl common_entity::ReplayableEntityChanges for UpdateHyperliquidPerpLeverageChanges {
+impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         common_entity::Entity::replay_events(&self.changed_position.after)
             .iter()
@@ -141,5 +141,3 @@ fn map_position_error(error: PerpPositionV3Error) -> UpdateHyperliquidPerpLevera
         }
     }
 }
-
-

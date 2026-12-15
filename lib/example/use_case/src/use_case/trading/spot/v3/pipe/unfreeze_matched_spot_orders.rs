@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanges, UpdatedEntityEvents,
+    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::{
     BalanceV2, BalanceV2Command, OrderSide, PartyId, SpotOrderStatus, SpotOrderV7,
@@ -21,11 +21,11 @@ pub struct UnfreezeMatchedSpotOrdersPipeChanges {
     pub updated_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
 }
 
-impl ReplayableEntityChanges for UnfreezeMatchedSpotOrdersPipeChanges {
+impl ReplayableEntityChanged for UnfreezeMatchedSpotOrdersPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.updated_balances
             .iter()
-            .flat_map(ReplayableEntityChanges::replayable_events)
+            .flat_map(ReplayableEntityChanged::replayable_events)
             .collect()
     }
 }
@@ -295,7 +295,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use common_entity::fsm_v2::Fsm as FsmV2;
-    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanges, UpdatedEntityEvents};
+    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;

@@ -101,16 +101,16 @@ paths:
           schema:
             type: string
         - name: granularity
-          in: query
+          in: function
           schema:
             type: string
         - name: start
-          in: query
+          in: function
           description: Timestamp for starting range of aggregations
           schema:
             type: string
         - name: end
-          in: query
+          in: function
           description: Timestamp for ending range of aggregations
           schema:
             type: string

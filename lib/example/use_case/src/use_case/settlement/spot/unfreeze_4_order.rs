@@ -24,7 +24,7 @@ pub struct UnFreezeSpotOrderV2AfterChanges {
     pub balance_after: BalanceV2,
 }
 
-impl common_entity::ReplayableEntityChanges for UnFreezeSpotOrderV2AfterChanges {
+impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
         common_entity::Entity::replay_events(&self.balance_after)
             .iter()
@@ -105,5 +105,3 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         Ok(UnFreezeSpotOrderV2AfterChanges { balance_after })
     }
 }
-
-

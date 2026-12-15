@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, LogEntrySequencer, ReplayEventMetadata,
-    ReplayableDomainEvent, ReplayableEntityChanges, Shard, TrackDiff, UpdatedEntityEvents,
+    ReplayableDomainEvent, ReplayableEntityChanged, Shard, TrackDiff, UpdatedEntityEvents,
 };
 use example_core_entity::entity::common::common_trade::TradeBase;
 use example_core_entity::spot::{SpotTradeSettlementStatus, SpotTradeV3};
@@ -45,7 +45,7 @@ pub enum MatchSpotOrderPipeChanges {
     },
 }
 
-impl ReplayableEntityChanges for MatchSpotOrderPipeChanges {
+impl ReplayableEntityChanged for MatchSpotOrderPipeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         let (taker, makers, trades) = match self {
             Self::Resting => return Vec::new(),

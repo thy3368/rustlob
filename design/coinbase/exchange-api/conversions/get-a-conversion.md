@@ -67,7 +67,7 @@ paths:
           schema:
             type: string
         - name: profile_id
-          in: query
+          in: function
           schema:
             type: string
       responses:

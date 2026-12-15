@@ -76,7 +76,7 @@ paths:
       operationId: ExchangeRESTAPI_GetLoans
       parameters:
         - name: ids
-          in: query
+          in: function
           schema:
             type: string
       responses:

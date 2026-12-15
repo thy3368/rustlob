@@ -1,4 +1,4 @@
-use common_entity::{DomainReadModel, QueryUseCase};
+use common_entity::{ReadModel, Function};
 use thiserror::Error;
 
 use crate::{
@@ -22,7 +22,7 @@ pub enum QueryHyperliquidPerpOrderDetailReadModel {
     Found(HyperliquidPerpOrder),
 }
 
-impl DomainReadModel for QueryHyperliquidPerpOrderDetailReadModel {}
+impl ReadModel for QueryHyperliquidPerpOrderDetailReadModel {}
 
 /// Hyperliquid perp 委托单详情查询的业务返回视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub enum QueryHyperliquidPerpOrderDetailError {
     #[error("order was not found")]
     OrderNotFound,
     /// 订单不属于当前查询账户。
-    #[error("order does not belong to query party")]
+    #[error("order does not belong to function party")]
     NotOrderOwner,
     /// 读模型和订单执行状态不一致。
     #[error("order state is inconsistent")]
@@ -67,7 +67,7 @@ pub enum QueryHyperliquidPerpOrderDetailError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QueryHyperliquidPerpOrderDetailUseCase;
 
-impl QueryUseCase<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDetailReadModel>
+impl Function<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDetailReadModel>
     for QueryHyperliquidPerpOrderDetailUseCase
 {
     type Output = HyperliquidPerpOrderDetailView;
@@ -122,7 +122,7 @@ impl QueryUseCase<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDeta
 mod compute_query_tests {
     use std::convert::Infallible;
 
-    use common_entity::{QueryExecutionError, QueryExecutor, ReadModelSource};
+    use common_entity::{QueryExecutionError, FunctionExecutor, ReadModelSource};
 
     use super::*;
 
@@ -194,7 +194,7 @@ mod compute_query_tests {
     #[test]
     fn not_found_is_a_business_rejection() {
         assert_eq!(
-            QueryExecutor.execute(
+            FunctionExecutor.execute(
                 &query(),
                 &NotFoundSource,
                 &QueryHyperliquidPerpOrderDetailUseCase,

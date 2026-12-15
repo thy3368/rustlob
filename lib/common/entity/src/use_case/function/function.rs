@@ -1,9 +1,9 @@
-use crate::DomainReadModel;
+use crate::ReadModel;
 
 /// 从已加载领域读模型计算查询业务结果的 core use case。
-pub trait QueryUseCase<Q, R>: Send + Sync
+pub trait Function<Q, R>: Send + Sync
 where
-    R: DomainReadModel,
+    R: ReadModel,
 {
     type Output;
     type Error;

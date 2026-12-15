@@ -1,5 +1,5 @@
 use common_entity::{
-    ExecutionErrorV3, LogAttr, LogEntry, LogEntrySequencer, ReplayableEntityChanges, Shard,
+    ExecutionErrorV3, LogAttr, LogEntry, LogEntrySequencer, ReplayableEntityChanged, Shard,
 };
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
@@ -124,7 +124,7 @@ pub struct SpotBlockExecutionV3 {
     pub command_results: Vec<SpotBlockCommandExecutionV3>,
 }
 
-impl ReplayableEntityChanges for SpotBlockExecutionV3 {
+impl ReplayableEntityChanged for SpotBlockExecutionV3 {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
         self.command_results
             .iter()

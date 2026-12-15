@@ -111,7 +111,7 @@ paths:
           schema:
             type: string
         - name: start_date
-          in: query
+          in: function
           description: >-
             Search by minimum posted date time and is inclusive of time
             provided. Valid formats are either RFC3339, date or date time and
@@ -119,7 +119,7 @@ paths:
           schema:
             type: string
         - name: end_date
-          in: query
+          in: function
           description: >-
             Search by maximum posted date time and is inclusive of time
             provided. Valid formats are either RFC3339, date or date time and
@@ -127,24 +127,24 @@ paths:
           schema:
             type: string
         - name: before
-          in: query
+          in: function
           description: Used for pagination. Sets start cursor to `before` id.
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           description: Used for pagination. Sets end cursor to `after` id.
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           description: Limit on number of results to return.
           schema:
             type: integer
             format: int64
             default: 100
         - name: profile_id
-          in: query
+          in: function
           schema:
             type: string
       responses:

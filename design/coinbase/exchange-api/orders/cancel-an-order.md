@@ -97,12 +97,12 @@ paths:
           schema:
             type: string
         - name: profile_id
-          in: query
+          in: function
           description: Cancels orders on a specific profile
           schema:
             type: string
         - name: product_id
-          in: query
+          in: function
           description: Optional product id of order
           schema:
             type: string

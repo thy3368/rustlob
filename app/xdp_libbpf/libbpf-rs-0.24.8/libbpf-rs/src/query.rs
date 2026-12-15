@@ -2,7 +2,7 @@
 //!
 //! For example, to list the name of every bpf program running on the system:
 //! ```
-//! use libbpf_rs::query::ProgInfoIter;
+//! use libbpf_rs::function::ProgInfoIter;
 //!
 //! let mut iter = ProgInfoIter::default();
 //! for prog in iter {
@@ -164,7 +164,7 @@ pub struct ProgInfoIter {
     opts: ProgInfoQueryOptions,
 }
 
-/// Options to query the program info currently loaded
+/// Options to function the program info currently loaded
 #[derive(Clone, Default, Debug)]
 pub struct ProgInfoQueryOptions {
     /// Include the vector of bpf instructions in the result
@@ -188,7 +188,7 @@ pub struct ProgInfoQueryOptions {
 }
 
 impl ProgInfoIter {
-    /// Generate an iter from more specific query options
+    /// Generate an iter from more specific function options
     pub fn with_query_opts(opts: ProgInfoQueryOptions) -> Self {
         Self {
             opts,
@@ -252,7 +252,7 @@ impl ProgInfoQueryOptions {
         self
     }
 
-    /// Include everything there is in the query results
+    /// Include everything there is in the function results
     pub fn include_all(self) -> Self {
         Self {
             include_xlated_prog_insns: true,

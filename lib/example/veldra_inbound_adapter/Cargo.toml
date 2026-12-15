@@ -14,6 +14,7 @@ example_core_use_case = { path = "../use_case" }
 use_case_executor = { path = "../use_case_executor" }
 example_outbound_adapter = { path = "../outbound_adapter" }
 futures-util = "0.3"
+monoio = { version = "0.2", features = ["macros"] }
 rust_decimal = "1.41"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

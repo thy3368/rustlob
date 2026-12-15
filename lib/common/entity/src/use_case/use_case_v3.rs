@@ -5,14 +5,15 @@
 
 use std::fmt::Debug;
 
-use crate::{LogAttr, ReplayableEntityChanges};
+use crate::{LogAttr, ReplayableEntityChanged};
 
 /// 根据 command 与 authoritative state 推导 after truth 的 use case 契约。
 pub trait UseCaseV3: Clone + Debug + Send + Sync {
     type Command: LogAttr;
     type StateGiven;
     type Error;
-    type StateChanged: ReplayableEntityChanges;
+    ///todo 好像可以优化
+    type StateChanged: ReplayableEntityChanged;
 
     fn check_command(&self, _cmd: &Self::Command) -> Result<(), Self::Error> {
         Ok(())

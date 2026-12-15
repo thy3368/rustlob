@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+    package="veldra.exchange.v2" id="4100" version="1" semanticVersion="2.0">
+  <types>
+    <composite name="messageHeader" description="SBE standard message header">
+      <type name="blockLength" primitiveType="uint16"/>
+      <type name="templateId" primitiveType="uint16"/>
+      <type name="schemaId" primitiveType="uint16"/>
+      <type name="version" primitiveType="uint16"/>
+    </composite>
+    <composite name="groupSizeEncoding">
+      <type name="blockLength" primitiveType="uint16"/>
+      <type name="numInGroup" primitiveType="uint32"/>
+    </composite>
+    <composite name="varStringEncoding">
+      <type name="length" primitiveType="uint16" maxValue="1048576"/>
+      <type name="varData" primitiveType="uint8" length="0" characterEncoding="UTF-8"/>
+    </composite>
+  </types>
+
+  <!-- All request templates share nonce/signature metadata. Current stub execution only
+       consumes the repeating-group count, so entry blocks remain protocol-owned bytes. -->
+  <sbe:message name="AgentEnableDexAbstraction" id="1" blockLength="22"/>
+  <sbe:message name="AgentSendAsset" id="2" blockLength="22"/>
+  <sbe:message name="AgentSetAbstraction" id="3" blockLength="22"/>
+  <sbe:message name="ApproveAgent" id="4" blockLength="22"/>
+  <sbe:message name="ApproveBuilderFee" id="5" blockLength="22"/>
+  <sbe:message name="AuthorizeAqav2Role" id="6" blockLength="22"/>
+  <sbe:message name="BatchModify" id="7" blockLength="22"/>
+  <sbe:message name="CDeposit" id="8" blockLength="22"/>
+  <sbe:message name="CWithdraw" id="9" blockLength="22"/>
+  <sbe:message name="Cancel" id="10" blockLength="22"/>
+  <sbe:message name="CancelByCloid" id="11" blockLength="22"/>
+  <sbe:message name="ClaimRewards" id="12" blockLength="22"/>
+  <sbe:message name="Hip3LiquidatorTransfer" id="13" blockLength="22"/>
+  <sbe:message name="Modify" id="14" blockLength="22"/>
+  <sbe:message name="Noop" id="15" blockLength="22"/>
+  <sbe:message name="Order" id="16" blockLength="22"/>
+  <sbe:message name="ReserveRequestWeight" id="17" blockLength="22"/>
+  <sbe:message name="ScheduleCancel" id="18" blockLength="22"/>
+  <sbe:message name="SendAsset" id="19" blockLength="22"/>
+  <sbe:message name="SendToEvmWithData" id="20" blockLength="22"/>
+  <sbe:message name="SpotSend" id="21" blockLength="22"/>
+  <sbe:message name="TokenDelegate" id="22" blockLength="22"/>
+  <sbe:message name="TopUpIsolatedOnlyMargin" id="23" blockLength="22"/>
+  <sbe:message name="TwapCancel" id="24" blockLength="22"/>
+  <sbe:message name="TwapOrder" id="25" blockLength="22"/>
+  <sbe:message name="UpdateIsolatedMargin" id="26" blockLength="22"/>
+  <sbe:message name="UpdateLeverage" id="27" blockLength="22"/>
+  <sbe:message name="UsdClassTransfer" id="28" blockLength="22"/>
+  <sbe:message name="UsdSend" id="29" blockLength="22"/>
+  <sbe:message name="UserDexAbstraction" id="30" blockLength="22"/>
+  <sbe:message name="UserOutcome" id="31" blockLength="22"/>
+  <sbe:message name="UserSetAbstraction" id="32" blockLength="22"/>
+  <sbe:message name="ValidatorL1Stream" id="33" blockLength="22"/>
+  <sbe:message name="VaultTransfer" id="34" blockLength="22"/>
+  <sbe:message name="Withdraw3" id="35" blockLength="22"/>
+  <sbe:message name="DefaultResponse" id="101" blockLength="0"/>
+  <sbe:message name="OrderResponse" id="102" blockLength="0">
+    <group name="statuses" id="1" dimensionType="groupSizeEncoding">
+      <field name="kind" id="1" type="uint8" description="0=resting, 1=filled, 2=error"/>
+      <field name="oid" id="2" type="uint64" presence="optional" nullValue="18446744073709551615"/>
+      <data name="totalSz" id="3" type="varStringEncoding"/>
+      <data name="avgPx" id="4" type="varStringEncoding"/>
+      <data name="error" id="5" type="varStringEncoding"/>
+    </group>
+  </sbe:message>
+  <sbe:message name="CancelResponse" id="103" blockLength="0">
+    <group name="statuses" id="1" dimensionType="groupSizeEncoding">
+      <field name="kind" id="1" type="uint8" description="0=success, 1=error"/>
+      <data name="value" id="2" type="varStringEncoding"/>
+    </group>
+  </sbe:message>
+  <sbe:message name="TwapCancelResponse" id="104" blockLength="0">
+    <data name="error" id="1" type="varStringEncoding"/>
+  </sbe:message>
+  <sbe:message name="TwapOrderResponse" id="105" blockLength="0">
+    <data name="error" id="1" type="varStringEncoding"/>
+  </sbe:message>
+  <sbe:message name="ErrorResponse" id="106" blockLength="0">
+    <data name="error" id="1" type="varStringEncoding"/>
+  </sbe:message>
+</sbe:messageSchema>

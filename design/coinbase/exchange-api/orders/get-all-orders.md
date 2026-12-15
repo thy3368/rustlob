@@ -106,17 +106,17 @@ paths:
       operationId: ExchangeRESTAPI_GetOrders
       parameters:
         - name: profile_id
-          in: query
+          in: function
           description: Filter results by a specific profile_id
           schema:
             type: string
         - name: product_id
-          in: query
+          in: function
           description: Filter results by a specific product_id
           schema:
             type: string
         - name: sortedBy
-          in: query
+          in: function
           description: Sort criteria for results.
           schema:
             type: string
@@ -129,7 +129,7 @@ paths:
               - side
               - type
         - name: sorting
-          in: query
+          in: function
           description: Ascending or descending order, by `sortedBy`
           schema:
             type: string
@@ -138,29 +138,29 @@ paths:
               - desc
               - asc
         - name: start_date
-          in: query
+          in: function
           description: Filter results by minimum posted date
           schema:
             type: string
             format: date-time
         - name: end_date
-          in: query
+          in: function
           description: Filter results by maximum posted date
           schema:
             type: string
             format: date-time
         - name: before
-          in: query
+          in: function
           description: Used for pagination. Sets start cursor to `before` date.
           schema:
             type: string
         - name: after
-          in: query
+          in: function
           description: Used for pagination. Sets end cursor to `after` date.
           schema:
             type: string
         - name: limit
-          in: query
+          in: function
           description: Limit on number of results to return.
           required: true
           schema:
@@ -168,7 +168,7 @@ paths:
             format: int64
             default: 100
         - name: status
-          in: query
+          in: function
           description: Array with order statuses to filter by.
           required: true
           style: form
@@ -186,7 +186,7 @@ paths:
                 - received
                 - all
         - name: market_type
-          in: query
+          in: function
           description: Market type which the order was traded in.
           schema:
             type: string

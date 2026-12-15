@@ -1,4 +1,4 @@
-use common_entity::{DomainReadModel, QueryUseCase};
+use common_entity::{ReadModel, Function};
 use thiserror::Error;
 
 use crate::{
@@ -22,7 +22,7 @@ pub struct QueryHyperliquidPerpOpenOrdersReadModel {
     pub orders: Vec<HyperliquidPerpOrder>,
 }
 
-impl DomainReadModel for QueryHyperliquidPerpOpenOrdersReadModel {}
+impl ReadModel for QueryHyperliquidPerpOpenOrdersReadModel {}
 
 /// 单条 Hyperliquid perp 开放委托单的业务视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,7 +54,7 @@ pub enum QueryHyperliquidPerpOpenOrdersError {
     #[error("symbol must not be empty")]
     InvalidSymbol,
     /// 订单不属于当前查询账户。
-    #[error("order {order_id} does not belong to query party")]
+    #[error("order {order_id} does not belong to function party")]
     OrderNotOwned { order_id: u64 },
     /// 读模型中包含非开放状态的订单。
     #[error("order {order_id} is not open; actual status is {status:?}")]
@@ -63,7 +63,7 @@ pub enum QueryHyperliquidPerpOpenOrdersError {
         status: HyperliquidPerpOrderStatus,
     },
     /// 读模型中包含不符合 symbol 过滤的订单。
-    #[error("order {order_id} does not match query filter")]
+    #[error("order {order_id} does not match function filter")]
     OrderFilterMismatch { order_id: u64 },
     /// 读模型中的订单执行状态不一致。
     #[error("order {order_id} state is inconsistent")]
@@ -74,7 +74,7 @@ pub enum QueryHyperliquidPerpOpenOrdersError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QueryHyperliquidPerpOpenOrdersUseCase;
 
-impl QueryUseCase<QueryHyperliquidPerpOpenOrders, QueryHyperliquidPerpOpenOrdersReadModel>
+impl Function<QueryHyperliquidPerpOpenOrders, QueryHyperliquidPerpOpenOrdersReadModel>
     for QueryHyperliquidPerpOpenOrdersUseCase
 {
     type Output = Vec<HyperliquidPerpOpenOrderView>;
