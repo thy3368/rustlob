@@ -88,11 +88,12 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
         let balance_after = transition_balance(
             &given_state.balance,
@@ -102,6 +103,7 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
                 amount: requirement.amount(),
             },
         )?;
-        Ok(UnFreezeSpotOrderV2AfterChanges { balance_after })
+        *state_changed = UnFreezeSpotOrderV2AfterChanges { balance_after };
+        Ok(())
     }
 }

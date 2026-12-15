@@ -95,26 +95,32 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let before = state.position.clone();
-        let command = LogEntrySequencer::derive_at(
-            cmd,
-            0,
-            PerpPositionV3Event::LeverageUpdated {
-                leverage: cmd.leverage,
-                margin_mode: cmd.margin_mode,
-                logical_ts: cmd.logical_ts(),
-                lsn: cmd.lsn(),
-            },
-        );
-        let after = crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
-        Ok(UpdateHyperliquidPerpLeverageChanges {
-            changed_position: UpdatedEntityPair { before, after },
-        })
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let before = state.position.clone();
+            let command = LogEntrySequencer::derive_at(
+                cmd,
+                0,
+                PerpPositionV3Event::LeverageUpdated {
+                    leverage: cmd.leverage,
+                    margin_mode: cmd.margin_mode,
+                    logical_ts: cmd.logical_ts(),
+                    lsn: cmd.lsn(),
+                },
+            );
+            let after =
+                crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
+            Ok(UpdateHyperliquidPerpLeverageChanges {
+                changed_position: UpdatedEntityPair { before, after },
+            })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

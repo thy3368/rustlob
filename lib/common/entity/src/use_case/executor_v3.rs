@@ -48,8 +48,9 @@ pub fn execute_use_case_v3<F, S, K>(
     use_case: &F,
     command: &LogEntry<F::Command>,
     source: &S,
+    state_changed: &mut F::StateChanged,
     sink: &mut K,
-) -> Result<F::StateChanged, ExecutionErrorV3<F::Error, S::Error, K::Error>>
+) -> Result<(), ExecutionErrorV3<F::Error, S::Error, K::Error>>
 where
     F: UseCaseV3,
     S: StateSourceV3<F>,
@@ -64,14 +65,14 @@ where
     use_case
         .validate_state_given(command, &state_given)
         .map_err(ExecutionErrorV3::Business)?;
-    let state_changed = use_case
-        .compute_state_changed_only(command, &state_given)
+    use_case
+        .compute_state_changed_only_into(command, &state_given, state_changed)
         .map_err(ExecutionErrorV3::Business)?;
     let events = state_changed.replayable_events();
     validate_events(command.metadata(), &events).map_err(ExecutionErrorV3::Contract)?;
-    sink.replay(&state_changed)
+    sink.replay(state_changed)
         .map_err(ExecutionErrorV3::Replay)?;
-    Ok(state_changed)
+    Ok(())
 }
 
 fn validate_events(
@@ -143,14 +144,14 @@ mod tests {
             }
         }
 
-        fn compute_state_changed_only(
+        fn compute_state_changed_only_into(
             &self,
             _command: &LogEntry<Self::Command>,
             state: &Self::StateGiven,
-        ) -> Result<Self::StateChanged, Self::Error> {
-            Ok(Changed {
-                events: state.clone(),
-            })
+            state_changed: &mut Self::StateChanged,
+        ) -> Result<(), Self::Error> {
+            state_changed.events.clone_from(state);
+            Ok(())
         }
     }
 
@@ -217,9 +218,16 @@ mod tests {
             events: vec![event(10, 3, 20)],
         };
         let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
 
-        let changed = execute_use_case_v3(&TestUseCase, &command(false), &source, &mut sink)
-            .expect("valid execution should succeed");
+        execute_use_case_v3(
+            &TestUseCase,
+            &command(false),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect("valid execution should succeed");
 
         assert_eq!(changed.events.len(), 1);
         assert!(sink.replayed);
@@ -229,9 +237,16 @@ mod tests {
     fn business_failure_stops_before_load_and_replay() {
         let source = Source { events: vec![] };
         let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
 
-        let error = execute_use_case_v3(&TestUseCase, &command(true), &source, &mut sink)
-            .expect_err("invalid command should fail");
+        let error = execute_use_case_v3(
+            &TestUseCase,
+            &command(true),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect_err("invalid command should fail");
 
         assert_eq!(error, ExecutionErrorV3::Business(BusinessError::Rejected));
         assert!(!sink.replayed);
@@ -241,9 +256,16 @@ mod tests {
     fn rejects_empty_events() {
         let source = Source { events: vec![] };
         let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
 
-        let error = execute_use_case_v3(&TestUseCase, &command(false), &source, &mut sink)
-            .expect_err("empty events should violate the contract");
+        let error = execute_use_case_v3(
+            &TestUseCase,
+            &command(false),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect_err("empty events should violate the contract");
 
         assert_eq!(
             error,
@@ -258,9 +280,16 @@ mod tests {
             events: vec![event(11, 3, 20)],
         };
         let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
 
-        let error = execute_use_case_v3(&TestUseCase, &command(false), &source, &mut sink)
-            .expect_err("mismatched metadata should violate the contract");
+        let error = execute_use_case_v3(
+            &TestUseCase,
+            &command(false),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect_err("mismatched metadata should violate the contract");
 
         assert_eq!(
             error,
@@ -281,9 +310,16 @@ mod tests {
             events: vec![event(10, 4, 20), event(10, 3, 20)],
         };
         let mut sink = Sink::default();
+        let mut changed = Changed { events: Vec::new() };
 
-        let error = execute_use_case_v3(&TestUseCase, &command(false), &source, &mut sink)
-            .expect_err("event positions must be strictly increasing");
+        let error = execute_use_case_v3(
+            &TestUseCase,
+            &command(false),
+            &source,
+            &mut changed,
+            &mut sink,
+        )
+        .expect_err("event positions must be strictly increasing");
 
         assert_eq!(
             error,

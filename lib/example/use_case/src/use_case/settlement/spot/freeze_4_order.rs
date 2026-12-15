@@ -1,12 +1,11 @@
-use common_entity::{LogEntry, UseCaseV3};
+use common_entity::fsm_v2::Fsm;
+use common_entity::{LogEntry, LogEntrySequencer, UseCaseV3};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-use crate::support::transition_balance;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct FreezeSpotOrderV2Cmd {
@@ -48,6 +47,8 @@ pub enum FreezeSpotOrderV2Error {
     FreezeRequirement(#[from] SpotAmountConversionError),
     #[error(transparent)]
     BalanceV2(#[from] BalanceV2Error),
+    #[error("replay event buffer is unavailable")]
+    ReplayEventBufferUnavailable,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -88,20 +89,35 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
-        let balance_after = transition_balance(
-            &given_state.balance,
+        let replay_event = state_changed
+            .balance_after
+            .take_transition_event_buffer()
+            .ok_or(FreezeSpotOrderV2Error::ReplayEventBufferUnavailable)?;
+        let balance_command = LogEntrySequencer::from_metadata_with_topic(
+            0,
+            given_state.balance.partition(),
             cmd.lsn(),
             cmd.logical_ts(),
+            0,
+            String::new(),
             BalanceV2Command::Freeze {
                 amount: requirement.amount(),
             },
-        )?;
-        Ok(FreezeSpotOrderV2AfterChanges { balance_after })
+        );
+        given_state
+            .balance
+            .transition_into(
+                balance_command,
+                &mut state_changed.balance_after,
+                replay_event,
+            )
+            .map_err(Into::into)
     }
 }

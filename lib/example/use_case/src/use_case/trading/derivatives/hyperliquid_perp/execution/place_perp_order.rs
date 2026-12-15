@@ -115,6 +115,75 @@ impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
     }
 }
 
+pub(crate) fn compute_place_hyperliquid_perp_order_changes(
+    cmd: &LogEntry<PlaceHyperliquidPerpOrderCmd>,
+    state: &PlaceHyperliquidPerpOrderState,
+) -> Result<PlaceHyperliquidPerpOrderChanges, PlaceHyperliquidPerpOrderError> {
+    let intent = derive_intent(cmd.side, cmd.size, state.position.signed_size())?;
+    let (execution, tif) = match cmd.execution {
+        PlaceHyperliquidPerpOrderExecution::Limit { time_in_force, .. } => {
+            (PriceType::Limit, time_in_force)
+        }
+        PlaceHyperliquidPerpOrderExecution::Market { .. } => (PriceType::Market, OrderTif::Ioc),
+    };
+    let created_order = PerpOrderV3 {
+        replay_events: Vec::new(),
+        comon_order: OrderBase {
+            owner: cmd.party_id.clone(),
+            order_id: state.next_order_sequence,
+            symbol: cmd.symbol,
+            side: cmd.side,
+            limit_px: cmd.execution.price(),
+            size: cmd.size,
+            orig_size: cmd.size,
+            execution,
+            tif,
+            trigger: OrderTrigger::None,
+            trigger_px: None,
+            group_relation: OrderGroupRelation::Standalone,
+            is_position_tpsl: false,
+            reduce_only: cmd.reduce_only,
+            status: SpotOrderStatus::Pending,
+            buy_quote_fee_reserve_frozen: Decimal::ZERO,
+            buy_quote_fee_reserve_bps: 0,
+            buy_quote_fee_reserve_paid: Decimal::ZERO,
+            buy_quote_principal_frozen: Decimal::ZERO,
+            buy_quote_principal_paid: Decimal::ZERO,
+            buy_quote_principal_unfrozen: Decimal::ZERO,
+            buy_quote_fee_reserve_unfrozen: Decimal::ZERO,
+            sell_quote_fee_paid: Decimal::ZERO,
+            sell_base_principal_frozen: Decimal::ZERO,
+            sell_base_principal_unfrozen: Decimal::ZERO,
+            cloid: cmd.cloid.clone(),
+            created_at: cmd.logical_ts(),
+            updated_at: cmd.logical_ts(),
+            lsn: 0,
+        },
+        reduce_only: cmd.reduce_only,
+        is_liquidation: cmd.liquidation_id.is_some(),
+    };
+    let updated_margin_balance = if matches!(intent, PlaceIntent::Open | PlaceIntent::Increase)
+        && !cmd.reduce_only
+    {
+        let amount = required_margin(cmd.size, cmd.execution.price(), state.position.leverage())?;
+        let before = state.margin_balance.clone();
+        let after = transition_balance(
+            &before,
+            cmd.lsn(),
+            cmd.logical_ts(),
+            BalanceV2Command::Freeze { amount },
+        )
+        .map_err(map_balance_error)?;
+        Some(UpdatedEntityPair { before, after })
+    } else {
+        None
+    };
+    Ok(PlaceHyperliquidPerpOrderChanges {
+        created_order,
+        updated_margin_balance,
+    })
+}
+
 impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
     type Command = PlaceHyperliquidPerpOrderCmd;
     type StateGiven = PlaceHyperliquidPerpOrderState;
@@ -164,74 +233,15 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let intent = derive_intent(cmd.side, cmd.size, state.position.signed_size())?;
-        let (execution, tif) = match cmd.execution {
-            PlaceHyperliquidPerpOrderExecution::Limit { time_in_force, .. } => {
-                (PriceType::Limit, time_in_force)
-            }
-            PlaceHyperliquidPerpOrderExecution::Market { .. } => (PriceType::Market, OrderTif::Ioc),
-        };
-        let created_order = PerpOrderV3 {
-            replay_events: Vec::new(),
-            comon_order: OrderBase {
-                owner: cmd.party_id.clone(),
-                order_id: state.next_order_sequence,
-                symbol: cmd.symbol,
-                side: cmd.side,
-                limit_px: cmd.execution.price(),
-                size: cmd.size,
-                orig_size: cmd.size,
-                execution,
-                tif,
-                trigger: OrderTrigger::None,
-                trigger_px: None,
-                group_relation: OrderGroupRelation::Standalone,
-                is_position_tpsl: false,
-                reduce_only: cmd.reduce_only,
-                status: SpotOrderStatus::Pending,
-                buy_quote_fee_reserve_frozen: Decimal::ZERO,
-                buy_quote_fee_reserve_bps: 0,
-                buy_quote_fee_reserve_paid: Decimal::ZERO,
-                buy_quote_principal_frozen: Decimal::ZERO,
-                buy_quote_principal_paid: Decimal::ZERO,
-                buy_quote_principal_unfrozen: Decimal::ZERO,
-                buy_quote_fee_reserve_unfrozen: Decimal::ZERO,
-                sell_quote_fee_paid: Decimal::ZERO,
-                sell_base_principal_frozen: Decimal::ZERO,
-                sell_base_principal_unfrozen: Decimal::ZERO,
-                cloid: cmd.cloid.clone(),
-                created_at: cmd.logical_ts(),
-                updated_at: cmd.logical_ts(),
-                lsn: 0,
-            },
-            reduce_only: cmd.reduce_only,
-            is_liquidation: cmd.liquidation_id.is_some(),
-        };
-        let updated_margin_balance =
-            if matches!(intent, PlaceIntent::Open | PlaceIntent::Increase) && !cmd.reduce_only {
-                let amount =
-                    required_margin(cmd.size, cmd.execution.price(), state.position.leverage())?;
-                let before = state.margin_balance.clone();
-                let after = transition_balance(
-                    &before,
-                    cmd.lsn(),
-                    cmd.logical_ts(),
-                    BalanceV2Command::Freeze { amount },
-                )
-                .map_err(map_balance_error)?;
-                Some(UpdatedEntityPair { before, after })
-            } else {
-                None
-            };
-        Ok(PlaceHyperliquidPerpOrderChanges {
-            created_order,
-            updated_margin_balance,
-        })
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

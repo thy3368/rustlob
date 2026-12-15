@@ -4,7 +4,7 @@ pub mod unfreeze_and_pay_4_trade;
 
 pub use freeze_4_order::{
     Freeze4SpotOrderV2UseCase, FreezeSpotOrderV2AfterChanges, FreezeSpotOrderV2Cmd,
-    FreezeSpotOrderV2Error, FreezeSpotOrderV2PreparedStateChanged, FreezeSpotOrderV2State,
+    FreezeSpotOrderV2Error, FreezeSpotOrderV2State,
 };
 pub use unfreeze_and_pay_4_trade::{
     UnFreeze4SpotOrderV2UseCase, UnFreezeSpotOrderV2AfterChanges, UnFreezeSpotOrderV2Cmd,

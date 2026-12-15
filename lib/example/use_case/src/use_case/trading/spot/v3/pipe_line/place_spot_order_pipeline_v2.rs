@@ -52,19 +52,24 @@ impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
         )
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        place_spot_order_pipeline_v2(
-            cmd.clone(),
-            &state.maker_orders,
-            &state.base_balances,
-            &state.quote_balances,
-            state.trade_id_start,
-            state.maker_fee_bps,
-            state.taker_fee_bps,
-        )
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            place_spot_order_pipeline_v2(
+                cmd.clone(),
+                &state.maker_orders,
+                &state.base_balances,
+                &state.quote_balances,
+                state.trade_id_start,
+                state.maker_fee_bps,
+                state.taker_fee_bps,
+            )
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }

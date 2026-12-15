@@ -100,24 +100,29 @@ impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let before = state.scheduled_cancel.clone();
-        let mut after = before.clone();
-        let replaced_cancel_at_ms = after.replace(cmd.cancel_at_ms, cmd.now_ms)?;
-        let mut changed = ScheduleHyperliquidCancelChanges {
-            changed_schedule: UpdatedEntityPair { before, after },
-            replaced_cancel_at_ms,
-            events: Vec::new(),
-        };
-        changed.events = match changed.to_replayable_events(cmd.metadata()) {
-            Ok(events) => events,
-            Err(EntityError::NoChangesDetected) => Vec::new(),
-            Err(error) => return Err(error.into()),
-        };
-        Ok(changed)
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let before = state.scheduled_cancel.clone();
+            let mut after = before.clone();
+            let replaced_cancel_at_ms = after.replace(cmd.cancel_at_ms, cmd.now_ms)?;
+            let mut changed = ScheduleHyperliquidCancelChanges {
+                changed_schedule: UpdatedEntityPair { before, after },
+                replaced_cancel_at_ms,
+                events: Vec::new(),
+            };
+            changed.events = match changed.to_replayable_events(cmd.metadata()) {
+                Ok(events) => events,
+                Err(EntityError::NoChangesDetected) => Vec::new(),
+                Err(error) => return Err(error.into()),
+            };
+            Ok(changed)
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }

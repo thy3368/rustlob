@@ -167,28 +167,33 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let fundings = self.generate_fundings(cmd, state)?;
-        let output = settle_user_funding_batch(
-            &fundings,
-            &state.positions,
-            &state.margin_balances,
-            cmd.settled_at,
-            cmd.lsn(),
-        )?;
-        Ok(SettleHyperliquidPerpFundingChanges {
-            created_fundings: output
-                .changed_fundings
-                .into_iter()
-                .map(|pair| pair.after)
-                .collect(),
-            changed_positions: output.changed_positions,
-            changed_margin_balances: output.changed_balances,
-        })
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let fundings = self.generate_fundings(cmd, state)?;
+            let output = settle_user_funding_batch(
+                &fundings,
+                &state.positions,
+                &state.margin_balances,
+                cmd.settled_at,
+                cmd.lsn(),
+            )?;
+            Ok(SettleHyperliquidPerpFundingChanges {
+                created_fundings: output
+                    .changed_fundings
+                    .into_iter()
+                    .map(|pair| pair.after)
+                    .collect(),
+                changed_positions: output.changed_positions,
+                changed_margin_balances: output.changed_balances,
+            })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

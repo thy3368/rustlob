@@ -220,69 +220,74 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let amounts = given_state.trade.settlement_amounts()?;
-        let trade_command = LogEntrySequencer::from_metadata_with_topic(
-            0,
-            given_state.trade.partition(),
-            cmd.lsn(),
-            cmd.logical_ts(),
-            cmd.request_id(),
-            String::new(),
-            SpotTradeV3Command::Settle,
-        );
-        let trade_after = crate::support::transition_fsm(&given_state.trade, trade_command)
-            .map_err(|_| UnFreezeSpotOrderV2Error::DuplicateSettlement)?;
-        let mut buyer_base_balance_after = given_state.buyer_base_balance.clone();
-        let mut buyer_quote_balance_after = given_state.buyer_quote_balance.clone();
-        let mut seller_base_balance_after = given_state.seller_base_balance.clone();
-        let mut seller_quote_balance_after = given_state.seller_quote_balance.clone();
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let amounts = given_state.trade.settlement_amounts()?;
+            let trade_command = LogEntrySequencer::from_metadata_with_topic(
+                0,
+                given_state.trade.partition(),
+                cmd.lsn(),
+                cmd.logical_ts(),
+                cmd.request_id(),
+                String::new(),
+                SpotTradeV3Command::Settle,
+            );
+            let trade_after = crate::support::transition_fsm(&given_state.trade, trade_command)
+                .map_err(|_| UnFreezeSpotOrderV2Error::DuplicateSettlement)?;
+            let mut buyer_base_balance_after = given_state.buyer_base_balance.clone();
+            let mut buyer_quote_balance_after = given_state.buyer_quote_balance.clone();
+            let mut seller_base_balance_after = given_state.seller_base_balance.clone();
+            let mut seller_quote_balance_after = given_state.seller_quote_balance.clone();
 
-        buyer_quote_balance_after = transition_balance(
-            &buyer_quote_balance_after,
-            cmd.lsn(),
-            cmd.logical_ts(),
-            BalanceV2Command::DebitFrozen {
-                amount: amounts.buyer_quote_payment,
-            },
-        )?;
-        buyer_base_balance_after = transition_balance(
-            &buyer_base_balance_after,
-            cmd.lsn(),
-            cmd.logical_ts(),
-            BalanceV2Command::CreditAvailable {
-                amount: amounts.base_amount,
-            },
-        )?;
-        seller_base_balance_after = transition_balance(
-            &seller_base_balance_after,
-            cmd.lsn(),
-            cmd.logical_ts(),
-            BalanceV2Command::DebitFrozen {
-                amount: amounts.base_amount,
-            },
-        )?;
-        if amounts.seller_quote_receipt > rust_decimal::Decimal::ZERO {
-            seller_quote_balance_after = transition_balance(
-                &seller_quote_balance_after,
+            buyer_quote_balance_after = transition_balance(
+                &buyer_quote_balance_after,
+                cmd.lsn(),
+                cmd.logical_ts(),
+                BalanceV2Command::DebitFrozen {
+                    amount: amounts.buyer_quote_payment,
+                },
+            )?;
+            buyer_base_balance_after = transition_balance(
+                &buyer_base_balance_after,
                 cmd.lsn(),
                 cmd.logical_ts(),
                 BalanceV2Command::CreditAvailable {
-                    amount: amounts.seller_quote_receipt,
+                    amount: amounts.base_amount,
                 },
             )?;
-        }
+            seller_base_balance_after = transition_balance(
+                &seller_base_balance_after,
+                cmd.lsn(),
+                cmd.logical_ts(),
+                BalanceV2Command::DebitFrozen {
+                    amount: amounts.base_amount,
+                },
+            )?;
+            if amounts.seller_quote_receipt > rust_decimal::Decimal::ZERO {
+                seller_quote_balance_after = transition_balance(
+                    &seller_quote_balance_after,
+                    cmd.lsn(),
+                    cmd.logical_ts(),
+                    BalanceV2Command::CreditAvailable {
+                        amount: amounts.seller_quote_receipt,
+                    },
+                )?;
+            }
 
-        Ok(UnFreezeSpotOrderV2AfterChanges {
-            trade_after,
-            buyer_base_balance_after,
-            buyer_quote_balance_after,
-            seller_base_balance_after,
-            seller_quote_balance_after,
-        })
+            Ok(UnFreezeSpotOrderV2AfterChanges {
+                trade_after,
+                buyer_base_balance_after,
+                buyer_quote_balance_after,
+                seller_base_balance_after,
+                seller_quote_balance_after,
+            })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }

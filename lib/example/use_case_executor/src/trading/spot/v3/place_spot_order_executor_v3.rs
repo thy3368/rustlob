@@ -13,26 +13,34 @@ type PlaceSpotOrderExecutionError<SourceError, SinkError> =
 pub fn execute_place_spot_order_v3_with_outbound<S, K>(
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     source: &S,
+    state_changed: &mut PlaceSpotOrderPipelineV2Changes,
     sink: &mut K,
-) -> Result<PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderExecutionError<S::Error, K::Error>>
+) -> Result<(), PlaceSpotOrderExecutionError<S::Error, K::Error>>
 where
     S: StateSourceV3<PlaceSpotOrderPipelineV2UseCase>,
     K: StateSinkV3<PlaceSpotOrderPipelineV2UseCase>,
 {
-    execute_use_case_v3(&PlaceSpotOrderPipelineV2UseCase, command, source, sink)
+    execute_use_case_v3(
+        &PlaceSpotOrderPipelineV2UseCase,
+        command,
+        source,
+        state_changed,
+        sink,
+    )
 }
 
 /// 在 build-block 投影上直接执行完整现货下单 pipeline。
 pub fn execute_place_spot_order_v3(
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     source: &State4BuildBlock,
+    state_changed: &mut PlaceSpotOrderPipelineV2Changes,
     sink: &mut State4BuildBlock,
 ) -> Result<
-    PlaceSpotOrderPipelineV2Changes,
+    (),
     PlaceSpotOrderExecutionError<
         <State4BuildBlock as StateSourceV3<PlaceSpotOrderPipelineV2UseCase>>::Error,
         <State4BuildBlock as StateSinkV3<PlaceSpotOrderPipelineV2UseCase>>::Error,
     >,
 > {
-    execute_place_spot_order_v3_with_outbound(command, source, sink)
+    execute_place_spot_order_v3_with_outbound(command, source, state_changed, sink)
 }

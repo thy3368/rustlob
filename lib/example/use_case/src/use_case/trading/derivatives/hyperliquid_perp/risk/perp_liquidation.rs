@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::{
     PlaceHyperliquidPerpOrderChanges, PlaceHyperliquidPerpOrderCmd, PlaceHyperliquidPerpOrderError,
-    PlaceHyperliquidPerpOrderExecution, PlaceHyperliquidPerpOrderUseCase,
+    PlaceHyperliquidPerpOrderExecution,
 };
 
 /// 创建委托所需的完整事实；价格和数量按 Decimal 精确解析，不舍入。
@@ -65,75 +65,82 @@ impl UseCaseV3 for PerpLiquidation {
     type Error = LiquidationError;
     type StateChanged = PlaceOnlySpotOrderV3AfterChanges;
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let clearinghouse_state = &given_state.clearinghouse_state;
-        if cmd.liquidation_id.is_empty()
-            || cmd.maintenance_margin_rate.is_sign_negative()
-            || cmd.mark_prices.values().any(|p| !p.is_sign_positive())
-        {
-            return Err(LiquidationError::InvalidCommand);
-        }
-        if cmd.logical_ts() < clearinghouse_state.snapshot_at() {
-            return Err(LiquidationError::StaleSnapshot);
-        }
-        let equity = clearinghouse_state.equity();
-        let mm = clearinghouse_state.maintenance_margin_required();
-        if equity <= rust_decimal::Decimal::ZERO {
-            return Ok(PlaceOnlySpotOrderV3AfterChanges::Adl {
-                liquidation_id: cmd.liquidation_id.clone(),
-            });
-        }
-        if equity * rust_decimal::Decimal::from(3) < mm * rust_decimal::Decimal::from(2) {
-            return Ok(PlaceOnlySpotOrderV3AfterChanges::Backstop {
-                liquidation_id: cmd.liquidation_id.clone(),
-            });
-        }
-        if equity <= mm {
-            let mut orders = Vec::new();
-            for (symbol, state) in &given_state.order_states {
-                let position = &state.position;
-                let mark = cmd
-                    .mark_prices
-                    .get(symbol)
-                    .ok_or(LiquidationError::MissingMarkPrice)?;
-                let aggressive_price = *mark;
-                let size = position.signed_size().abs();
-                if size.is_zero() {
-                    continue;
-                }
-                let child = PlaceHyperliquidPerpOrderCmd {
-                    party_id: position.party_id().clone(),
-                    symbol: state.market_symbol,
-                    side: if position.is_short() {
-                        crate::entity::OrderSide::Buy
-                    } else {
-                        crate::entity::OrderSide::Sell
-                    },
-                    size,
-                    reduce_only: true,
-                    execution: PlaceHyperliquidPerpOrderExecution::Market { aggressive_price },
-                    cloid: None,
-                    liquidation_id: Some(cmd.liquidation_id.clone()),
-                };
-                let child_log = common_entity::LogEntrySequencer::derive(cmd, child);
-                let changes = PlaceHyperliquidPerpOrderUseCase
-                    .compute_state_changed(&child_log, state)
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let clearinghouse_state = &given_state.clearinghouse_state;
+            if cmd.liquidation_id.is_empty()
+                || cmd.maintenance_margin_rate.is_sign_negative()
+                || cmd.mark_prices.values().any(|p| !p.is_sign_positive())
+            {
+                return Err(LiquidationError::InvalidCommand);
+            }
+            if cmd.logical_ts() < clearinghouse_state.snapshot_at() {
+                return Err(LiquidationError::StaleSnapshot);
+            }
+            let equity = clearinghouse_state.equity();
+            let mm = clearinghouse_state.maintenance_margin_required();
+            if equity <= rust_decimal::Decimal::ZERO {
+                return Ok(PlaceOnlySpotOrderV3AfterChanges::Adl {
+                    liquidation_id: cmd.liquidation_id.clone(),
+                });
+            }
+            if equity * rust_decimal::Decimal::from(3) < mm * rust_decimal::Decimal::from(2) {
+                return Ok(PlaceOnlySpotOrderV3AfterChanges::Backstop {
+                    liquidation_id: cmd.liquidation_id.clone(),
+                });
+            }
+            if equity <= mm {
+                let mut orders = Vec::new();
+                for (symbol, state) in &given_state.order_states {
+                    let position = &state.position;
+                    let mark = cmd
+                        .mark_prices
+                        .get(symbol)
+                        .ok_or(LiquidationError::MissingMarkPrice)?;
+                    let aggressive_price = *mark;
+                    let size = position.signed_size().abs();
+                    if size.is_zero() {
+                        continue;
+                    }
+                    let child = PlaceHyperliquidPerpOrderCmd {
+                        party_id: position.party_id().clone(),
+                        symbol: state.market_symbol,
+                        side: if position.is_short() {
+                            crate::entity::OrderSide::Buy
+                        } else {
+                            crate::entity::OrderSide::Sell
+                        },
+                        size,
+                        reduce_only: true,
+                        execution: PlaceHyperliquidPerpOrderExecution::Market { aggressive_price },
+                        cloid: None,
+                        liquidation_id: Some(cmd.liquidation_id.clone()),
+                    };
+                    let child_log = common_entity::LogEntrySequencer::derive(cmd, child);
+                    let changes = super::super::execution::place_perp_order::compute_place_hyperliquid_perp_order_changes(
+                        &child_log,
+                        state,
+                    )
                     .map_err(|source| LiquidationError::Order {
                         symbol: symbol.clone(),
                         source,
                     })?;
-                orders.push(changes);
+                    orders.push(changes);
+                }
+                return Ok(PlaceOnlySpotOrderV3AfterChanges::Orders {
+                    liquidation_id: cmd.liquidation_id.clone(),
+                    orders,
+                });
             }
-            return Ok(PlaceOnlySpotOrderV3AfterChanges::Orders {
-                liquidation_id: cmd.liquidation_id.clone(),
-                orders,
-            });
-        }
-        Ok(PlaceOnlySpotOrderV3AfterChanges::NoAction)
+            Ok(PlaceOnlySpotOrderV3AfterChanges::NoAction)
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

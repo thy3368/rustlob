@@ -143,93 +143,98 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let schedule_before = state.scheduled_cancel.clone();
-        let mut schedule_after = schedule_before.clone();
-        let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let schedule_before = state.scheduled_cancel.clone();
+            let mut schedule_after = schedule_before.clone();
+            let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
 
-        let mut balances_after = state.spot_balances.clone();
-        let mut canceled_spot_orders = Vec::with_capacity(state.spot_orders.len());
-        for before in &state.spot_orders {
-            let command = LogEntrySequencer::from_metadata_with_topic(
-                0,
-                before.partition(),
-                cmd.lsn(),
-                cmd.logical_ts(),
-                cmd.request_id(),
-                String::new(),
-                SpotOrderV7Command::Cancel,
-            );
-            let after = crate::support::transition_fsm(before, command)?;
-            let release = after.terminal_unfreeze_delta(before)?;
-            let coin_idx = u64::from(release.currency().index());
-            let mut matching = balances_after.iter_mut().filter(|balance| {
-                balance.party_id() == &cmd.party_id && balance.coin_idx() == coin_idx
-            });
-            let balance = matching
-                .next()
-                .ok_or(TriggerScheduledCancelError::MissingSpotBalance)?;
-            if matching.next().is_some() {
-                return Err(TriggerScheduledCancelError::AmbiguousSpotBalance);
+            let mut balances_after = state.spot_balances.clone();
+            let mut canceled_spot_orders = Vec::with_capacity(state.spot_orders.len());
+            for before in &state.spot_orders {
+                let command = LogEntrySequencer::from_metadata_with_topic(
+                    0,
+                    before.partition(),
+                    cmd.lsn(),
+                    cmd.logical_ts(),
+                    cmd.request_id(),
+                    String::new(),
+                    SpotOrderV7Command::Cancel,
+                );
+                let after = crate::support::transition_fsm(before, command)?;
+                let release = after.terminal_unfreeze_delta(before)?;
+                let coin_idx = u64::from(release.currency().index());
+                let mut matching = balances_after.iter_mut().filter(|balance| {
+                    balance.party_id() == &cmd.party_id && balance.coin_idx() == coin_idx
+                });
+                let balance = matching
+                    .next()
+                    .ok_or(TriggerScheduledCancelError::MissingSpotBalance)?;
+                if matching.next().is_some() {
+                    return Err(TriggerScheduledCancelError::AmbiguousSpotBalance);
+                }
+                *balance = transition_balance(
+                    &*balance,
+                    cmd.lsn(),
+                    cmd.logical_ts(),
+                    BalanceV2Command::UnfreezeAndPay {
+                        unfreeze_amount: release.amount(),
+                        payment_amount: Decimal::ZERO,
+                    },
+                )?;
+                canceled_spot_orders.push(UpdatedEntityPair::new(before.clone(), after));
             }
-            *balance = transition_balance(
-                &*balance,
-                cmd.lsn(),
-                cmd.logical_ts(),
-                BalanceV2Command::UnfreezeAndPay {
-                    unfreeze_amount: release.amount(),
-                    payment_amount: Decimal::ZERO,
-                },
-            )?;
-            canceled_spot_orders.push(UpdatedEntityPair::new(before.clone(), after));
-        }
 
-        let changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>> = state
-            .spot_balances
-            .iter()
-            .cloned()
-            .zip(balances_after)
-            .filter(|(before, after)| before != after)
-            .map(|(before, after)| UpdatedEntityPair::new(before, after))
-            .collect();
+            let changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>> = state
+                .spot_balances
+                .iter()
+                .cloned()
+                .zip(balances_after)
+                .filter(|(before, after)| before != after)
+                .map(|(before, after)| UpdatedEntityPair::new(before, after))
+                .collect();
 
-        let mut canceled_perp_orders = Vec::with_capacity(state.perp_orders.len());
-        for before in &state.perp_orders {
-            let command_index = u32::try_from(
-                canceled_spot_orders.len()
-                    + changed_spot_balances.len()
-                    + canceled_perp_orders.len(),
-            )
-            .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
-            let command = LogEntrySequencer::derive_at(
-                cmd,
-                command_index,
-                PerpOrderV3Event::Cancel {
-                    timestamp: cmd.logical_ts(),
-                    lsn: cmd.lsn(),
-                },
-            );
-            let after = crate::support::transition_fsm(before, command)?;
-            canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
-        }
-
-        let mut changed = TriggerScheduledCancelChanges {
-            changed_schedule: UpdatedEntityPair::new(schedule_before, schedule_after),
-            canceled_spot_orders,
-            changed_spot_balances,
-            canceled_perp_orders,
-            trigger_count_today,
-            events: Vec::new(),
-        };
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
-        for (index, event) in changed.events.iter_mut().enumerate() {
-            event.command_index = u32::try_from(index)
+            let mut canceled_perp_orders = Vec::with_capacity(state.perp_orders.len());
+            for before in &state.perp_orders {
+                let command_index = u32::try_from(
+                    canceled_spot_orders.len()
+                        + changed_spot_balances.len()
+                        + canceled_perp_orders.len(),
+                )
                 .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
-        }
-        Ok(changed)
+                let command = LogEntrySequencer::derive_at(
+                    cmd,
+                    command_index,
+                    PerpOrderV3Event::Cancel {
+                        timestamp: cmd.logical_ts(),
+                        lsn: cmd.lsn(),
+                    },
+                );
+                let after = crate::support::transition_fsm(before, command)?;
+                canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
+            }
+
+            let mut changed = TriggerScheduledCancelChanges {
+                changed_schedule: UpdatedEntityPair::new(schedule_before, schedule_after),
+                canceled_spot_orders,
+                changed_spot_balances,
+                canceled_perp_orders,
+                trigger_count_today,
+                events: Vec::new(),
+            };
+            changed.events = changed.to_replayable_events(cmd.metadata())?;
+            for (index, event) in changed.events.iter_mut().enumerate() {
+                event.command_index = u32::try_from(index)
+                    .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
+            }
+            Ok(changed)
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }

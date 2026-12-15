@@ -36,16 +36,18 @@ impl UseCaseV3 for ReserveBalanceUseCase {
     type Error = ReserveBalanceError;
     type StateChanged = ReserveBalanceStateChanged;
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
         let available = state_given
             .available
             .checked_sub(cmd.amount)
             .ok_or(ReserveBalanceError::InsufficientAvailableBalance)?;
 
-        Ok(ReserveBalanceStateChanged { available })
+        *state_changed = ReserveBalanceStateChanged { available };
+        Ok(())
     }
 }

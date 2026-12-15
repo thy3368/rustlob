@@ -1,11 +1,15 @@
-use common_entity::{ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged};
+use common_entity::{
+    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged, StateSourceV3,
+};
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
-    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
+    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, place_spot_order_pipeline_v2,
 };
 use example_core_use_case::pipe_line::cancel_spot_order::{
     CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Cmd, CancelSpotOrderFsmV3Error,
+    CancelSpotOrderFsmV3UseCase,
 };
+use example_core_use_case::{PlaceSpotOrderPipelineV2UseCase, cancel_spot_order};
 use example_outbound_adapter::database::build_block_cancel_spot_order::CancelSpotOrderBuildBlockSinkError;
 use example_outbound_adapter::database::{
     CancelSpotOrderBuildBlockSourceError, PlaceSpotOrderBuildBlockSinkError,
@@ -130,7 +134,29 @@ pub fn build_block_spot_v3(
             SpotBlockCommandV2::Place(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result = execute_place_spot_order_v3(&command, state, &mut candidate);
+                let result = (|| {
+                    let given = <State4BuildBlock as StateSourceV3<
+                        PlaceSpotOrderPipelineV2UseCase,
+                    >>::load_given_state(state, &command)
+                    .map_err(ExecutionErrorV3::LoadState)?;
+                    let mut state_changed = place_spot_order_pipeline_v2(
+                        command.clone(),
+                        &given.maker_orders,
+                        &given.base_balances,
+                        &given.quote_balances,
+                        given.trade_id_start,
+                        given.maker_fee_bps,
+                        given.taker_fee_bps,
+                    )
+                    .map_err(ExecutionErrorV3::Business)?;
+                    execute_place_spot_order_v3(
+                        &command,
+                        state,
+                        &mut state_changed,
+                        &mut candidate,
+                    )?;
+                    Ok(state_changed)
+                })();
                 if result.is_ok() {
                     *state = candidate;
                 }
@@ -139,8 +165,30 @@ pub fn build_block_spot_v3(
             SpotBlockCommandV2::Cancel(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result =
-                    execute_cancel_spot_order_v3_in_build_block(&command, state, &mut candidate);
+                let result = (|| {
+                    let given = <State4BuildBlock as StateSourceV3<
+                        CancelSpotOrderFsmV3UseCase,
+                    >>::load_given_state(state, &command)
+                    .map_err(ExecutionErrorV3::LoadState)?;
+                    let mut state_changed = cancel_spot_order(
+                        &given.order,
+                        &given.balance,
+                        command.lsn(),
+                        command.logical_ts(),
+                        command.topic(),
+                        command.partition(),
+                    )
+                    .map_err(|error| {
+                        ExecutionErrorV3::Business(CancelSpotOrderFsmV3Error::from(error))
+                    })?;
+                    execute_cancel_spot_order_v3_in_build_block(
+                        &command,
+                        state,
+                        &mut state_changed,
+                        &mut candidate,
+                    )?;
+                    Ok(state_changed)
+                })();
                 if result.is_ok() {
                     *state = candidate;
                 }

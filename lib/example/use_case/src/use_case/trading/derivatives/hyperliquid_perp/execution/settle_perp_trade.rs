@@ -145,12 +145,16 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
         derive_changes(cmd, state).map(|_| ())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        derive_changes(cmd, state)
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed =
+            (|| -> Result<Self::StateChanged, Self::Error> { derive_changes(cmd, state) })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

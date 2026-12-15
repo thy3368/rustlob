@@ -79,32 +79,38 @@ impl UseCaseV3 for DepositQuoteUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let quote_balance_before = state.quote_balance.clone();
-        let command = LogEntrySequencer::from_metadata_with_topic(
-            0,
-            quote_balance_before.partition(),
-            cmd.lsn(),
-            cmd.logical_ts(),
-            cmd.request_id(),
-            quote_balance_before.party_id().to_string(),
-            BalanceV2Command::CreditAvailable {
-                amount: cmd.amount.into(),
-            },
-        );
-        let quote_balance_after = crate::support::transition_fsm(&quote_balance_before, command)
-            .map_err(map_balance_error)?;
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let quote_balance_before = state.quote_balance.clone();
+            let command = LogEntrySequencer::from_metadata_with_topic(
+                0,
+                quote_balance_before.partition(),
+                cmd.lsn(),
+                cmd.logical_ts(),
+                cmd.request_id(),
+                quote_balance_before.party_id().to_string(),
+                BalanceV2Command::CreditAvailable {
+                    amount: cmd.amount.into(),
+                },
+            );
+            let quote_balance_after =
+                crate::support::transition_fsm(&quote_balance_before, command)
+                    .map_err(map_balance_error)?;
 
-        Ok(DepositQuoteChanges {
-            updated_quote_balance: UpdatedEntityPair {
-                before: quote_balance_before,
-                after: quote_balance_after,
-            },
-        })
+            Ok(DepositQuoteChanges {
+                updated_quote_balance: UpdatedEntityPair {
+                    before: quote_balance_before,
+                    after: quote_balance_after,
+                },
+            })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

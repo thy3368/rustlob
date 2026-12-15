@@ -73,12 +73,16 @@ impl UseCaseV3 for CancelSpotOrderFsmV3UseCase {
         validate_state(cmd, state)
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        compute_changes(cmd, state)
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed =
+            (|| -> Result<Self::StateChanged, Self::Error> { compute_changes(cmd, state) })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

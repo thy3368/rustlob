@@ -122,50 +122,55 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let taker_before = state.taker_order.clone();
-        let input = MatchPerpOrderV3Input {
-            match_id: cmd.match_id,
-            maker_fee_rate: state.maker_fee_rate,
-            taker_fee_rate: state.taker_fee_rate,
-            timestamp: cmd.executed_at,
-        };
-        let (_, outcome) =
-            compute_match(&taker_before, state.maker_orders.clone(), input, cmd.lsn())?;
-        let command = LogEntrySequencer::derive_at(
-            cmd,
-            0,
-            PerpOrderV3Event::Match {
-                makers: state.maker_orders.clone(),
-                input,
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let taker_before = state.taker_order.clone();
+            let input = MatchPerpOrderV3Input {
+                match_id: cmd.match_id,
+                maker_fee_rate: state.maker_fee_rate,
+                taker_fee_rate: state.taker_fee_rate,
                 timestamp: cmd.executed_at,
-                lsn: cmd.lsn(),
-            },
-        );
-        let taker_after = crate::support::transition_fsm(&taker_before, command)?;
-        let (_, maker_orders_after, created_trades) = outcome.into_parts();
-        let updated_maker_orders = state
-            .maker_orders
-            .iter()
-            .zip(maker_orders_after)
-            .filter(|(before, after)| *before != after)
-            .map(|(before, after)| UpdatedEntityPair {
-                before: before.clone(),
-                after,
+            };
+            let (_, outcome) =
+                compute_match(&taker_before, state.maker_orders.clone(), input, cmd.lsn())?;
+            let command = LogEntrySequencer::derive_at(
+                cmd,
+                0,
+                PerpOrderV3Event::Match {
+                    makers: state.maker_orders.clone(),
+                    input,
+                    timestamp: cmd.executed_at,
+                    lsn: cmd.lsn(),
+                },
+            );
+            let taker_after = crate::support::transition_fsm(&taker_before, command)?;
+            let (_, maker_orders_after, created_trades) = outcome.into_parts();
+            let updated_maker_orders = state
+                .maker_orders
+                .iter()
+                .zip(maker_orders_after)
+                .filter(|(before, after)| *before != after)
+                .map(|(before, after)| UpdatedEntityPair {
+                    before: before.clone(),
+                    after,
+                })
+                .collect();
+            Ok(MatchHyperliquidPerpOrderChanges {
+                created_trades,
+                updated_maker_orders,
+                updated_taker_order: UpdatedEntityPair {
+                    before: taker_before,
+                    after: taker_after,
+                },
             })
-            .collect();
-        Ok(MatchHyperliquidPerpOrderChanges {
-            created_trades,
-            updated_maker_orders,
-            updated_taker_order: UpdatedEntityPair {
-                before: taker_before,
-                after: taker_after,
-            },
-        })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 

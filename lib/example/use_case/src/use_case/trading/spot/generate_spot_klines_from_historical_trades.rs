@@ -125,55 +125,60 @@ impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only(
+    fn compute_state_changed_only_into(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-    ) -> Result<Self::StateChanged, Self::Error> {
-        let mut trades: Vec<_> = state
-            .trades
-            .iter()
-            .map(|trade| &trade.comon_trade)
-            .collect();
-        trades.sort_unstable_by_key(|trade| (trade.created_at, trade.trade_id));
-        let mut buckets = BTreeMap::<u64, KlineAccumulator>::new();
-        for trade in trades {
-            let open_time_ns = (trade.created_at / cmd.interval_ns)
-                .checked_mul(cmd.interval_ns)
-                .ok_or(Self::Error::ArithmeticOverflow)?;
-            let notional = trade
-                .price
-                .checked_mul(trade.size)
-                .ok_or(Self::Error::ArithmeticOverflow)?;
-            match buckets.get_mut(&open_time_ns) {
-                Some(bucket) => bucket.add(trade, notional)?,
-                None => {
-                    buckets.insert(open_time_ns, KlineAccumulator::first(trade, notional));
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+            let mut trades: Vec<_> = state
+                .trades
+                .iter()
+                .map(|trade| &trade.comon_trade)
+                .collect();
+            trades.sort_unstable_by_key(|trade| (trade.created_at, trade.trade_id));
+            let mut buckets = BTreeMap::<u64, KlineAccumulator>::new();
+            for trade in trades {
+                let open_time_ns = (trade.created_at / cmd.interval_ns)
+                    .checked_mul(cmd.interval_ns)
+                    .ok_or(Self::Error::ArithmeticOverflow)?;
+                let notional = trade
+                    .price
+                    .checked_mul(trade.size)
+                    .ok_or(Self::Error::ArithmeticOverflow)?;
+                match buckets.get_mut(&open_time_ns) {
+                    Some(bucket) => bucket.add(trade, notional)?,
+                    None => {
+                        buckets.insert(open_time_ns, KlineAccumulator::first(trade, notional));
+                    }
                 }
             }
-        }
-        let mut created_klines = Vec::with_capacity(buckets.len());
-        for (open_time_ns, bucket) in buckets {
-            let close_time_ns = open_time_ns
-                .checked_add(cmd.interval_ns - 1)
-                .ok_or(Self::Error::ArithmeticOverflow)?;
-            created_klines.push(SpotKline::new(
-                cmd.symbol,
-                cmd.interval_ns,
-                open_time_ns,
-                close_time_ns,
-                bucket.open_price,
-                bucket.high_price,
-                bucket.low_price,
-                bucket.close_price,
-                bucket.volume_base,
-                bucket.volume_quote,
-                bucket.trade_count,
-                bucket.first_trade_id,
-                bucket.last_trade_id,
-            ));
-        }
-        Ok(GenerateSpotKlinesFromHistoricalTradesChanges { created_klines })
+            let mut created_klines = Vec::with_capacity(buckets.len());
+            for (open_time_ns, bucket) in buckets {
+                let close_time_ns = open_time_ns
+                    .checked_add(cmd.interval_ns - 1)
+                    .ok_or(Self::Error::ArithmeticOverflow)?;
+                created_klines.push(SpotKline::new(
+                    cmd.symbol,
+                    cmd.interval_ns,
+                    open_time_ns,
+                    close_time_ns,
+                    bucket.open_price,
+                    bucket.high_price,
+                    bucket.low_price,
+                    bucket.close_price,
+                    bucket.volume_base,
+                    bucket.volume_quote,
+                    bucket.trade_count,
+                    bucket.first_trade_id,
+                    bucket.last_trade_id,
+                ));
+            }
+            Ok(GenerateSpotKlinesFromHistoricalTradesChanges { created_klines })
+        })()?;
+        *state_changed = changed;
+        Ok(())
     }
 }
 
