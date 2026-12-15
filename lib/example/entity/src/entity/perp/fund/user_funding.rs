@@ -15,8 +15,6 @@ const USER_FUNDING_ENTITY_TYPE: u8 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UserFunding {
-    #[serde(default, skip)]
-    replay_events: Vec<ReplayableDomainEvent>,
     /// 本次用户资金费事实的稳定标识
     funding_id: u64,
     /// 用户
@@ -101,7 +99,6 @@ impl UserFunding {
     ) -> Self {
         let funding_rate = funding_rate.value();
         Self {
-            replay_events: Vec::new(),
             funding_id,
             party_id,
             coin,
@@ -130,7 +127,6 @@ impl UserFunding {
         version: u64,
     ) -> Self {
         Self {
-            replay_events: Vec::new(),
             funding_id,
             party_id,
             coin,
@@ -349,18 +345,6 @@ impl UserFunding {
 }
 
 impl Entity for UserFunding {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         self.funding_id
     }

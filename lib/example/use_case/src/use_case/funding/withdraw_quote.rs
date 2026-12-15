@@ -31,6 +31,7 @@ pub enum WithdrawQuoteError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WithdrawQuoteChanges {
     pub updated_quote_balance: UpdatedEntityPair<BalanceV2>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl ReplayableChanges for WithdrawQuoteChanges {
@@ -48,11 +49,7 @@ impl ReplayableChanges for WithdrawQuoteChanges {
 
 impl common_entity::ReplayableEntityChanged for WithdrawQuoteChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.updated_quote_balance
-            .after
-            .replay_events()
-            .iter()
-            .collect()
+        self.events.iter().collect()
     }
 }
 
@@ -104,8 +101,8 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
                     amount: cmd.amount.into(),
                 },
             );
-            let quote_balance_after =
-                crate::support::transition_fsm(&quote_balance_before, command)
+            let (quote_balance_after, event) =
+                crate::support::transition_fsm_with_event(&quote_balance_before, command)
                     .map_err(map_balance_error)?;
 
             Ok(WithdrawQuoteChanges {
@@ -113,6 +110,7 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
                     before: quote_balance_before,
                     after: quote_balance_after,
                 },
+                events: vec![event],
             })
         })()?;
         *state_changed = changed;

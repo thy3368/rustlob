@@ -215,9 +215,9 @@ fn transition_trades(
             trade.comon_trade.taker_party.0.to_string(),
             SpotTradeV3Command::Settle,
         );
-        let after = crate::support::transition_fsm(trade, command)
+        let (after, event) = crate::support::transition_fsm_with_event(trade, command)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        output.push(UpdatedEntityEvents::new(after, vec![event]));
     }
     Ok(output)
 }
@@ -247,9 +247,9 @@ fn transition_balances(
             balance.party_id().to_string(),
             command,
         );
-        let after = crate::support::transition_fsm(&balance, command)
+        let (after, event) = crate::support::transition_fsm_with_event(&balance, command)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        output.push(UpdatedEntityEvents::new(after, vec![event]));
     }
     Ok(output)
 }

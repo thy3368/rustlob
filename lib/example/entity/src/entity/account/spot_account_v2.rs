@@ -75,7 +75,6 @@ pub enum SpotAccountError {
 /// 这是 `Party/Place/Thing + AggregateRoot + VersionedMutable`，不承载币种余额。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpotAccount {
-    replay_events: Vec<ReplayableDomainEvent>,
     account_id: u64,
     party_id: crate::entity::common::PartyId,
     status: AccountStatus,
@@ -99,7 +98,6 @@ impl SpotAccount {
     ) -> Self {
         let operator_id = party_id.to_string();
         Self {
-            replay_events: Vec::new(),
             account_id,
             party_id,
             status,
@@ -271,18 +269,6 @@ impl SpotAccount {
 }
 
 impl Entity for SpotAccount {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         self.account_id
     }

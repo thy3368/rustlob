@@ -176,7 +176,7 @@ impl StateSinkV3<WithdrawQuoteUseCase> for MySqlWithdrawQuoteOutbound {
     type Error = WithdrawQuoteOutboundError;
 
     fn replay(&mut self, changed: &WithdrawQuoteChanges) -> Result<(), Self::Error> {
-        let events = changed.updated_quote_balance.after.replay_events();
+        let events = changed.events.as_slice();
         self.persist_events(events)?;
         self.replay_events(events)?;
         self.publish_events()

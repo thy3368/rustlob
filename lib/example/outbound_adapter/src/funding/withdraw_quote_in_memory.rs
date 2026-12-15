@@ -40,7 +40,7 @@ impl StateSinkV3<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
     fn replay(&mut self, changed: &WithdrawQuoteChanges) -> Result<(), Self::Error> {
         let mut state = self.store.lock_state()?;
         let balance = &changed.updated_quote_balance.after;
-        let events = balance.replay_events();
+        let events = changed.events.as_slice();
         state.persisted_events.extend_from_slice(events);
         state.balances.insert(
             balance_key(balance.account_id(), balance.coin_idx()),

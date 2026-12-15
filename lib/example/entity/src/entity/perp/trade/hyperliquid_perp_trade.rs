@@ -28,7 +28,6 @@ pub enum HyperliquidPerpTradeError {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HyperliquidPerpTrade {
-    replay_events: Vec<ReplayableDomainEvent>,
     pub trade_id: String,
     pub match_id: String,
     pub asset: u32,
@@ -66,7 +65,6 @@ impl HyperliquidPerpTrade {
         executed_at_ms: u64,
     ) -> Self {
         Self {
-            replay_events: Vec::new(),
             trade_id,
             match_id,
             asset,
@@ -101,7 +99,11 @@ impl HyperliquidPerpTrade {
         }
         let trade = self.trade(tu, mu, base, taker.signed_size(), maker.signed_size())?;
         let taker_pnl_before = taker.realized_pnl();
-        let (mut ta, taker_event) = taker.prepare_transition_buffers();
+        let mut ta = taker.clone();
+        let mut taker_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        taker_event
+            .field_changes
+            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
         taker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
@@ -115,10 +117,14 @@ impl HyperliquidPerpTrade {
                 },
             ),
             &mut ta,
-            taker_event,
+            &mut taker_event,
         )?;
         let maker_pnl_before = maker.realized_pnl();
-        let (mut ma, maker_event) = maker.prepare_transition_buffers();
+        let mut ma = maker.clone();
+        let mut maker_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        maker_event
+            .field_changes
+            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
         maker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
@@ -132,7 +138,7 @@ impl HyperliquidPerpTrade {
                 },
             ),
             &mut ma,
-            maker_event,
+            &mut maker_event,
         )?;
         let taker_realized_pnl = ta.realized_pnl() - taker_pnl_before;
         let maker_realized_pnl = ma.realized_pnl() - maker_pnl_before;
@@ -152,7 +158,6 @@ impl HyperliquidPerpTrade {
         ms: Decimal,
     ) -> Result<PerpTradeV3, HyperliquidPerpTradeError> {
         Ok(PerpTradeV3 {
-            replay_events: Vec::new(),
             trade_base: TradeBase {
                 trade_id: self
                     .trade_id
@@ -227,15 +232,6 @@ impl HyperliquidPerpTrade {
     }
 }
 impl Entity for HyperliquidPerpTrade {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
     fn entity_id(&self) -> u64 {
         common_entity::stable_string_entity_id(&self.trade_id)
     }

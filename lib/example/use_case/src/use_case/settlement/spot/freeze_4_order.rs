@@ -21,13 +21,12 @@ pub struct FreezeSpotOrderV2State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreezeSpotOrderV2AfterChanges {
     pub balance_after: BalanceV2,
+    pub event: common_entity::ReplayableDomainEvent,
 }
 
 impl common_entity::ReplayableEntityChanged for FreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
-        common_entity::Entity::replay_events(&self.balance_after)
-            .iter()
-            .collect()
+        vec![&self.event]
     }
 }
 
@@ -96,10 +95,7 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
-        let replay_event = state_changed
-            .balance_after
-            .take_transition_event_buffer()
-            .ok_or(FreezeSpotOrderV2Error::ReplayEventBufferUnavailable)?;
+        state_changed.event.field_changes.clear();
         let balance_command = LogEntrySequencer::from_metadata_with_topic(
             0,
             given_state.balance.partition(),
@@ -116,7 +112,7 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
             .transition_into(
                 balance_command,
                 &mut state_changed.balance_after,
-                replay_event,
+                &mut state_changed.event,
             )
             .map_err(Into::into)
     }

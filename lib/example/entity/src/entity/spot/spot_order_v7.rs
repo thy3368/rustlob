@@ -78,7 +78,6 @@ impl SpotOrderV7Command {
 pub struct SpotOrderV7 {
     order_base: OrderBase,
     command_index: u32,
-    replay_events: SmallVec<[ReplayableDomainEvent; 1]>,
 }
 
 impl SpotOrderV7 {
@@ -158,7 +157,6 @@ impl SpotOrderV7 {
         Self {
             order_base: order,
             command_index: 0,
-            replay_events: SmallVec::new(),
         }
     }
 
@@ -176,7 +174,6 @@ impl SpotOrderV7 {
                 Self {
                     order_base: child,
                     command_index: 0,
-                    replay_events: SmallVec::new(),
                 }
             })
             .collect();
@@ -192,7 +189,6 @@ impl SpotOrderV7 {
         Ok(Self {
             order_base: order,
             command_index,
-            replay_events: SmallVec::new(),
         })
     }
 
@@ -264,7 +260,6 @@ impl SpotOrderV7 {
         }
         copy_order_base_into(&self.order_base, &mut after.order_base);
         after.command_index = position.1;
-        after.replay_events.truncate(self.replay_events.len());
         let next = &mut after.order_base;
         match payload {
             SpotOrderV7Command::Create(_) => {
@@ -415,27 +410,6 @@ impl Fsm for SpotOrderV7 {
 
     fn event_type(command: &SpotOrderV7Command) -> u8 {
         command.event_type()
-    }
-
-    fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
-        let event = self.replay_events.last()?;
-        if self.replay_events.len() != 1
-            || event.domain_event_type != 0
-            || event.t != 0
-            || event.p != 0
-            || event.lsn != 0
-            || event.command_index != 0
-            || event.entity_id != 0
-            || event.entity_type != 0
-            || event.previous_lsn != 0
-            || event.previous_command_index != 0
-            || event.logical_ts != 0
-            || event.change_type != 0
-            || !event.field_changes.is_empty()
-        {
-            return None;
-        }
-        self.replay_events.pop()
     }
 
     fn derive_transition_into(
@@ -850,18 +824,6 @@ fn push_debug_change<T: PartialEq + fmt::Debug>(
 }
 
 impl Entity for SpotOrderV7 {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         self.order_base.order_id
     }

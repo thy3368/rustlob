@@ -178,6 +178,7 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/entity/benches" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/app/dapp/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/domain/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />

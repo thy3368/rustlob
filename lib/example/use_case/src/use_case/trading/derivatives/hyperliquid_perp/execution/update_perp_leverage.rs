@@ -25,6 +25,8 @@ pub struct UpdateHyperliquidPerpLeverageState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UpdateHyperliquidPerpLeverageError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
     #[error("leverage must be greater than zero")]
     InvalidLeverage,
     #[error("position does not match command user or symbol")]
@@ -43,13 +45,12 @@ pub struct UpdateHyperliquidPerpLeverageUseCase;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateHyperliquidPerpLeverageChanges {
     pub changed_position: UpdatedEntityPair<PerpPositionV3>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        common_entity::Entity::replay_events(&self.changed_position.after)
-            .iter()
-            .collect()
+        self.events.iter().collect()
     }
 }
 
@@ -101,7 +102,7 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let mut changed = (|| -> Result<Self::StateChanged, Self::Error> {
             let before = state.position.clone();
             let command = LogEntrySequencer::derive_at(
                 cmd,
@@ -117,8 +118,10 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
                 crate::support::transition_fsm(&before, command).map_err(map_position_error)?;
             Ok(UpdateHyperliquidPerpLeverageChanges {
                 changed_position: UpdatedEntityPair { before, after },
+                events: Vec::new(),
             })
         })()?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

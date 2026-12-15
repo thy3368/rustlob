@@ -29,6 +29,8 @@ pub struct SettleHyperliquidPerpTradeState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettleHyperliquidPerpTradeError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
     #[error("settlement batch id must be non-zero")]
     InvalidSettlementBatchId,
     #[error("trade ids must not be empty")]
@@ -57,24 +59,12 @@ pub struct SettleHyperliquidPerpTradeChanges {
     pub changed_positions: Vec<UpdatedEntityPair<PerpPositionV3>>,
     pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
     pub changed_trades: Vec<UpdatedEntityPair<PerpTradeV3>>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpTradeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.changed_positions
-            .iter()
-            .flat_map(|pair| common_entity::Entity::replay_events(&pair.after))
-            .chain(
-                self.changed_margin_balances
-                    .iter()
-                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
-            )
-            .chain(
-                self.changed_trades
-                    .iter()
-                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
-            )
-            .collect()
+        self.events.iter().collect()
     }
 }
 
@@ -151,8 +141,9 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed =
+        let mut changed =
             (|| -> Result<Self::StateChanged, Self::Error> { derive_changes(cmd, state) })()?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }
@@ -271,6 +262,7 @@ fn derive_changes(
         changed_positions,
         changed_margin_balances,
         changed_trades,
+        events: Vec::new(),
     })
 }
 

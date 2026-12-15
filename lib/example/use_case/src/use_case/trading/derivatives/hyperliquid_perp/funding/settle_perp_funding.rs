@@ -36,6 +36,8 @@ pub struct SettleHyperliquidPerpFundingState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettleHyperliquidPerpFundingError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
     #[error("funding batch id must be non-zero")]
     InvalidFundingBatchId,
     #[error("position ids must not be empty")]
@@ -64,24 +66,12 @@ pub struct SettleHyperliquidPerpFundingChanges {
     pub created_fundings: Vec<UserFunding>,
     pub changed_positions: Vec<UpdatedEntityPair<PerpPositionV3>>,
     pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.created_fundings
-            .iter()
-            .flat_map(common_entity::Entity::replay_events)
-            .chain(
-                self.changed_positions
-                    .iter()
-                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
-            )
-            .chain(
-                self.changed_margin_balances
-                    .iter()
-                    .flat_map(|pair| common_entity::Entity::replay_events(&pair.after)),
-            )
-            .collect()
+        self.events.iter().collect()
     }
 }
 
@@ -173,7 +163,7 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let mut changed = (|| -> Result<Self::StateChanged, Self::Error> {
             let fundings = self.generate_fundings(cmd, state)?;
             let output = settle_user_funding_batch(
                 &fundings,
@@ -190,8 +180,10 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
                     .collect(),
                 changed_positions: output.changed_positions,
                 changed_margin_balances: output.changed_balances,
+                events: Vec::new(),
             })
         })()?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

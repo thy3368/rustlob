@@ -57,6 +57,8 @@ pub struct PlaceHyperliquidPerpOrderState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlaceHyperliquidPerpOrderError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
     #[error("size must be greater than zero")]
     InvalidSize,
     #[error("price must be greater than zero")]
@@ -84,17 +86,12 @@ pub struct PlaceHyperliquidPerpOrderUseCase;
 pub struct PlaceHyperliquidPerpOrderChanges {
     pub created_order: PerpOrderV3,
     pub updated_margin_balance: Option<UpdatedEntityPair<BalanceV2>>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        let mut events: Vec<_> = common_entity::Entity::replay_events(&self.created_order)
-            .iter()
-            .collect();
-        if let Some(balance) = &self.updated_margin_balance {
-            events.extend(common_entity::Entity::replay_events(&balance.after));
-        }
-        events
+        self.events.iter().collect()
     }
 }
 
@@ -127,7 +124,6 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
         PlaceHyperliquidPerpOrderExecution::Market { .. } => (PriceType::Market, OrderTif::Ioc),
     };
     let created_order = PerpOrderV3 {
-        replay_events: Vec::new(),
         comon_order: OrderBase {
             owner: cmd.party_id.clone(),
             order_id: state.next_order_sequence,
@@ -181,6 +177,7 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
     Ok(PlaceHyperliquidPerpOrderChanges {
         created_order,
         updated_margin_balance,
+        events: Vec::new(),
     })
 }
 
@@ -239,7 +236,8 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
+        let mut changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

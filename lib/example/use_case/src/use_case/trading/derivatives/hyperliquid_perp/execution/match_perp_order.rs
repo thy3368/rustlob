@@ -29,6 +29,8 @@ pub struct MatchHyperliquidPerpOrderState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MatchHyperliquidPerpOrderError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
     #[error("taker order id and match id must be non-zero")]
     InvalidCommand,
     #[error("taker order does not match command")]
@@ -55,19 +57,12 @@ pub struct MatchHyperliquidPerpOrderChanges {
     pub created_trades: Vec<PerpTradeV3>,
     pub updated_maker_orders: Vec<UpdatedEntityPair<PerpOrderV3>>,
     pub updated_taker_order: UpdatedEntityPair<PerpOrderV3>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        let mut events = Vec::new();
-        for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.extend(common_entity::Entity::replay_events(trade));
-            events.extend(common_entity::Entity::replay_events(&maker.after));
-        }
-        events.extend(common_entity::Entity::replay_events(
-            &self.updated_taker_order.after,
-        ));
-        events
+        self.events.iter().collect()
     }
 }
 
@@ -128,7 +123,7 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let mut changed = (|| -> Result<Self::StateChanged, Self::Error> {
             let taker_before = state.taker_order.clone();
             let input = MatchPerpOrderV3Input {
                 match_id: cmd.match_id,
@@ -167,8 +162,10 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
                     before: taker_before,
                     after: taker_after,
                 },
+                events: Vec::new(),
             })
         })()?;
+        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

@@ -183,7 +183,7 @@ fn validate_changed_order(
         || before.order_base().owner != after.order_base().owner
         || before.order_base().symbol != after.order_base().symbol
         || before.order_base().side != after.order_base().side
-        || changed.after().replay_events().last().is_none_or(|event| {
+        || changed.events().last().is_none_or(|event| {
             (event.previous_lsn, event.previous_command_index)
                 != (before.lsn(), before.command_index())
         })
@@ -201,7 +201,7 @@ fn validate_match_event_metadata(
 ) -> Result<MatchEventMetadata, UnfreezeMatchedSpotOrdersError> {
     let first = changes
         .first()
-        .and_then(|change| change.after().replay_events().last())
+        .and_then(|change| change.events().last())
         .ok_or_else(|| error("matched order changes contain no event"))?;
     let mut metadata = MatchEventMetadata {
         lsn: first.lsn,
@@ -210,10 +210,7 @@ fn validate_match_event_metadata(
         topic: first.t,
         partition: first.p,
     };
-    for event in changes
-        .iter()
-        .filter_map(|change| change.after().replay_events().last())
-    {
+    for event in changes.iter().filter_map(|change| change.events().last()) {
         if event.lsn != first.lsn
             || event.logical_ts != first.logical_ts
             || event.t != first.t
@@ -278,9 +275,10 @@ fn transition_balances(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = crate::support::transition_fsm(&release.balance, command)
-            .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after));
+        let (after, event) =
+            crate::support::transition_fsm_with_event(&release.balance, command)
+                .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
+        output.push(UpdatedEntityEvents::new(after, vec![event]));
     }
     Ok(output)
 }
@@ -380,8 +378,9 @@ mod tests {
                 payment_amount: Decimal::ZERO,
             },
         );
-        let after = crate::support::transition_fsm(&before, command).expect("余额解冻应成功");
-        UpdatedEntityEvents::new(after)
+        let (after, event) =
+            crate::support::transition_fsm_with_event(&before, command).expect("余额解冻应成功");
+        UpdatedEntityEvents::new(after, vec![event])
     }
 
     #[test]

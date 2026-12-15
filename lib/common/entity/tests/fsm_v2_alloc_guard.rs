@@ -1,11 +1,9 @@
-use std::mem::{replace, size_of};
-
-use bumpalo::Bump;
 use entity::fsm_v2::Fsm;
 use entity::harness::alloc_guard::{self, Guard};
 use entity::{
     Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
-    LogEntrySequencer, ReplayFieldChange, ReplayableDomainEvent, TrackDiff, finish_update_event,
+    LogEntrySequencer, ReplayFieldChange, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
+    finish_update_event,
 };
 
 #[global_allocator]
@@ -16,29 +14,12 @@ const TRANSITION_COUNT: usize = 100;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TestEntity {
     value: u64,
-    events: Vec<ReplayableDomainEvent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Change;
 
 impl Entity for TestEntity {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.events.push(event);
-    }
-
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.events
-    }
-
-    fn clear_replay_events(&mut self) {
-        self.events.clear();
-    }
-
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.events.reserve(additional);
-    }
-
     fn entity_id(&self) -> u64 {
         1
     }
@@ -140,16 +121,12 @@ impl Fsm for TestEntity {
 #[test]
 /// 一次性把所有的mem分配完
 fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
-    let before = TestEntity {
-        value: 1,
-        events: Vec::new(),
-    };
-    let arena_capacity = size_of::<(TestEntity, ReplayableDomainEvent)>()
-        .checked_mul(TRANSITION_COUNT)
-        .expect("workspace arena capacity 应可表示");
-    let arena = Bump::with_capacity(arena_capacity);
-    let workspaces =
-        arena.alloc_slice_fill_with(TRANSITION_COUNT, |_| before.prepare_transition_buffers());
+    let before = TestEntity { value: 1 };
+    let mut workspaces: Vec<_> = (0..TRANSITION_COUNT)
+        .map(|_| {
+            UpdatedEntityEvents::preallocated(before.clone(), 1, TestEntity::MAX_FIELD_CHANGES)
+        })
+        .collect();
     let commands: Vec<LogEntry<Change>> = (0..TRANSITION_COUNT)
         .map(|_| {
             LogEntrySequencer::from_metadata_with_topic_at(
@@ -164,30 +141,26 @@ fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
             )
         })
         .collect();
-    let allocated_bytes = arena.allocated_bytes();
-
     alloc_guard::enable();
     entity::assert_zero_alloc!({
-        for ((after, replay_event), command) in workspaces.iter_mut().zip(commands) {
-            let event = replace(
-                replay_event,
-                ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-            );
-            before
-                .transition_into(command, after, event)
+        for (changes, command) in workspaces.iter_mut().zip(commands) {
+            changes
+                .transition_from(&before, command)
                 .expect("预分配 transition 应成功");
         }
     });
     alloc_guard::disable();
 
-    assert_eq!(arena.allocated_bytes(), allocated_bytes);
     assert!(
         workspaces
             .iter()
-            .all(|(after, _)| after.value == 2 && after.events.len() == 1)
+            .all(|changes| changes.after().value == 2 && changes.events().len() == 1)
     );
-    let (final_after, _) = workspaces.last().expect("最终 workspace 应存在");
-    let event = final_after.events.last().expect("最终 replay event 应保留");
+    let final_changes = workspaces.last().expect("最终 workspace 应存在");
+    let event = final_changes
+        .events()
+        .last()
+        .expect("最终 replay event 应保留");
     assert_eq!(event.domain_event_type, 7);
     assert_eq!(event.field_changes.len(), TestEntity::MAX_FIELD_CHANGES);
     assert_eq!((event.t, event.p), (4, 5));

@@ -61,7 +61,6 @@ pub struct SpotTradeV3 {
     pub settlement_status: SpotTradeSettlementStatus,
     pub lsn: u64,
     pub command_index: u32,
-    pub replay_events: Vec<ReplayableDomainEvent>,
 }
 
 impl TrackDiff for SpotTradeV3 {
@@ -132,18 +131,6 @@ impl TrackDiff for SpotTradeV3 {
 }
 
 impl Entity for SpotTradeV3 {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         self.comon_trade.trade_id
     }

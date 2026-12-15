@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3, UpdatedEntityEvents};
+use common_entity::{
+    Entity, LogEntry, ReplayableEntityChanged, StateSinkV3, StateSourceV3, UpdatedEntityEvents,
+};
 use example_core_entity::spot::SpotTradeV3;
 use example_core_entity::{BalanceV2, PartyId, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::PlaceSpotOrderPipelineV2Changes;
@@ -186,8 +188,8 @@ fn apply_pipeline_changes(
     };
 
     let taker = created.after();
-    if taker
-        .replay_events()
+    if created
+        .replayable_events()
         .first()
         .is_none_or(|event| event.previous_lsn != 0)
         || unique_order(state, taker.order_base().order_id).is_ok()
@@ -266,8 +268,8 @@ fn apply_match_changes(
                     .next_trade_id
                     .checked_add(offset)
                     .ok_or(PlaceSpotOrderBuildBlockSinkError::TradeIdOverflow)?;
-                if after
-                    .replay_events()
+                if trade
+                    .replayable_events()
                     .first()
                     .is_none_or(|event| event.previous_lsn != 0)
                     || after.comon_trade.trade_id != expected_id
@@ -323,7 +325,7 @@ fn apply_settlement_changes(
     }
     for trade in &changes.settled_trades {
         let before_id = trade.after().comon_trade.trade_id;
-        let event = trade.after().replay_events().last();
+        let event = trade.events().last();
         if event.is_none_or(|event| event.entity_id != before_id) {
             return Err(PlaceSpotOrderBuildBlockSinkError::UnexpectedChangeShape);
         }
@@ -337,8 +339,7 @@ fn apply_order_update(
     changes: &UpdatedEntityEvents<SpotOrderV7>,
 ) -> Result<(), PlaceSpotOrderBuildBlockSinkError> {
     let event = changes
-        .after()
-        .replay_events()
+        .events()
         .last()
         .ok_or(PlaceSpotOrderBuildBlockSinkError::UnexpectedChangeShape)?;
     let id = changes.after().order_base().order_id;
@@ -365,8 +366,7 @@ fn apply_balance_update(
     changes: &UpdatedEntityEvents<BalanceV2>,
 ) -> Result<(), PlaceSpotOrderBuildBlockSinkError> {
     let event = changes
-        .after()
-        .replay_events()
+        .events()
         .last()
         .ok_or(PlaceSpotOrderBuildBlockSinkError::UnexpectedChangeShape)?;
     let id = changes.after().entity_id();
@@ -564,9 +564,7 @@ fn append_trade_to_parties(
 }
 
 fn clean_entity<E: Entity>(entity: &E) -> E {
-    let mut projection = entity.clone();
-    projection.clear_replay_events();
-    projection
+    entity.clone()
 }
 
 fn trade_exists(state: &State4BuildBlock, trade_id: u64) -> bool {

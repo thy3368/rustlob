@@ -1,5 +1,5 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntry, LogEntrySequencer};
+use common_entity::{LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff};
 use example_core_entity::{BalanceV2, BalanceV2Command, BalanceV2Error};
 
 pub(crate) fn transition_balance(
@@ -24,9 +24,18 @@ pub(crate) fn transition_fsm<T: FsmV2>(
     before: &T,
     command: LogEntry<T::Command>,
 ) -> Result<T, T::Error> {
-    let (mut after, event) = before.prepare_transition_buffers();
-    before.transition_into(command, &mut after, event)?;
-    Ok(after)
+    transition_fsm_with_event(before, command).map(|(after, _)| after)
+}
+
+pub(crate) fn transition_fsm_with_event<T: FsmV2>(
+    before: &T,
+    command: LogEntry<T::Command>,
+) -> Result<(T, ReplayableDomainEvent), T::Error> {
+    let mut after = before.clone();
+    let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    event.field_changes.reserve(T::MAX_FIELD_CHANGES);
+    before.transition_into(command, &mut after, &mut event)?;
+    Ok((after, event))
 }
 
 pub(crate) fn concat2(a: &str, b: &str) -> String {

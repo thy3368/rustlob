@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntrySequencer, UpdatedEntityPair, stable_string_entity_id};
+use common_entity::{
+    LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, stable_string_entity_id,
+};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -238,9 +240,11 @@ pub fn settle_user_funding_batch(
             before.party_id().to_string(),
             UserFundingEvent::Settle { settled_at, lsn },
         );
-        let (mut after, event) = before.prepare_transition_buffers();
+        let mut after = before.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(UserFunding::MAX_FIELD_CHANGES);
         before
-            .transition_into(command, &mut after, event)
+            .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
         changed_fundings.push(UpdatedEntityPair::new(before, after));
     }
@@ -263,9 +267,13 @@ pub fn settle_user_funding_batch(
                 lsn,
             },
         );
-        let (mut after, event) = before.prepare_transition_buffers();
+        let mut after = before.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event
+            .field_changes
+            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
         before
-            .transition_into(command, &mut after, event)
+            .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
         changed_positions.push(UpdatedEntityPair::new(before.clone(), after));
     }
@@ -294,9 +302,13 @@ pub fn settle_user_funding_batch(
             before.party_id().to_string(),
             event,
         );
-        let (mut after, replay_event) = before.prepare_transition_buffers();
+        let mut after = before.clone();
+        let mut replay_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        replay_event
+            .field_changes
+            .reserve(BalanceV2::MAX_FIELD_CHANGES);
         before
-            .transition_into(command, &mut after, replay_event)
+            .transition_into(command, &mut after, &mut replay_event)
             .map_err(|error| map_balance_error(error, before.account_id()))?;
         changed_balances.push(UpdatedEntityPair::new(before.clone(), after));
     }
@@ -641,9 +653,11 @@ mod settle_user_funding_batch_tests {
             before_close.party_id().to_string(),
             BalanceV2Command::Close,
         );
-        let (mut closed, event) = before_close.prepare_transition_buffers();
+        let mut closed = before_close.clone();
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
         before_close
-            .transition_into(command, &mut closed, event)
+            .transition_into(command, &mut closed, &mut event)
             .unwrap();
         assert_eq!(
             settle_user_funding_batch(

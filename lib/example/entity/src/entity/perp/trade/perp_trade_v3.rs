@@ -62,7 +62,6 @@ pub enum PerpTradeV3Error {
 /// 永续成交；结算版本直接采用 command LSN，而不是成交本地版本加一。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PerpTradeV3 {
-    pub replay_events: Vec<ReplayableDomainEvent>,
     pub trade_base: TradeBase,
 
     pub state: PerpTradeV3State,
@@ -318,18 +317,6 @@ impl PerpTradeV3 {
 }
 
 impl Entity for PerpTradeV3 {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         self.trade_base.trade_id
     }

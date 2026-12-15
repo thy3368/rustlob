@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, LogEntrySequencer, UseCaseV3};
+use common_entity::{LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UseCaseV3};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -108,30 +108,21 @@ pub struct UnFreezeSpotOrderV2AfterChanges {
     pub buyer_quote_balance_after: BalanceV2,
     pub seller_base_balance_after: BalanceV2,
     pub seller_quote_balance_after: BalanceV2,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
     fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
-        let mut events = Vec::new();
-        events.extend(common_entity::Entity::replay_events(&self.trade_after));
-        events.extend(common_entity::Entity::replay_events(
-            &self.buyer_base_balance_after,
-        ));
-        events.extend(common_entity::Entity::replay_events(
-            &self.buyer_quote_balance_after,
-        ));
-        events.extend(common_entity::Entity::replay_events(
-            &self.seller_base_balance_after,
-        ));
-        events.extend(common_entity::Entity::replay_events(
-            &self.seller_quote_balance_after,
-        ));
-        events
+        self.events.iter().collect()
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UnFreezeSpotOrderV2Error {
+    #[error(transparent)]
+    Replay(#[from] common_entity::EntityError),
+    #[error("settlement event position overflow")]
+    ArithmeticOverflow,
     #[error("trade id must be greater than zero")]
     InvalidTradeId,
     #[error("command trade id does not match the loaded trade")]
@@ -279,12 +270,28 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
                 )?;
             }
 
+            let mut events = vec![
+                trade_after.track_update_event_from(&given_state.trade, cmd.metadata())?,
+                buyer_base_balance_after
+                    .track_update_event_from(&given_state.buyer_base_balance, cmd.metadata())?,
+                buyer_quote_balance_after
+                    .track_update_event_from(&given_state.buyer_quote_balance, cmd.metadata())?,
+                seller_base_balance_after
+                    .track_update_event_from(&given_state.seller_base_balance, cmd.metadata())?,
+                seller_quote_balance_after
+                    .track_update_event_from(&given_state.seller_quote_balance, cmd.metadata())?,
+            ];
+            for (index, event) in events.iter_mut().enumerate() {
+                event.command_index = u32::try_from(index)
+                    .map_err(|_| UnFreezeSpotOrderV2Error::ArithmeticOverflow)?;
+            }
             Ok(UnFreezeSpotOrderV2AfterChanges {
                 trade_after,
                 buyer_base_balance_after,
                 buyer_quote_balance_after,
                 seller_base_balance_after,
                 seller_quote_balance_after,
+                events,
             })
         })()?;
         *state_changed = changed;

@@ -302,8 +302,8 @@ fn transition_order(
         String::new(),
         command,
     );
-    let after = crate::support::transition_fsm(before, command)?;
-    Ok(UpdatedEntityEvents::new(after))
+    let (after, event) = crate::support::transition_fsm_with_event(before, command)?;
+    Ok(UpdatedEntityEvents::new(after, vec![event]))
 }
 
 fn create_trade(
@@ -316,7 +316,6 @@ fn create_trade(
 ) -> Result<CreatedEntityEvent<SpotTradeV3>, EntityError> {
     let taker_facts = taker.after().order_base();
     let mut trade = SpotTradeV3 {
-        replay_events: Vec::new(),
         comon_trade: TradeBase {
             trade_id: fill.trade_id,
             symbol: taker_facts.symbol,
@@ -348,8 +347,7 @@ fn create_trade(
     );
     let mut event = trade.track_create_event(&metadata)?;
     event.domain_event_type = 1;
-    trade.append_event(event);
-    Ok(CreatedEntityEvent::new(trade))
+    Ok(CreatedEntityEvent::new(trade, event))
 }
 
 fn match_fee(notional: Decimal, bps: u64, scale: u32) -> Result<Decimal, EntityError> {

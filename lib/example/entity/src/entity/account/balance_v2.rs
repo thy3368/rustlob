@@ -70,7 +70,6 @@ pub enum BalanceV2Command {
 /// 可变余额实体，同时承载稳定身份、生命周期和 replay 字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceV2 {
-    replay_events: Vec<ReplayableDomainEvent>,
     party_id: PartyId,
     account_id: u64,
     coin_idx: u64,
@@ -135,28 +134,6 @@ impl BalanceV2 {
     pub fn status(&self) -> BalanceV2Status {
         self.status
     }
-
-    /// 取出调用方预先放入 replay event 存储的唯一空占位缓冲。
-    pub fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
-        let event = self.replay_events.last()?;
-        if self.replay_events.len() != 1
-            || event.domain_event_type != 0
-            || event.t != 0
-            || event.p != 0
-            || event.lsn != 0
-            || event.command_index != 0
-            || event.entity_id != 0
-            || event.entity_type != 0
-            || event.previous_lsn != 0
-            || event.previous_command_index != 0
-            || event.logical_ts != 0
-            || event.change_type != 0
-            || !event.field_changes.is_empty()
-        {
-            return None;
-        }
-        self.replay_events.pop()
-    }
 }
 
 impl BalanceV2 {
@@ -174,7 +151,6 @@ impl BalanceV2 {
         F: Into<Decimal>,
     {
         Self {
-            replay_events: Vec::new(),
             party_id,
             account_id,
             coin_idx,
@@ -192,10 +168,6 @@ impl BalanceV2 {
 impl Fsm for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
-
-    fn take_transition_event_buffer(&mut self) -> Option<ReplayableDomainEvent> {
-        BalanceV2::take_transition_event_buffer(self)
-    }
 
     fn derive_transition_into(
         &self,
@@ -286,7 +258,6 @@ impl Fsm for BalanceV2 {
         }
         after.account_id = self.account_id;
         after.coin_idx = self.coin_idx;
-        after.replay_events.clear();
         after.available = available;
         after.frozen = frozen;
         after.status = status;
@@ -451,18 +422,6 @@ impl BalanceV2 {
     }
 }
 impl Entity for BalanceV2 {
-    fn append_event(&mut self, event: ReplayableDomainEvent) {
-        self.replay_events.push(event);
-    }
-    fn replay_events(&self) -> &[ReplayableDomainEvent] {
-        &self.replay_events
-    }
-    fn clear_replay_events(&mut self) {
-        self.replay_events.clear();
-    }
-    fn reserve_replay_events(&mut self, additional: usize) {
-        self.replay_events.reserve(additional);
-    }
     fn entity_id(&self) -> u64 {
         common_entity::stable_formatted_entity_id(format_args!(
             "{}:{}",

@@ -134,18 +134,6 @@ impl AggregateRole {
 
 /// Enhanced entity contract for generating compact replayable entity events.
 pub trait Entity: Clone + Debug + Send + Sync + 'static {
-    /// 将已成功投影的 replay event 追加到实体运行时事件历史。
-    fn append_event(&mut self, event: ReplayableDomainEvent);
-
-    /// 返回实体按追加顺序保存的 replay event 历史。
-    fn replay_events(&self) -> &[ReplayableDomainEvent];
-
-    /// 清空仅属于当前 use case 的 transient replay event history。
-    fn clear_replay_events(&mut self);
-
-    /// 在迁移热路径外为后续追加的 replay events 预留容量。
-    fn reserve_replay_events(&mut self, _additional: usize) {}
-
     fn entity_id(&self) -> u64;
 
     ///记录owner
@@ -517,21 +505,9 @@ mod tests {
         lsn: u64,
         command_index: u32,
         value: u64,
-        events: Vec<ReplayableDomainEvent>,
     }
 
     impl Entity for TestEntity {
-        fn append_event(&mut self, event: ReplayableDomainEvent) {
-            self.events.push(event);
-        }
-
-        fn replay_events(&self) -> &[ReplayableDomainEvent] {
-            &self.events
-        }
-        fn clear_replay_events(&mut self) {
-            self.events.clear();
-        }
-
         fn entity_id(&self) -> u64 {
             self.id
         }
@@ -605,7 +581,6 @@ mod tests {
             lsn,
             command_index,
             value,
-            events: Vec::new(),
         }
     }
 

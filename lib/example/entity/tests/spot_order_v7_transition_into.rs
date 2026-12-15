@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::harness::alloc_guard::{self, Guard};
-use common_entity::{Entity, LogEntrySequencer, ReplayFieldChange, ReplayableDomainEvent};
+use common_entity::{LogEntrySequencer, ReplayableDomainEvent, TrackDiff};
 use example_core_entity::entity::account::coin::Coin;
 use example_core_entity::entity::account::symbol::Symbol;
 use example_core_entity::entity::common::OrderBase;
@@ -16,10 +16,6 @@ static GLOBAL: Guard = Guard;
 #[test]
 fn all_legal_transitions_reuse_preallocated_entity_and_event_buffers() {
     alloc_guard::enable();
-
-    first_replay_event_uses_inline_storage();
-    replay_event_history_spills_without_changing_order();
-    cleared_spilled_replay_event_storage_is_reused();
 
     run_case(pending_order(), SpotOrderV7Command::Freeze, 2);
     run_case(
@@ -60,64 +56,7 @@ fn all_legal_transitions_reuse_preallocated_entity_and_event_buffers() {
     alloc_guard::disable();
 }
 
-fn first_replay_event_uses_inline_storage() {
-    let mut order = pending_order();
-    let event = replay_event(1);
-
-    common_entity::assert_zero_alloc!(order.append_event(event));
-
-    assert_eq!(order.replay_events().len(), 1);
-    assert_eq!(
-        order.replay_events().first().map(|event| event.lsn),
-        Some(1)
-    );
-}
-
-fn replay_event_history_spills_without_changing_order() {
-    let mut order = pending_order();
-
-    order.append_event(replay_event(1));
-    order.append_event(replay_event(2));
-    order.append_event(replay_event(3));
-
-    let lsns: Vec<_> = order
-        .replay_events()
-        .iter()
-        .map(|event| event.lsn)
-        .collect();
-    assert_eq!(lsns, vec![1, 2, 3]);
-}
-
-fn cleared_spilled_replay_event_storage_is_reused() {
-    let mut order = pending_order();
-    order.append_event(replay_event(1));
-    order.append_event(replay_event(2));
-    order.clear_replay_events();
-    let first = replay_event(3);
-    let second = replay_event(4);
-
-    common_entity::assert_zero_alloc!({
-        order.append_event(first);
-        order.append_event(second);
-    });
-
-    let lsns: Vec<_> = order
-        .replay_events()
-        .iter()
-        .map(|event| event.lsn)
-        .collect();
-    assert_eq!(lsns, vec![3, 4]);
-}
-
-fn run_case(mut source: SpotOrderV7, payload: SpotOrderV7Command, event_type: u8) {
-    let mut historical_event = replay_event(9);
-    historical_event.add_field_change(ReplayFieldChange::new(
-        ReplayFieldChange::field_name_from_str("status"),
-        b"Pending",
-        b"Open",
-        0,
-    ));
-    source.append_event(historical_event);
+fn run_case(source: SpotOrderV7, payload: SpotOrderV7Command, event_type: u8) {
     let unchanged = source.clone();
     let command = LogEntrySequencer::from_metadata_with_topic_at(
         7,
@@ -129,45 +68,23 @@ fn run_case(mut source: SpotOrderV7, payload: SpotOrderV7Command, event_type: u8
         "non-empty-owner".to_owned(),
         payload,
     );
-    let (mut expected, expected_buffer) = source.prepare_transition_buffers();
-    source
-        .transition_into(command.clone(), &mut expected, expected_buffer)
-        .expect("普通 transition 应成功");
-    let expected_event = expected
-        .replay_events()
-        .last()
-        .expect("普通 transition 应追加 replay event")
-        .clone();
-    let (mut after, event) = source.prepare_transition_buffers();
+    let mut after = source.clone();
+    let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    event.field_changes.reserve(SpotOrderV7::MAX_FIELD_CHANGES);
 
     common_entity::assert_zero_alloc!({
         source
-            .transition_into(command, &mut after, event)
+            .transition_into(command, &mut after, &mut event)
             .expect("预分配 transition 应成功")
     });
 
     assert_eq!(source, unchanged);
-    assert_eq!(after, expected);
-    let actual_event = after
-        .replay_events()
-        .last()
-        .expect("预分配 transition 应追加 replay event");
-    assert_eq!(actual_event, &expected_event);
-    assert_eq!(actual_event.domain_event_type, event_type);
-    assert_eq!((actual_event.t, actual_event.p), (7, 8));
-    assert_eq!((actual_event.lsn, actual_event.command_index), (11, 3));
-    assert_eq!(actual_event.logical_ts, 99);
-    assert_eq!(
-        (
-            actual_event.previous_lsn,
-            actual_event.previous_command_index
-        ),
-        (10, 0)
-    );
-}
-
-fn replay_event(lsn: u64) -> ReplayableDomainEvent {
-    ReplayableDomainEvent::new_at(1, 2, 9, 0, 0, lsn, 1, 42, 16, 1)
+    assert_ne!(after, source);
+    assert_eq!(event.domain_event_type, event_type);
+    assert_eq!((event.t, event.p), (7, 8));
+    assert_eq!((event.lsn, event.command_index), (11, 3));
+    assert_eq!(event.logical_ts, 99);
+    assert_eq!((event.previous_lsn, event.previous_command_index), (10, 0));
 }
 
 fn pending_order() -> SpotOrderV7 {

@@ -48,14 +48,12 @@ pub enum GenerateSpotKlinesFromHistoricalTradesError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenerateSpotKlinesFromHistoricalTradesChanges {
     pub created_klines: Vec<SpotKline>,
+    pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for GenerateSpotKlinesFromHistoricalTradesChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.created_klines
-            .iter()
-            .flat_map(common_entity::Entity::replay_events)
-            .collect()
+        self.events.iter().collect()
     }
 }
 
@@ -175,7 +173,19 @@ impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
                     bucket.last_trade_id,
                 ));
             }
-            Ok(GenerateSpotKlinesFromHistoricalTradesChanges { created_klines })
+            let mut events = created_klines
+                .iter()
+                .map(|kline| kline.track_create_event(cmd.metadata()))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
+            for (index, event) in events.iter_mut().enumerate() {
+                event.command_index = u32::try_from(index)
+                    .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
+            }
+            Ok(GenerateSpotKlinesFromHistoricalTradesChanges {
+                created_klines,
+                events,
+            })
         })()?;
         *state_changed = changed;
         Ok(())

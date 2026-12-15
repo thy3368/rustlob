@@ -46,8 +46,9 @@ pub fn freeze_spot_order_from(
         String::new(),
         SpotOrderV7Command::Freeze,
     );
-    let order_after = crate::support::transition_fsm(order, order_command)?;
-    let order_changes = UpdatedEntityEvents::new(order_after);
+    let (order_after, order_event) =
+        crate::support::transition_fsm_with_event(order, order_command)?;
+    let order_changes = UpdatedEntityEvents::new(order_after, vec![order_event]);
     let requirement = order_changes
         .after()
         .taker_freeze_amount()
@@ -72,9 +73,10 @@ pub fn freeze_spot_order_from(
             amount: requirement.amount(),
         },
     );
-    let balance_after =
-        crate::support::transition_fsm(balance, balance_command).map_err(map_balance_error)?;
-    let balance_changes = UpdatedEntityEvents::new(balance_after);
+    let (balance_after, balance_event) =
+        crate::support::transition_fsm_with_event(balance, balance_command)
+            .map_err(map_balance_error)?;
+    let balance_changes = UpdatedEntityEvents::new(balance_after, vec![balance_event]);
 
     Ok(FreezeSpotOrderPipeChanges {
         order: order_changes,

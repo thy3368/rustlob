@@ -164,17 +164,12 @@ fn compute_changes_into(
     partition: u8,
     changes: &mut CancelSpotOrderFsmV3Changes,
 ) -> Result<(), CancelSpotOrderFsmV3Error> {
-    let order_replay_event = changes
-        .order
-        .take_transition_event_buffer()
-        .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
+    changes.order.reset_events();
     let mut balance_changes = changes
         .balance
         .take()
         .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
-    let balance_replay_event = balance_changes
-        .take_transition_event_buffer()
-        .ok_or(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)?;
+    balance_changes.reset_events();
 
     let order_command = LogEntrySequencer::from_metadata_with_topic_at(
         topic,
@@ -188,7 +183,7 @@ fn compute_changes_into(
     );
     changes
         .order
-        .transition_from(order, order_command, order_replay_event)
+        .transition_from(order, order_command)
         .map_err(CancelSpotOrderFsmV3Error::from)?;
     let release_requirement = changes
         .order
@@ -219,7 +214,7 @@ fn compute_changes_into(
             },
         );
         balance_changes
-            .transition_from(balance, balance_command, balance_replay_event)
+            .transition_from(balance, balance_command)
             .map_err(map_balance_error)?;
         changes.balance = Some(balance_changes);
     }
