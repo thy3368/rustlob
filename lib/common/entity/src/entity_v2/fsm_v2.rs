@@ -4,14 +4,12 @@ use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, Trac
 ///
 /// 该契约独立定义完整执行路径。实现方必须提供 v2 自己的无提交业务迁移入口；
 /// 新调用方显式传入 [`LogEntry`]。
-pub trait Fsm: TrackDiff + Sized {
+#[doc(hidden)]
+pub trait FsmKernel: TrackDiff + Sized {
     type Command;
     type Error: From<EntityError>;
 
-    /// 将迁移后实体写入调用方提供的缓冲区。
-    #[doc(hidden)]
-    ///注意 0分配检查
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &LogEntryMetadata,
         command: Self::Command,
@@ -20,6 +18,32 @@ pub trait Fsm: TrackDiff + Sized {
 
     /// 返回 command 对应的稳定、非零业务事件码。
     fn event_type(command: &Self::Command) -> u8;
+}
+
+/// FSM v2 的受检公共契约。
+///
+/// 实现方只能实现 [`FsmKernel`]；本 trait 的 blanket implementation 固定公共入口，避免绕过
+/// `allocation-contract` 检查。
+pub trait Fsm: FsmKernel {
+    /// 将迁移后实体写入调用方提供的缓冲区。
+    fn derive_transition_into(
+        &self,
+        metadata: &LogEntryMetadata,
+        command: Self::Command,
+        after: &mut Self,
+    ) -> Result<(), Self::Error> {
+        #[cfg(feature = "allocation-contract")]
+        {
+            let before = crate::harness::alloc_guard::snapshot_if_enabled();
+            let result = self.derive_transition_into_unchecked(metadata, command, after);
+            crate::harness::alloc_guard::assert_unchanged("Fsm::derive_transition_into", before);
+            result
+        }
+        #[cfg(not(feature = "allocation-contract"))]
+        {
+            self.derive_transition_into_unchecked(metadata, command, after)
+        }
+    }
 
     /// 使用调用方预分配的实体与事件缓冲区完成完整迁移。
     fn transition_into(
@@ -45,6 +69,8 @@ pub trait Fsm: TrackDiff + Sized {
         Ok(())
     }
 }
+
+impl<T> Fsm for T where T: FsmKernel {}
 
 #[cfg(test)]
 mod tests {
@@ -122,11 +148,11 @@ mod tests {
         }
     }
 
-    impl Fsm for TestEntity {
+    impl FsmKernel for TestEntity {
         type Command = Command;
         type Error = EntityError;
 
-        fn derive_transition_into(
+        fn derive_transition_into_unchecked(
             &self,
             _metadata: &LogEntryMetadata,
             command: Self::Command,
@@ -224,5 +250,88 @@ mod tests {
                 "replay field change buffer capacity is insufficient".into()
             ))
         );
+    }
+
+    #[cfg(feature = "allocation-contract")]
+    #[test]
+    fn checked_transition_hook_rejects_heap_allocation() {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        struct AllocatingEntity;
+
+        impl Entity for AllocatingEntity {
+            fn entity_id(&self) -> u64 {
+                1
+            }
+            fn owner_id(&self) -> String {
+                String::new()
+            }
+            fn op_id(&self) -> String {
+                String::new()
+            }
+            fn lsn(&self) -> u64 {
+                0
+            }
+            fn command_index(&self) -> u32 {
+                0
+            }
+            fn created_at(&self) -> u64 {
+                0
+            }
+            fn updated_at(&self) -> u64 {
+                0
+            }
+            fn is_derived() -> bool {
+                false
+            }
+            fn entity_type() -> u8 {
+                1
+            }
+        }
+
+        impl TrackDiff for AllocatingEntity {
+            const MAX_FIELD_CHANGES: usize = 0;
+            fn diff(&self, _other: &Self) -> Vec<EntityFieldChange> {
+                Vec::new()
+            }
+
+            fn track_update_event_from_into(
+                &self,
+                _old_state: &Self,
+                _metadata: &LogEntryMetadata,
+                _event: &mut ReplayableDomainEvent,
+            ) -> Result<(), EntityError> {
+                Ok(())
+            }
+        }
+
+        impl FsmKernel for AllocatingEntity {
+            type Command = ();
+            type Error = EntityError;
+
+            fn derive_transition_into_unchecked(
+                &self,
+                _metadata: &LogEntryMetadata,
+                _command: Self::Command,
+                _after: &mut Self,
+            ) -> Result<(), Self::Error> {
+                std::hint::black_box(vec![1_u8]);
+                Ok(())
+            }
+
+            fn event_type(_command: &Self::Command) -> u8 {
+                1
+            }
+        }
+
+        let metadata = LogEntryMetadata::new_at(0, 0, 1, 0, 0, 0, String::new());
+        let before = AllocatingEntity;
+        let mut after = AllocatingEntity;
+        crate::harness::alloc_guard::reset();
+        crate::harness::alloc_guard::enable();
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            before.derive_transition_into(&metadata, (), &mut after)
+        }));
+        crate::harness::alloc_guard::disable();
+        assert!(panic.is_err(), "受检 FSM 入口必须捕获堆分配");
     }
 }

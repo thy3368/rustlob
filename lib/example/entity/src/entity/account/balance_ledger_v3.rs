@@ -138,7 +138,7 @@ fn replay_decimal(value: Option<Decimal>) -> String {
     value.map_or_else(String::new, |number| number.to_string())
 }
 
-impl Fsm for BalanceLedgerV3 {
+impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
     type Command = BalanceLedgerV3Event;
     type Error = BalanceLedgerV3Error;
 
@@ -146,7 +146,7 @@ impl Fsm for BalanceLedgerV3 {
     ///
     /// 仅允许 `Pending -> Applied`。所有校验均在 clone 上一次性提交前完成，失败不会改变原实体；
     /// ledger 只记录余额事实，不负责把变更应用到余额实体。
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,

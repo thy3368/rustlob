@@ -113,7 +113,6 @@ impl<E> ReplayableEntityChanged for UpdatedEntityEvents<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fsm_v2::Fsm;
     use crate::{
         Entity, EntityError, EntityFieldChange, LogEntryMetadata, LogEntrySequencer, TrackDiff,
         project_update_event_from_diff,
@@ -177,11 +176,11 @@ mod tests {
         }
     }
 
-    impl Fsm for TestEntity {
+    impl crate::fsm_v2::FsmKernel for TestEntity {
         type Command = u64;
         type Error = EntityError;
 
-        fn derive_transition_into(
+        fn derive_transition_into_unchecked(
             &self,
             metadata: &LogEntryMetadata,
             command: Self::Command,

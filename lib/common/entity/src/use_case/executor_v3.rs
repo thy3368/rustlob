@@ -131,13 +131,16 @@ mod tests {
     #[derive(Debug, Clone, Copy)]
     struct TestUseCase;
 
-    impl UseCaseV3 for TestUseCase {
+    impl crate::UseCaseV3Kernel for TestUseCase {
         type Command = Command;
         type StateGiven = Vec<ReplayableDomainEvent>;
         type Error = BusinessError;
         type StateChanged = Changed;
 
-        fn check_command(&self, command: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+        fn check_command_unchecked(
+            &self,
+            command: &LogEntry<Self::Command>,
+        ) -> Result<(), Self::Error> {
             if command.fail {
                 Err(BusinessError::Rejected)
             } else {
@@ -145,7 +148,7 @@ mod tests {
             }
         }
 
-        fn compute_state_changed_only_into(
+        fn compute_state_changed_only_into_unchecked(
             &self,
             _command: &LogEntry<Self::Command>,
             state: &Self::StateGiven,

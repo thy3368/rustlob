@@ -59,13 +59,13 @@ pub struct LiquidationState {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PerpLiquidation;
 
-impl UseCaseV3 for PerpLiquidation {
+impl common_entity::UseCaseV3Kernel for PerpLiquidation {
     type Command = LiquidationCmd;
     type StateGiven = LiquidationState;
     type Error = LiquidationError;
     type StateChanged = PlaceOnlySpotOrderV3AfterChanges;
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,

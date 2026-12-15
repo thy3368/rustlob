@@ -8,6 +8,7 @@ license.workspace = true
 [features]
 default = []
 allocator-aware-experiment = []
+allocation-contract = ["common_entity/allocation-contract"]
 
 [dependencies]
 common_entity = { package = "entity", path = "../../common/entity" }

@@ -53,20 +53,20 @@ pub enum FreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Freeze4SpotOrderV2UseCase;
 
-impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
     type Command = FreezeSpotOrderV2Cmd;
     type StateGiven = FreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
     type StateChanged = FreezeSpotOrderV2AfterChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.order_id == 0 {
             return Err(FreezeSpotOrderV2Error::InvalidOrderId);
         }
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
@@ -88,7 +88,7 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,

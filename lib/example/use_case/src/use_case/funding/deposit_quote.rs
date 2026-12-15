@@ -54,13 +54,13 @@ impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DepositQuoteUseCase;
 
-impl UseCaseV3 for DepositQuoteUseCase {
+impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
     type Command = DepositQuoteCmd;
     type StateGiven = DepositQuoteState;
     type Error = DepositQuoteError;
     type StateChanged = DepositQuoteChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.amount == 0 {
             return Err(DepositQuoteError::InvalidAmount);
         }
@@ -68,7 +68,7 @@ impl UseCaseV3 for DepositQuoteUseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         _cmd: &LogEntry<Self::Command>,
         _state: &Self::StateGiven,
@@ -76,7 +76,7 @@ impl UseCaseV3 for DepositQuoteUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

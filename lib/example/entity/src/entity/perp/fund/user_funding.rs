@@ -210,11 +210,11 @@ impl UserFunding {
     }
 }
 
-impl Fsm for UserFunding {
+impl common_entity::fsm_v2::FsmKernel for UserFunding {
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

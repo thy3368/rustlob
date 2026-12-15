@@ -7,18 +7,18 @@ use std::fmt::Debug;
 
 use crate::{LogEntry, ReplayableEntityChanged};
 
-/// 根据 command 与 authoritative state 原地推导 after truth 的 use case 契约。
-pub trait UseCaseV3: Clone + Debug + Send + Sync {
+#[doc(hidden)]
+pub trait UseCaseV3Kernel: Clone + Debug + Send + Sync {
     type Command;
     type StateGiven;
     type Error;
     type StateChanged: ReplayableEntityChanged;
 
-    fn check_command(&self, _cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, _cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         _cmd: &LogEntry<Self::Command>,
         _state_given: &Self::StateGiven,
@@ -26,13 +26,52 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
         Ok(())
     }
 
-    ///注意 0分配检查
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error>;
+}
+
+/// 根据 command 与 authoritative state 原地推导 after truth 的受检 use case 契约。
+///
+/// 实现方只能实现 [`UseCaseV3Kernel`]；公共入口由 blanket implementation 固定。
+pub trait UseCaseV3: UseCaseV3Kernel {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+        UseCaseV3Kernel::check_command_unchecked(self, cmd)
+    }
+
+    fn validate_state_given(
+        &self,
+        cmd: &LogEntry<Self::Command>,
+        state_given: &Self::StateGiven,
+    ) -> Result<(), Self::Error> {
+        UseCaseV3Kernel::validate_state_given_unchecked(self, cmd, state_given)
+    }
+
+    fn compute_state_changed_only_into(
+        &self,
+        cmd: &LogEntry<Self::Command>,
+        state_given: &Self::StateGiven,
+        state_changed: &mut Self::StateChanged,
+    ) -> Result<(), Self::Error> {
+        #[cfg(feature = "allocation-contract")]
+        {
+            let before = crate::harness::alloc_guard::snapshot_if_enabled();
+            let result =
+                self.compute_state_changed_only_into_unchecked(cmd, state_given, state_changed);
+            crate::harness::alloc_guard::assert_unchanged(
+                "UseCaseV3::compute_state_changed_only_into",
+                before,
+            );
+            result
+        }
+        #[cfg(not(feature = "allocation-contract"))]
+        {
+            self.compute_state_changed_only_into_unchecked(cmd, state_given, state_changed)
+        }
+    }
 
     fn compute_state_changed(
         &self,
@@ -40,8 +79,58 @@ pub trait UseCaseV3: Clone + Debug + Send + Sync {
         state_given: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        self.check_command(cmd)?;
-        self.validate_state_given(cmd, state_given)?;
+        UseCaseV3::check_command(self, cmd)?;
+        UseCaseV3::validate_state_given(self, cmd, state_given)?;
         self.compute_state_changed_only_into(cmd, state_given, state_changed)
+    }
+}
+
+impl<T> UseCaseV3 for T where T: UseCaseV3Kernel {}
+
+#[cfg(all(test, feature = "allocation-contract"))]
+mod tests {
+    use super::*;
+    use crate::{LogEntrySequencer, ReplayableDomainEvent};
+
+    #[derive(Debug, Clone)]
+    struct AllocatingUseCase;
+
+    #[derive(Debug, Default)]
+    struct Changed;
+
+    impl ReplayableEntityChanged for Changed {
+        fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+            Vec::new()
+        }
+    }
+
+    impl UseCaseV3Kernel for AllocatingUseCase {
+        type Command = ();
+        type StateGiven = ();
+        type Error = ();
+        type StateChanged = Changed;
+
+        fn compute_state_changed_only_into_unchecked(
+            &self,
+            _cmd: &LogEntry<Self::Command>,
+            _state_given: &Self::StateGiven,
+            _state_changed: &mut Self::StateChanged,
+        ) -> Result<(), Self::Error> {
+            std::hint::black_box(vec![1_u8]);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn checked_use_case_hook_rejects_heap_allocation() {
+        let command = LogEntrySequencer::from_metadata_with_topic(0, 0, 1, 0, 0, String::new(), ());
+        let mut changed = Changed;
+        crate::harness::alloc_guard::reset();
+        crate::harness::alloc_guard::enable();
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            AllocatingUseCase.compute_state_changed_only_into(&command, &(), &mut changed)
+        }));
+        crate::harness::alloc_guard::disable();
+        assert!(panic.is_err(), "受检 use case 入口必须捕获堆分配");
     }
 }

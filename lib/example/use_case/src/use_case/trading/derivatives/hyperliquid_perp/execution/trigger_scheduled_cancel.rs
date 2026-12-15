@@ -106,13 +106,13 @@ pub enum TriggerScheduledCancelError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TriggerScheduledCancelUseCase;
 
-impl UseCaseV3 for TriggerScheduledCancelUseCase {
+impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
     type Command = TriggerScheduledCancelCmd;
     type StateGiven = TriggerScheduledCancelState;
     type Error = TriggerScheduledCancelError;
     type StateChanged = TriggerScheduledCancelChanges;
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -143,7 +143,7 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

@@ -422,11 +422,11 @@ impl PositionV4 {
     }
 }
 
-impl Fsm for PositionV4 {
+impl common_entity::fsm_v2::FsmKernel for PositionV4 {
     type Command = PositionEvent;
     type Error = PositionError;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

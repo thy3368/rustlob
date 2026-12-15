@@ -137,11 +137,11 @@ impl SpotAccount {
     }
 }
 
-impl Fsm for SpotAccount {
+impl common_entity::fsm_v2::FsmKernel for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

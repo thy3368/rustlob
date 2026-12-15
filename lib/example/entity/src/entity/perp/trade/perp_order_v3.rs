@@ -214,11 +214,11 @@ impl PerpOrderV3 {
     }
 }
 
-impl Fsm for PerpOrderV3 {
+impl common_entity::fsm_v2::FsmKernel for PerpOrderV3 {
     type Command = PerpOrderV3Event;
     type Error = PerpOrderV3Error;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

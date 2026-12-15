@@ -181,13 +181,13 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
     })
 }
 
-impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
+impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
     type Command = PlaceHyperliquidPerpOrderCmd;
     type StateGiven = PlaceHyperliquidPerpOrderState;
     type Error = PlaceHyperliquidPerpOrderError;
     type StateChanged = PlaceHyperliquidPerpOrderChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.size <= Decimal::ZERO {
             return Err(PlaceHyperliquidPerpOrderError::InvalidSize);
         }
@@ -197,7 +197,7 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -230,7 +230,7 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

@@ -152,20 +152,20 @@ pub enum UnFreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UnFreeze4SpotOrderV2UseCase;
 
-impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
     type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = UnFreezeSpotOrderV2Error;
     type StateChanged = UnFreezeSpotOrderV2AfterChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.trade_id == 0 {
             return Err(UnFreezeSpotOrderV2Error::InvalidTradeId);
         }
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
@@ -217,7 +217,7 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,

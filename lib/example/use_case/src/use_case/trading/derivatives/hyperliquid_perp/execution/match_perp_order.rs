@@ -89,20 +89,20 @@ impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
     }
 }
 
-impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
+impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
     type Command = MatchHyperliquidPerpOrderCmd;
     type StateGiven = MatchHyperliquidPerpOrderState;
     type Error = MatchHyperliquidPerpOrderError;
     type StateChanged = MatchHyperliquidPerpOrderChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.taker_order_id == 0 || cmd.match_id == 0 {
             return Err(MatchHyperliquidPerpOrderError::InvalidCommand);
         }
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -117,7 +117,7 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

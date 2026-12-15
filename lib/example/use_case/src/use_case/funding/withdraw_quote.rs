@@ -56,13 +56,13 @@ impl common_entity::ReplayableEntityChanged for WithdrawQuoteChanges {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WithdrawQuoteUseCase;
 
-impl UseCaseV3 for WithdrawQuoteUseCase {
+impl common_entity::UseCaseV3Kernel for WithdrawQuoteUseCase {
     type Command = WithdrawQuoteCmd;
     type StateGiven = WithdrawQuoteState;
     type Error = WithdrawQuoteError;
     type StateChanged = WithdrawQuoteChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.amount == 0 {
             return Err(WithdrawQuoteError::InvalidAmount);
         }
@@ -70,7 +70,7 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -82,7 +82,7 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

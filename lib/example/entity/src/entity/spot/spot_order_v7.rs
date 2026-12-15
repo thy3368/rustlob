@@ -404,7 +404,7 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.lsn = source.lsn;
 }
 
-impl Fsm for SpotOrderV7 {
+impl common_entity::fsm_v2::FsmKernel for SpotOrderV7 {
     type Command = SpotOrderV7Command;
     type Error = EntityError;
 
@@ -412,7 +412,7 @@ impl Fsm for SpotOrderV7 {
         command.event_type()
     }
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &LogEntryMetadata,
         command: SpotOrderV7Command,

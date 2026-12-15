@@ -98,13 +98,13 @@ impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
     }
 }
 
-impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
+impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
     type Command = SettleHyperliquidPerpFundingCmd;
     type StateGiven = SettleHyperliquidPerpFundingState;
     type Error = SettleHyperliquidPerpFundingError;
     type StateChanged = SettleHyperliquidPerpFundingChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.funding_batch_id == 0 {
             return Err(SettleHyperliquidPerpFundingError::InvalidFundingBatchId);
         }
@@ -120,7 +120,7 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -157,7 +157,7 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

@@ -66,20 +66,20 @@ impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
     }
 }
 
-impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
+impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
     type Command = UpdateHyperliquidPerpLeverageCmd;
     type StateGiven = UpdateHyperliquidPerpLeverageState;
     type Error = UpdateHyperliquidPerpLeverageError;
     type StateChanged = UpdateHyperliquidPerpLeverageChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.leverage <= Decimal::ZERO {
             return Err(UpdateHyperliquidPerpLeverageError::InvalidLeverage);
         }
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -96,7 +96,7 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

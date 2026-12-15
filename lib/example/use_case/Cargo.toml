@@ -5,6 +5,13 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+allocation-contract = [
+    "common_entity/allocation-contract",
+    "example_core_entity/allocation-contract",
+]
+
 [dependencies]
 base_types = { path = "../../common/base_types", features = ["serde"] }
 common_entity = { package = "entity", path = "../../common/entity" }

@@ -624,11 +624,11 @@ impl PerpPositionV3 {
     }
 }
 
-impl Fsm for PerpPositionV3 {
+impl common_entity::fsm_v2::FsmKernel for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

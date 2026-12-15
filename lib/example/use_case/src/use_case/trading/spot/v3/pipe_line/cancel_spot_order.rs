@@ -68,13 +68,13 @@ pub enum CancelSpotOrderFsmV3Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CancelSpotOrderFsmV3UseCase;
 
-impl UseCaseV3 for CancelSpotOrderFsmV3UseCase {
+impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
     type Command = CancelSpotOrderFsmV3Cmd;
     type StateGiven = CancelSpotOrderFsmV3State;
     type Error = CancelSpotOrderFsmV3Error;
     type StateChanged = CancelSpotOrderFsmV3Changes;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         match &cmd.payload().order_id {
             OrderId::Oid(0) => Err(CancelSpotOrderFsmV3Error::InvalidOid),
             OrderId::Cloid(cloid) if cloid.trim().is_empty() => {
@@ -84,7 +84,7 @@ impl UseCaseV3 for CancelSpotOrderFsmV3UseCase {
         }
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -92,7 +92,7 @@ impl UseCaseV3 for CancelSpotOrderFsmV3UseCase {
         validate_state(cmd, state)
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

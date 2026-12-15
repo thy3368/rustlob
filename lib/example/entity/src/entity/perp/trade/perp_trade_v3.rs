@@ -140,11 +140,11 @@ impl PerpTradeV3 {
     }
 }
 
-impl Fsm for PerpTradeV3 {
+impl common_entity::fsm_v2::FsmKernel for PerpTradeV3 {
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,

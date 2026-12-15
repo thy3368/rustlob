@@ -95,13 +95,13 @@ impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
     }
 }
 
-impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
+impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpTradeUseCase {
     type Command = SettleHyperliquidPerpTradeCmd;
     type StateGiven = SettleHyperliquidPerpTradeState;
     type Error = SettleHyperliquidPerpTradeError;
     type StateChanged = SettleHyperliquidPerpTradeChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.settlement_batch_id == 0 {
             return Err(SettleHyperliquidPerpTradeError::InvalidSettlementBatchId);
         }
@@ -111,7 +111,7 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -135,7 +135,7 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
         derive_changes(cmd, state).map(|_| ())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

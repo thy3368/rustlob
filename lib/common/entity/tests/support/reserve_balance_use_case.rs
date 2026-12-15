@@ -1,4 +1,4 @@
-use entity::{LogEntry, ReplayableDomainEvent, ReplayableEntityChanged, UseCaseV3};
+use entity::{LogEntry, ReplayableDomainEvent, ReplayableEntityChanged};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReserveBalanceCommand {
@@ -30,13 +30,13 @@ pub enum ReserveBalanceError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReserveBalanceUseCase;
 
-impl UseCaseV3 for ReserveBalanceUseCase {
+impl entity::UseCaseV3Kernel for ReserveBalanceUseCase {
     type Command = ReserveBalanceCommand;
     type StateGiven = ReserveBalanceStateGiven;
     type Error = ReserveBalanceError;
     type StateChanged = ReserveBalanceStateChanged;
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,

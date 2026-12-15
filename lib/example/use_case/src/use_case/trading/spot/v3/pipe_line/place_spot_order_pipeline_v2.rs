@@ -21,13 +21,13 @@ pub struct PlaceSpotOrderPipelineV2State {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PlaceSpotOrderPipelineV2UseCase;
 
-impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
+impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
     type Command = PlaceSpotOrderPipelineV2Cmd;
     type StateGiven = PlaceSpotOrderPipelineV2State;
     type Error = PlaceSpotOrderPipelineV2Error;
     type StateChanged = PlaceSpotOrderPipelineV2Changes;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         validate_place_spot_order_pipeline_v2_command(&cmd.payload())?;
         if cmd.payload().party_id.as_ref() != cmd.party_id() {
             return Err(PlaceSpotOrderPipelineV2Error::InvalidInput(
@@ -37,7 +37,7 @@ impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
@@ -52,7 +52,7 @@ impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
         )
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,

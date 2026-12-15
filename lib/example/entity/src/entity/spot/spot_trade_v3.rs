@@ -238,7 +238,7 @@ impl SpotTradeV3 {
     }
 }
 
-impl Fsm for SpotTradeV3 {
+impl common_entity::fsm_v2::FsmKernel for SpotTradeV3 {
     type Command = SpotTradeV3Command;
     type Error = SpotTradeStateError;
 
@@ -247,7 +247,7 @@ impl Fsm for SpotTradeV3 {
     }
 
     /// 使用 envelope 中的权威位置与逻辑时间纯计算结算后的成交事实。
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,

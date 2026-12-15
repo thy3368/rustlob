@@ -2,25 +2,26 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static ALLOCATION_BYTES: AtomicU64 = AtomicU64::new(0);
-static ALLOCATION_COUNT: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
-    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    static ENABLE_DEPTH: Cell<u32> = const { Cell::new(0) };
+    static ALLOCATION_COUNT: Cell<u64> = const { Cell::new(0) };
+    static ALLOCATION_BYTES: Cell<u64> = const { Cell::new(0) };
 }
 
 /// 可安装为测试目标全局分配器的计数包装器。
 pub struct Guard;
 
+#[cfg(all(test, feature = "allocation-contract"))]
+#[global_allocator]
+static TEST_GLOBAL_ALLOCATOR: Guard = Guard;
+
 // SAFETY: `Guard` delegates every allocation operation to `System` with the original pointer and
 // layout contract; atomic accounting does not alter allocation results or ownership.
 unsafe impl GlobalAlloc for Guard {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ENABLED.get() {
-            ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
-            ALLOCATION_BYTES.fetch_add(layout.size() as u64, Ordering::Relaxed);
+        if is_enabled() {
+            ALLOCATION_COUNT.set(ALLOCATION_COUNT.get().saturating_add(1));
+            ALLOCATION_BYTES.set(ALLOCATION_BYTES.get().saturating_add(layout.size() as u64));
         }
 
         // SAFETY: `layout` 由 `GlobalAlloc::alloc` 的调用方保证有效，并原样转交系统分配器。
@@ -33,11 +34,12 @@ unsafe impl GlobalAlloc for Guard {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if ENABLED.get() {
-            ALLOCATION_COUNT.fetch_add(1, Ordering::Relaxed);
-            ALLOCATION_BYTES.fetch_add(
-                new_size.saturating_sub(layout.size()) as u64,
-                Ordering::Relaxed,
+        if is_enabled() {
+            ALLOCATION_COUNT.set(ALLOCATION_COUNT.get().saturating_add(1));
+            ALLOCATION_BYTES.set(
+                ALLOCATION_BYTES
+                    .get()
+                    .saturating_add(new_size.saturating_sub(layout.size()) as u64),
             );
         }
 
@@ -49,27 +51,47 @@ unsafe impl GlobalAlloc for Guard {
 
 /// 开启分配统计，并清空此前计数。
 pub fn enable() {
-    ENABLED.set(true);
-    reset();
+    ENABLE_DEPTH.set(ENABLE_DEPTH.get().saturating_add(1));
 }
 
 /// 关闭分配统计。
 pub fn disable() {
-    ENABLED.set(false);
+    ENABLE_DEPTH.set(ENABLE_DEPTH.get().saturating_sub(1));
+}
+
+/// 返回当前线程是否已开启分配统计。
+pub fn is_enabled() -> bool {
+    ENABLE_DEPTH.get() != 0
 }
 
 /// 清空分配次数和分配字节数。
 pub fn reset() {
-    ALLOCATION_COUNT.store(0, Ordering::Relaxed);
-    ALLOCATION_BYTES.store(0, Ordering::Relaxed);
+    ALLOCATION_COUNT.set(0);
+    ALLOCATION_BYTES.set(0);
 }
 
 /// 返回 `(分配或重分配次数, 新增字节数)` 快照。
 pub fn snapshot() -> (u64, u64) {
-    (
-        ALLOCATION_COUNT.load(Ordering::Relaxed),
-        ALLOCATION_BYTES.load(Ordering::Relaxed),
-    )
+    (ALLOCATION_COUNT.get(), ALLOCATION_BYTES.get())
+}
+
+/// 仅在当前线程已开启统计时返回快照。
+pub fn snapshot_if_enabled() -> Option<(u64, u64)> {
+    is_enabled().then(snapshot)
+}
+
+/// 检查受检方法调用前后的分配计数是否保持不变。
+pub fn assert_unchanged(method: &str, before: Option<(u64, u64)>) {
+    let Some((before_count, before_bytes)) = before else {
+        return;
+    };
+    let (after_count, after_bytes) = snapshot();
+    let allocation_count = after_count.saturating_sub(before_count);
+    let allocation_bytes = after_bytes.saturating_sub(before_bytes);
+    assert_eq!(
+        allocation_count, 0,
+        "{method} 违反零分配契约：发生 {allocation_count} 次堆分配或重分配，共新增 {allocation_bytes} 字节"
+    );
 }
 
 /// 断言代码块执行期间没有发生堆分配，并保留代码块返回值。

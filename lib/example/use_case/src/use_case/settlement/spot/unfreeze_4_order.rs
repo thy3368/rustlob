@@ -49,20 +49,20 @@ pub enum FreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Freeze4SpotOrderV2UseCase;
 
-impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
     type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
     type StateChanged = UnFreezeSpotOrderV2AfterChanges;
 
-    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.order_id == 0 {
             return Err(FreezeSpotOrderV2Error::InvalidOrderId);
         }
         Ok(())
     }
 
-    fn validate_state_given(
+    fn validate_state_given_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
@@ -84,7 +84,7 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into(
+    fn compute_state_changed_only_into_unchecked(
         &self,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
@@ -107,5 +107,91 @@ impl UseCaseV3 for Freeze4SpotOrderV2UseCase {
             .balance
             .transition_from(&given_state.balance, command)
             .map_err(Into::into)
+    }
+}
+
+#[cfg(all(test, feature = "allocation-contract"))]
+mod allocation_contract_tests {
+    use std::hint::black_box;
+
+    use common_entity::harness::alloc_guard;
+    use common_entity::{ReplayableEntityChanged, TrackDiff, UseCaseV3};
+    use example_core_entity::account::coin::Coin;
+    use example_core_entity::account::symbol::Symbol;
+    use example_core_entity::entity::common::PriceType;
+    use example_core_entity::entity::common::common_order::OrderBase;
+    use example_core_entity::{OrderSide, OrderTif, PartyId};
+    use rust_decimal::Decimal;
+
+    use super::*;
+
+    fn fixture() -> (
+        Freeze4SpotOrderV2UseCase,
+        LogEntry<UnFreezeSpotOrderV2Cmd>,
+        UnFreezeSpotOrderV2State,
+        UnFreezeSpotOrderV2AfterChanges,
+    ) {
+        let owner = PartyId::from("alice");
+        let order = SpotOrderV7::from_record(OrderBase {
+            owner: owner.clone(),
+            order_id: 42,
+            symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
+            side: OrderSide::Buy,
+            limit_px: Decimal::from(100),
+            size: Decimal::ONE,
+            orig_size: Decimal::ONE,
+            execution: PriceType::Limit,
+            tif: OrderTif::Gtc,
+            status: SpotOrderStatus::Pending,
+            lsn: 10,
+            ..OrderBase::default()
+        })
+        .expect("测试订单应有效");
+        let balance = BalanceV2::new(owner, 7, u64::from(Coin::USDT.index()), 150, 0, 10, 1);
+        let state = UnFreezeSpotOrderV2State { order, balance };
+        let command = LogEntrySequencer::from_metadata_with_topic(
+            3,
+            4,
+            11,
+            12,
+            13,
+            "alice".to_owned(),
+            UnFreezeSpotOrderV2Cmd { order_id: 42 },
+        );
+        let changed = UnFreezeSpotOrderV2AfterChanges {
+            balance: UpdatedEntityEvents::preallocated(
+                state.balance.clone(),
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
+        };
+        (Freeze4SpotOrderV2UseCase, command, state, changed)
+    }
+
+    #[test]
+    fn preallocated_state_changed_is_reusable_and_zero_allocation() {
+        let (use_case, command, state, mut changed) = fixture();
+        use_case.check_command(&command).expect("command 应有效");
+        use_case
+            .validate_state_given(&command, &state)
+            .expect("state 应有效");
+
+        for _ in 0..2 {
+            alloc_guard::reset();
+            alloc_guard::enable();
+            let result = use_case.compute_state_changed_only_into(
+                black_box(&command),
+                black_box(&state),
+                black_box(&mut changed),
+            );
+            alloc_guard::disable();
+            result.expect("原地冻结应成功");
+        }
+
+        assert_eq!(changed.balance.after().available(), Decimal::from(50));
+        assert_eq!(changed.balance.after().frozen(), Decimal::from(100));
+        assert_eq!(changed.replayable_events().len(), 1);
+        assert_eq!(changed.balance.events()[0].lsn, command.lsn());
+        assert_eq!(changed.balance.events()[0].logical_ts, command.logical_ts());
     }
 }

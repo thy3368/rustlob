@@ -1,4 +1,3 @@
-use entity::fsm_v2::Fsm;
 use entity::harness::alloc_guard::{self, Guard};
 use entity::{
     Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
@@ -99,11 +98,11 @@ impl TrackDiff for TestEntity {
     }
 }
 
-impl Fsm for TestEntity {
+impl entity::fsm_v2::FsmKernel for TestEntity {
     type Command = Change;
     type Error = EntityError;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         _metadata: &LogEntryMetadata,
         _command: Self::Command,

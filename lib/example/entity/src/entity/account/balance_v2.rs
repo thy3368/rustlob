@@ -165,11 +165,11 @@ impl BalanceV2 {
     }
 }
 
-impl Fsm for BalanceV2 {
+impl common_entity::fsm_v2::FsmKernel for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
 
-    fn derive_transition_into(
+    fn derive_transition_into_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
