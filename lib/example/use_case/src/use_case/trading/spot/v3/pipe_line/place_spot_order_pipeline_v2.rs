@@ -22,12 +22,12 @@ pub struct PlaceSpotOrderPipelineV2State {
 pub struct PlaceSpotOrderPipelineV2UseCase;
 
 impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
-    type Command = LogEntry<PlaceSpotOrderPipelineV2Cmd>;
+    type Command = PlaceSpotOrderPipelineV2Cmd;
     type StateGiven = PlaceSpotOrderPipelineV2State;
     type Error = PlaceSpotOrderPipelineV2Error;
     type StateChanged = PlaceSpotOrderPipelineV2Changes;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         validate_place_spot_order_pipeline_v2_command(&cmd.payload())?;
         if cmd.payload().party_id.as_ref() != cmd.party_id() {
             return Err(PlaceSpotOrderPipelineV2Error::InvalidInput(
@@ -39,7 +39,7 @@ impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         validate_place_spot_order_pipeline_v2_state(
@@ -54,7 +54,7 @@ impl UseCaseV3 for PlaceSpotOrderPipelineV2UseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         place_spot_order_pipeline_v2(

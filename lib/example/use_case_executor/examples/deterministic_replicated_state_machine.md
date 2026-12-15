@@ -11,10 +11,12 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
     + authoritative given state
     -> use case 的校验与计算
     -> Changes（业务决定）
-    -> 从 command 构造 ReplayEventMetadata
+    -> 从 command 读取 LogEntryMetadata
     -> to_replayable_events(metadata)（领域事实投影）
     -> persist / replay / publish
 ```
+
+`LogEntryMetadata` 是日志路由、时序和请求上下文的唯一技术值对象；业务 payload、领域事件和实体不再实现额外的日志 metadata trait。`LogEntry<Command>` 是已定序 command 的唯一 envelope，use case 通过 `command.metadata()` 读取权威 metadata。
 
 在本例中，core 的 `PlaceOnlySpotOrderV2UseCase` 负责校验和计算 `SpotOrderV2` 的创建变化；entity 提供订单行为和创建事件的字段投影。`StateMachineExecutor` 负责装载 authoritative state、调用规则、绑定日志元数据及按序调用 outbound；状态来源和事件落点属于 adapter/infra 边界，不参与业务决定。示例默认 outbound 的 `persist`、`replay`、`publish` 是 no-op，不能把这个示例称为已经完成持久化、共识或跨节点复制的系统。
 
@@ -47,7 +49,7 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 [`place_only_spot_order_v2.rs`](place_only_spot_order_v2.rs) 构造 `PlaceOnlySpotOrderV2Cmd::Single`，其中订单 ID、价格、数量、方向等均来自 command。`LogEntrySequencer` 在进入执行器前分配 `lsn` 和 `logical_ts`。`check_command` 校验输入，`compute_state_diff` 在给定状态上完成校验与计算；其内部构造待处理订单时，把 `command.lsn()` 传给 `SpotOrderV2.version`，把 `command.logical_ts()` 传给 `created_at` 和 `updated_at`，最后得到 `PlaceOnlySpotOrderV2Changes::Single`。
 
-`changes.to_replayable_events(metadata)` 对该订单调用 `track_create_event(metadata)`，直接生成携带 command 路由、LSN、command index 与逻辑时间的 `SpotOrderV2` 创建事件。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
+`changes.to_replayable_events(command.metadata())` 对该订单调用 `track_create_event(metadata)`，直接生成携带 command 路由、LSN、command index 与逻辑时间的 `SpotOrderV2` 创建事件。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
 
 ## Normal TPSL：一个 command，多个有序事实
 
@@ -61,7 +63,7 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 event 的 `previous_lsn` 表示**同一实体**的前一版本坐标，不是前一个全局 command 的 `lsn`。创建事件为 `0`；更新事件需要从同一实体的旧状态推导前一版本，并遵守对应实体的版本规则。这样，全局日志顺序和单实体版本链分别回答“业务意图先后”与“这个实体从哪个版本演进”。
 
-`UseCaseExecutor` 从 command 构造一次 `ReplayEventMetadata` 并传给投影；投影过程不读取物理时钟，也不在事后重写事件字段。相同 changes 与 metadata 会产生逐字段相同的 replay events。
+`UseCaseExecutor` 直接把 `command.metadata()` 传给投影；投影过程不读取物理时钟，也不在事后重写事件字段。相同 changes 与 metadata 会产生逐字段相同的 replay events。
 
 ## 确定性成立的条件
 

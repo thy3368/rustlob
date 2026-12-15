@@ -532,8 +532,8 @@ impl TrackDiff for HyperliquidPerpOrder {
     }
 }
 
-impl common_entity::Shard for HyperliquidPerpOrder {
-    fn partition(&self) -> u8 {
+impl HyperliquidPerpOrder {
+    pub fn partition(&self) -> u8 {
         todo!()
     }
 }

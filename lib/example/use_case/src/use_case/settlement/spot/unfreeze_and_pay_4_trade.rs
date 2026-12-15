@@ -1,5 +1,5 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntry, LogEntrySequencer, Shard, UseCaseV3};
+use common_entity::{LogEntry, LogEntrySequencer, UseCaseV3};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -157,12 +157,12 @@ pub enum UnFreezeSpotOrderV2Error {
 pub struct UnFreeze4SpotOrderV2UseCase;
 
 impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
-    type Command = LogEntry<UnFreezeSpotOrderV2Cmd>;
+    type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = UnFreezeSpotOrderV2Error;
     type StateChanged = UnFreezeSpotOrderV2AfterChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.trade_id == 0 {
             return Err(UnFreezeSpotOrderV2Error::InvalidTradeId);
         }
@@ -171,7 +171,7 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         let trade = &given_state.trade.comon_trade;
@@ -223,17 +223,17 @@ impl UseCaseV3 for UnFreeze4SpotOrderV2UseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let amounts = given_state.trade.settlement_amounts()?;
         let trade_command = LogEntrySequencer::from_metadata_with_topic(
-            given_state.trade.topic(),
+            0,
             given_state.trade.partition(),
             cmd.lsn(),
             cmd.logical_ts(),
             cmd.request_id(),
-            given_state.trade.party_id(),
+            String::new(),
             SpotTradeV3Command::Settle,
         );
         let trade_after = FsmV2::transition(&given_state.trade, trade_command)

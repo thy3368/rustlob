@@ -355,8 +355,8 @@ impl TrackDiff for BalanceV2 {
 fn change(name: &'static str, before: &str, after: u64) -> EntityFieldChange {
     EntityFieldChange::new(name, before, after.to_string())
 }
-impl common_entity::Shard for BalanceV2 {
-    fn partition(&self) -> u8 {
+impl BalanceV2 {
+    pub fn partition(&self) -> u8 {
         (self.account_id % 256) as u8
     }
 }

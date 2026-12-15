@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -40,26 +40,14 @@ pub enum PerpOrderV3Event {
         lsn: u64,
     },
 }
-impl Shard for PerpOrderV3Event {
-    fn partition(&self) -> u8 {
-        0
-    }
-}
-impl LogAttr for PerpOrderV3Event {
-    fn lsn(&self) -> u64 {
+
+impl PerpOrderV3Event {
+    pub const fn lsn(&self) -> u64 {
         match self {
             Self::Match { lsn, .. }
             | Self::ReplaceOrFill { lsn, .. }
             | Self::Modify { lsn, .. }
             | Self::Cancel { lsn, .. } => *lsn,
-        }
-    }
-    fn logical_ts(&self) -> u64 {
-        match self {
-            Self::Match { timestamp, .. }
-            | Self::ReplaceOrFill { timestamp, .. }
-            | Self::Modify { timestamp, .. }
-            | Self::Cancel { timestamp, .. } => *timestamp,
         }
     }
 }
@@ -556,13 +544,9 @@ fn values(order: &PerpOrderV3) -> Vec<(&'static str, String)> {
     ]
 }
 
-impl Shard for PerpOrderV3 {
-    fn partition(&self) -> u8 {
+impl PerpOrderV3 {
+    pub fn partition(&self) -> u8 {
         (common_entity::stable_string_entity_id(self.comon_order.owner.as_ref()) % 256) as u8
-    }
-
-    fn party_id(&self) -> String {
-        self.comon_order.owner.0.to_string()
     }
 }
 

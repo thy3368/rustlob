@@ -1,6 +1,6 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, Shard,
+    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -41,7 +41,7 @@ pub fn cancel_spot_order(
         0,
         logical_ts,
         0,
-        order.party_id(),
+        String::new(),
         SpotOrderV7Command::Cancel,
     );
     let order_after = FsmV2::transition(order, order_command)?;

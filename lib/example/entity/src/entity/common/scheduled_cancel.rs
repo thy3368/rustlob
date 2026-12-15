@@ -1,6 +1,5 @@
 use common_entity::{
-    AggregateRole, Entity, EntityFieldChange, FourColorArchetype, ReplayableDomainEvent, Shard,
-    TrackDiff,
+    AggregateRole, Entity, EntityFieldChange, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -175,8 +174,8 @@ fn optional_ms(value: Option<u64>) -> String {
     value.map_or_else(String::new, |value| value.to_string())
 }
 
-impl Shard for ScheduledCancel {
-    fn partition(&self) -> u8 {
+impl ScheduledCancel {
+    pub fn partition(&self) -> u8 {
         (common_entity::stable_string_entity_id(self.party_id.as_ref()) % 256) as u8
     }
 }

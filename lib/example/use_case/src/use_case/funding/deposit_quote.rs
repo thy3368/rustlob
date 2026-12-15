@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -59,12 +59,12 @@ impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
 pub struct DepositQuoteUseCase;
 
 impl UseCaseV3 for DepositQuoteUseCase {
-    type Command = LogEntry<DepositQuoteCmd>;
+    type Command = DepositQuoteCmd;
     type StateGiven = DepositQuoteState;
     type Error = DepositQuoteError;
     type StateChanged = DepositQuoteChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.amount == 0 {
             return Err(DepositQuoteError::InvalidAmount);
         }
@@ -74,7 +74,7 @@ impl UseCaseV3 for DepositQuoteUseCase {
 
     fn validate_state_given(
         &self,
-        _cmd: &Self::Command,
+        _cmd: &LogEntry<Self::Command>,
         _state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         Ok(())
@@ -82,12 +82,12 @@ impl UseCaseV3 for DepositQuoteUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let quote_balance_before = state.quote_balance.clone();
         let command = LogEntrySequencer::from_metadata_with_topic(
-            quote_balance_before.topic(),
+            0,
             quote_balance_before.partition(),
             cmd.lsn(),
             cmd.logical_ts(),

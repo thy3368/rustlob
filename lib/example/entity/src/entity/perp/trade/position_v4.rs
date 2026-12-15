@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, TrackDiff,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Signed;
@@ -67,26 +67,14 @@ pub enum PositionEvent {
         lsn: u64,
     },
 }
-impl Shard for PositionEvent {
-    fn partition(&self) -> u8 {
-        0
-    }
-}
-impl LogAttr for PositionEvent {
-    fn lsn(&self) -> u64 {
+
+impl PositionEvent {
+    pub const fn lsn(&self) -> u64 {
         match self {
             Self::TradeFilled { lsn, .. }
             | Self::FundingSettled { lsn, .. }
             | Self::LeverageUpdated { lsn, .. }
             | Self::IsolatedMarginAdjusted { lsn, .. } => *lsn,
-        }
-    }
-    fn logical_ts(&self) -> u64 {
-        match self {
-            Self::TradeFilled { logical_ts, .. }
-            | Self::FundingSettled { logical_ts, .. }
-            | Self::LeverageUpdated { logical_ts, .. }
-            | Self::IsolatedMarginAdjusted { logical_ts, .. } => *logical_ts,
         }
     }
 }
@@ -564,8 +552,8 @@ impl TrackDiff for PositionV4 {
         .collect()
     }
 }
-impl Shard for PositionV4 {
-    fn partition(&self) -> u8 {
+impl PositionV4 {
+    pub fn partition(&self) -> u8 {
         (self.account_id % 256) as u8
     }
 }

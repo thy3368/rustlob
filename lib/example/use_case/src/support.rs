@@ -1,5 +1,5 @@
+use common_entity::LogEntrySequencer;
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntrySequencer, Shard};
 use example_core_entity::{BalanceV2, BalanceV2Command, BalanceV2Error};
 
 pub(crate) fn transition_balance(
@@ -9,7 +9,7 @@ pub(crate) fn transition_balance(
     command: BalanceV2Command,
 ) -> Result<BalanceV2, BalanceV2Error> {
     let command = LogEntrySequencer::from_metadata_with_topic(
-        balance.topic(),
+        0,
         balance.partition(),
         lsn,
         logical_ts,

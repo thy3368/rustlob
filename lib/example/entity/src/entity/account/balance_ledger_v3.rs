@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
+    FinancialClassification, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
     UpdatedEntityPair,
 };
 use rust_decimal::Decimal;
@@ -34,22 +34,6 @@ pub enum BalanceLedgerV3Event {
         lsn: u64,
     },
 }
-impl Shard for BalanceLedgerV3Event {
-    fn partition(&self) -> u8 {
-        0
-    }
-}
-impl LogAttr for BalanceLedgerV3Event {
-    fn lsn(&self) -> u64 {
-        let Self::BalanceApplied { lsn, .. } = self;
-        *lsn
-    }
-    fn logical_ts(&self) -> u64 {
-        let Self::BalanceApplied { applied_at, .. } = self;
-        *applied_at
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// 余额账本迁移产生的兼容输出。
 pub enum BalanceLedgerV3Output {
@@ -268,8 +252,8 @@ impl TrackDiff for BalanceLedgerV3 {
     }
 }
 
-impl common_entity::Shard for BalanceLedgerV3 {
-    fn partition(&self) -> u8 {
+impl BalanceLedgerV3 {
+    pub fn partition(&self) -> u8 {
         (self.account_id % 256) as u8
     }
 }

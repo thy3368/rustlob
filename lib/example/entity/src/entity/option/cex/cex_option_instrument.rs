@@ -172,8 +172,8 @@ impl TrackDiff for CexOptionInstrument {
     }
 }
 
-impl common_entity::Shard for CexOptionInstrument {
-    fn partition(&self) -> u8 {
+impl CexOptionInstrument {
+    pub fn partition(&self) -> u8 {
         todo!()
     }
 }

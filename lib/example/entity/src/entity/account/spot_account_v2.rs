@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -230,8 +230,8 @@ impl TrackDiff for SpotAccount {
     }
 }
 
-impl Shard for SpotAccount {
-    fn partition(&self) -> u8 {
+impl SpotAccount {
+    pub fn partition(&self) -> u8 {
         (common_entity::stable_string_entity_id(self.party_id.as_ref()) % 256) as u8
     }
 }

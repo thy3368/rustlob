@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -164,8 +164,8 @@ impl Entity for SpotTradeV3 {
     }
 }
 
-impl Shard for SpotTradeV3 {
-    fn partition(&self) -> u8 {
+impl SpotTradeV3 {
+    pub fn partition(&self) -> u8 {
         self.comon_trade.symbol.base.index() as u8
     }
 }

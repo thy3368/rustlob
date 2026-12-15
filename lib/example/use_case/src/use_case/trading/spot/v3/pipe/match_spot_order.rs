@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, LogEntryMetadata, LogEntrySequencer,
-    ReplayableDomainEvent, ReplayableEntityChanged, Shard, TrackDiff, UpdatedEntityEvents,
+    ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff, UpdatedEntityEvents,
 };
 use example_core_entity::entity::common::common_trade::TradeBase;
 use example_core_entity::spot::{SpotTradeSettlementStatus, SpotTradeV3};
@@ -300,7 +300,7 @@ fn transition_order(
         command_index,
         input.logical_ts,
         0,
-        before.party_id(),
+        String::new(),
         command,
     );
     let after = FsmV2::transition(before, command)?;

@@ -109,12 +109,12 @@ impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
 }
 
 impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
-    type Command = LogEntry<SettleHyperliquidPerpFundingCmd>;
+    type Command = SettleHyperliquidPerpFundingCmd;
     type StateGiven = SettleHyperliquidPerpFundingState;
     type Error = SettleHyperliquidPerpFundingError;
     type StateChanged = SettleHyperliquidPerpFundingChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.funding_batch_id == 0 {
             return Err(SettleHyperliquidPerpFundingError::InvalidFundingBatchId);
         }
@@ -132,7 +132,7 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if cmd.position_ids.len() != state.positions.len()
@@ -169,7 +169,7 @@ impl UseCaseV3 for SettleHyperliquidPerpFundingUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let fundings = self.generate_fundings(cmd, state)?;

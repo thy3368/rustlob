@@ -603,8 +603,8 @@ impl TrackDiff for CexOptionOrder {
     }
 }
 
-impl common_entity::Shard for CexOptionOrder {
-    fn partition(&self) -> u8 {
+impl CexOptionOrder {
+    pub fn partition(&self) -> u8 {
         todo!()
     }
 }

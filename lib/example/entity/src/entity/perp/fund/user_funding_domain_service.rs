@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{LogEntrySequencer, Shard, UpdatedEntityPair, stable_string_entity_id};
+use common_entity::{LogEntrySequencer, UpdatedEntityPair, stable_string_entity_id};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -282,7 +282,7 @@ pub fn settle_user_funding_batch(
             BalanceV2Command::DebitAvailable { amount }
         };
         let command = LogEntrySequencer::from_metadata_with_topic(
-            before.topic(),
+            0,
             before.partition(),
             lsn,
             settled_at,
@@ -627,7 +627,7 @@ mod settle_user_funding_batch_tests {
 
         let before_close = balance(Decimal::ZERO, 4);
         let command = LogEntrySequencer::from_metadata_with_topic(
-            before_close.topic(),
+            0,
             before_close.partition(),
             COMMAND_LSN,
             110,

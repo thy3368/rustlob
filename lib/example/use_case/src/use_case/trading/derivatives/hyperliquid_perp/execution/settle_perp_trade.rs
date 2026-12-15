@@ -107,12 +107,12 @@ impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
 }
 
 impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
-    type Command = LogEntry<SettleHyperliquidPerpTradeCmd>;
+    type Command = SettleHyperliquidPerpTradeCmd;
     type StateGiven = SettleHyperliquidPerpTradeState;
     type Error = SettleHyperliquidPerpTradeError;
     type StateChanged = SettleHyperliquidPerpTradeChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.settlement_batch_id == 0 {
             return Err(SettleHyperliquidPerpTradeError::InvalidSettlementBatchId);
         }
@@ -124,7 +124,7 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if cmd.trade_ids.len() != state.trades.len()
@@ -148,7 +148,7 @@ impl UseCaseV3 for SettleHyperliquidPerpTradeUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         derive_changes(cmd, state)

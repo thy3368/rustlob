@@ -1,6 +1,4 @@
-use common_entity::{
-    ExecutionErrorV3, LogAttr, LogEntry, LogEntrySequencer, ReplayableEntityChanged, Shard,
-};
+use common_entity::{ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged};
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
@@ -55,26 +53,6 @@ impl SpotBlockCmds {
 pub enum SpotBlockCommandV2 {
     Place(PlaceSpotOrderPipelineV2Cmd),
     Cancel(CancelSpotOrderFsmV3Cmd),
-}
-
-impl Shard for SpotBlockCmds {
-    fn topic(&self) -> u8 {
-        self.items.last().map_or(0, LogEntry::topic)
-    }
-
-    fn partition(&self) -> u8 {
-        self.items.last().map_or(0, LogEntry::partition)
-    }
-}
-
-impl LogAttr for SpotBlockCmds {
-    fn lsn(&self) -> u64 {
-        self.items.last().map_or(0, LogEntry::lsn)
-    }
-
-    fn logical_ts(&self) -> u64 {
-        self.items.last().map_or(0, LogEntry::logical_ts)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

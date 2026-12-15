@@ -66,12 +66,12 @@ pub enum ScheduleHyperliquidCancelError {
 pub struct ScheduleHyperliquidCancelUseCase;
 
 impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
-    type Command = LogEntry<ScheduleHyperliquidCancelCmd>;
+    type Command = ScheduleHyperliquidCancelCmd;
     type StateGiven = ScheduleHyperliquidCancelState;
     type Error = ScheduleHyperliquidCancelError;
     type StateChanged = ScheduleHyperliquidCancelChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if let Some(cancel_at_ms) = cmd.cancel_at_ms {
             let earliest = cmd
                 .now_ms
@@ -86,7 +86,7 @@ impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if state.scheduled_cancel.party_id() != &cmd.party_id {
@@ -102,7 +102,7 @@ impl UseCaseV3 for ScheduleHyperliquidCancelUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let before = state.scheduled_cancel.clone();

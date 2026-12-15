@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     Entity, EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, Shard, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -61,12 +61,12 @@ impl common_entity::ReplayableEntityChanged for WithdrawQuoteChanges {
 pub struct WithdrawQuoteUseCase;
 
 impl UseCaseV3 for WithdrawQuoteUseCase {
-    type Command = LogEntry<WithdrawQuoteCmd>;
+    type Command = WithdrawQuoteCmd;
     type StateGiven = WithdrawQuoteState;
     type Error = WithdrawQuoteError;
     type StateChanged = WithdrawQuoteChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.amount == 0 {
             return Err(WithdrawQuoteError::InvalidAmount);
         }
@@ -76,7 +76,7 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if state.quote_balance.available() < cmd.amount.into() {
@@ -88,12 +88,12 @@ impl UseCaseV3 for WithdrawQuoteUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let quote_balance_before = state.quote_balance.clone();
         let command = LogEntrySequencer::from_metadata_with_topic(
-            quote_balance_before.topic(),
+            0,
             quote_balance_before.partition(),
             cmd.lsn(),
             cmd.logical_ts(),

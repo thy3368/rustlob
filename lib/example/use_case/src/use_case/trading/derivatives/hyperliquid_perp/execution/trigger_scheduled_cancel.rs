@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
     EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, Shard, UpdatedEntityPair, UseCaseV3,
+    ReplayableDomainEvent, UpdatedEntityPair, UseCaseV3,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{
@@ -108,14 +108,14 @@ pub enum TriggerScheduledCancelError {
 pub struct TriggerScheduledCancelUseCase;
 
 impl UseCaseV3 for TriggerScheduledCancelUseCase {
-    type Command = LogEntry<TriggerScheduledCancelCmd>;
+    type Command = TriggerScheduledCancelCmd;
     type StateGiven = TriggerScheduledCancelState;
     type Error = TriggerScheduledCancelError;
     type StateChanged = TriggerScheduledCancelChanges;
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if state.scheduled_cancel.party_id() != &cmd.party_id {
@@ -146,7 +146,7 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let schedule_before = state.scheduled_cancel.clone();
@@ -157,12 +157,12 @@ impl UseCaseV3 for TriggerScheduledCancelUseCase {
         let mut canceled_spot_orders = Vec::with_capacity(state.spot_orders.len());
         for before in &state.spot_orders {
             let command = LogEntrySequencer::from_metadata_with_topic(
-                before.topic(),
+                0,
                 before.partition(),
                 cmd.lsn(),
                 cmd.logical_ts(),
                 cmd.request_id(),
-                before.party_id(),
+                String::new(),
                 SpotOrderV7Command::Cancel,
             );
             let after = FsmV2::transition(before, command)?;

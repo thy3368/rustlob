@@ -154,8 +154,8 @@ impl Entity for SpotKline {
     }
 }
 
-impl common_entity::Shard for SpotKline {
-    fn partition(&self) -> u8 {
+impl SpotKline {
+    pub fn partition(&self) -> u8 {
         self.symbol.id() as u8
     }
 }
@@ -163,7 +163,7 @@ impl common_entity::Shard for SpotKline {
 #[cfg(test)]
 mod tests {
     use base_types_v2::Coin;
-    use common_entity::{Entity, Shard};
+    use common_entity::Entity;
 
     use super::*;
 

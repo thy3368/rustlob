@@ -1,7 +1,5 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::{
-    Entity, EntityError, EntityFieldChange, LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
-};
+use common_entity::{Entity, EntityError, EntityFieldChange, ReplayableDomainEvent, TrackDiff};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -107,31 +105,6 @@ pub enum PerpPositionV3Event {
         logical_ts: u64,
         lsn: u64,
     },
-}
-impl Shard for PerpPositionV3Event {
-    fn partition(&self) -> u8 {
-        0
-    }
-}
-impl LogAttr for PerpPositionV3Event {
-    fn lsn(&self) -> u64 {
-        match self {
-            Self::TradeFilled { lsn, .. }
-            | Self::FundingSettled { lsn, .. }
-            | Self::FundingAmountSettled { lsn, .. }
-            | Self::LeverageUpdated { lsn, .. }
-            | Self::IsolatedMarginAdjusted { lsn, .. } => *lsn,
-        }
-    }
-    fn logical_ts(&self) -> u64 {
-        match self {
-            Self::TradeFilled { logical_ts, .. }
-            | Self::FundingSettled { logical_ts, .. }
-            | Self::FundingAmountSettled { logical_ts, .. }
-            | Self::LeverageUpdated { logical_ts, .. }
-            | Self::IsolatedMarginAdjusted { logical_ts, .. } => *logical_ts,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,13 +350,9 @@ fn position_field_values(position: &PerpPositionV3) -> Vec<(&'static str, String
     ]
 }
 
-impl Shard for PerpPositionV3 {
-    fn partition(&self) -> u8 {
+impl PerpPositionV3 {
+    pub fn partition(&self) -> u8 {
         (common_entity::stable_string_entity_id(self.party_id.as_ref()) % 256) as u8
-    }
-
-    fn party_id(&self) -> String {
-        self.party_id.0.to_string()
     }
 }
 

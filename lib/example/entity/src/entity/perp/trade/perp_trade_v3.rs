@@ -1,7 +1,7 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    LogAttr, ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayableDomainEvent, TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -34,21 +34,6 @@ pub enum PerpTradeV3Event {
         timestamp: u64,
         lsn: u64,
     },
-}
-impl Shard for PerpTradeV3Event {
-    fn partition(&self) -> u8 {
-        0
-    }
-}
-impl LogAttr for PerpTradeV3Event {
-    fn lsn(&self) -> u64 {
-        let Self::Settle { lsn, .. } = self;
-        *lsn
-    }
-    fn logical_ts(&self) -> u64 {
-        let Self::Settle { timestamp, .. } = self;
-        *timestamp
-    }
 }
 
 /// 永续成交结算产生的稳定业务事实。
@@ -223,8 +208,8 @@ fn trade_values(trade: &PerpTradeV3) -> Vec<(&'static str, String)> {
     ]
 }
 
-impl Shard for PerpTradeV3 {
-    fn partition(&self) -> u8 {
+impl PerpTradeV3 {
+    pub fn partition(&self) -> u8 {
         (self.trade_base.trade_id % 256) as u8
     }
 }

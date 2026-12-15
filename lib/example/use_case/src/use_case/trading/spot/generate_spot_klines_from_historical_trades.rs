@@ -75,12 +75,12 @@ impl ReplayableChanges for GenerateSpotKlinesFromHistoricalTradesChanges {
 }
 
 impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
-    type Command = LogEntry<GenerateSpotKlinesFromHistoricalTradesCmd>;
+    type Command = GenerateSpotKlinesFromHistoricalTradesCmd;
     type StateGiven = GenerateSpotKlinesFromHistoricalTradesState;
     type Error = GenerateSpotKlinesFromHistoricalTradesError;
     type StateChanged = GenerateSpotKlinesFromHistoricalTradesChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.party_id.is_empty() {
             return Err(Self::Error::InvalidPartyId);
         }
@@ -95,7 +95,7 @@ impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         for trade in &state.trades {
@@ -127,7 +127,7 @@ impl UseCaseV3 for GenerateSpotKlinesFromHistoricalTradesUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let mut trades: Vec<_> = state

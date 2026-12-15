@@ -3,7 +3,7 @@ use std::fmt::{self, Write};
 use common_entity::fsm_v2::Fsm;
 use common_entity::{
     Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
-    ReplayFieldChange, ReplayableDomainEvent, Shard, TrackDiff,
+    ReplayFieldChange, ReplayableDomainEvent, TrackDiff,
 };
 use lob_repo_v2::lob::LobOrder;
 use rust_decimal::Decimal;
@@ -905,8 +905,8 @@ impl Entity for SpotOrderV7 {
     }
 }
 
-impl Shard for SpotOrderV7 {
-    fn partition(&self) -> u8 {
+impl SpotOrderV7 {
+    pub fn partition(&self) -> u8 {
         self.order_base.symbol.base.index() as u8
     }
 }

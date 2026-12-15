@@ -67,12 +67,12 @@ impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
 }
 
 impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
-    type Command = LogEntry<UpdateHyperliquidPerpLeverageCmd>;
+    type Command = UpdateHyperliquidPerpLeverageCmd;
     type StateGiven = UpdateHyperliquidPerpLeverageState;
     type Error = UpdateHyperliquidPerpLeverageError;
     type StateChanged = UpdateHyperliquidPerpLeverageChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.leverage <= Decimal::ZERO {
             return Err(UpdateHyperliquidPerpLeverageError::InvalidLeverage);
         }
@@ -81,7 +81,7 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if state.position.party_id() != &cmd.party_id || state.position.coin() != cmd.symbol.base {
@@ -98,7 +98,7 @@ impl UseCaseV3 for UpdateHyperliquidPerpLeverageUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let before = state.position.clone();

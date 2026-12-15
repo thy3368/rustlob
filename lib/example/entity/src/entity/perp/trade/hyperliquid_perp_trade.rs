@@ -207,8 +207,8 @@ impl TrackDiff for HyperliquidPerpTrade {
         Vec::new()
     }
 }
-impl common_entity::Shard for HyperliquidPerpTrade {
-    fn partition(&self) -> u8 {
+impl HyperliquidPerpTrade {
+    pub fn partition(&self) -> u8 {
         0
     }
 }

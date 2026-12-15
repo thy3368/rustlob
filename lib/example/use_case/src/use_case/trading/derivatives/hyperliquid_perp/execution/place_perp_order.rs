@@ -116,12 +116,12 @@ impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
 }
 
 impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
-    type Command = LogEntry<PlaceHyperliquidPerpOrderCmd>;
+    type Command = PlaceHyperliquidPerpOrderCmd;
     type StateGiven = PlaceHyperliquidPerpOrderState;
     type Error = PlaceHyperliquidPerpOrderError;
     type StateChanged = PlaceHyperliquidPerpOrderChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.size <= Decimal::ZERO {
             return Err(PlaceHyperliquidPerpOrderError::InvalidSize);
         }
@@ -133,7 +133,7 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if !state.trading_enabled && cmd.liquidation_id.is_none() {
@@ -166,7 +166,7 @@ impl UseCaseV3 for PlaceHyperliquidPerpOrderUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let intent = derive_intent(cmd.side, cmd.size, state.position.signed_size())?;

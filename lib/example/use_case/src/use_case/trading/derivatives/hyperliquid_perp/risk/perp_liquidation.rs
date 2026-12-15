@@ -60,14 +60,14 @@ pub struct LiquidationState {
 pub struct PerpLiquidation;
 
 impl UseCaseV3 for PerpLiquidation {
-    type Command = LogEntry<LiquidationCmd>;
+    type Command = LiquidationCmd;
     type StateGiven = LiquidationState;
     type Error = LiquidationError;
     type StateChanged = PlaceOnlySpotOrderV3AfterChanges;
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let clearinghouse_state = &given_state.clearinghouse_state;

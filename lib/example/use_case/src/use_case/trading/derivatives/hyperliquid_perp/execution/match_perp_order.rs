@@ -96,12 +96,12 @@ impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
 }
 
 impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
-    type Command = LogEntry<MatchHyperliquidPerpOrderCmd>;
+    type Command = MatchHyperliquidPerpOrderCmd;
     type StateGiven = MatchHyperliquidPerpOrderState;
     type Error = MatchHyperliquidPerpOrderError;
     type StateChanged = MatchHyperliquidPerpOrderChanges;
 
-    fn check_command(&self, cmd: &Self::Command) -> Result<(), Self::Error> {
+    fn check_command(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.taker_order_id == 0 || cmd.match_id == 0 {
             return Err(MatchHyperliquidPerpOrderError::InvalidCommand);
         }
@@ -110,7 +110,7 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
 
     fn validate_state_given(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<(), Self::Error> {
         if state.taker_order.comon_order.order_id != cmd.taker_order_id {
@@ -125,7 +125,7 @@ impl UseCaseV3 for MatchHyperliquidPerpOrderUseCase {
 
     fn compute_state_changed_only(
         &self,
-        cmd: &Self::Command,
+        cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
     ) -> Result<Self::StateChanged, Self::Error> {
         let taker_before = state.taker_order.clone();
