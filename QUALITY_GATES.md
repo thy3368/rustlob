@@ -12,6 +12,7 @@
 cargo fmt --all -- --check
 cargo check
 cargo test
+cargo test -p example_core_entity --features allocation-contract --test derive_transition_into_zero_alloc
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check advisories licenses sources bans --exclude-dev
 cargo audit
