@@ -1,6 +1,7 @@
 //! cargo run --release -p entity --example replayable_domain_event_v2_profile
 #![allow(
     clippy::print_stdout,
+    clippy::disallowed_macros, // 示例在测量区外格式化并输出统计。
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing
 )]
@@ -13,7 +14,6 @@ use std::str::from_utf8;
 use bincode::Options;
 use bumpalo::Bump;
 use bumpalo::collections::Vec as BumpVec;
-use entity::harness::kernel_guard;
 use entity::{ReplayFieldChangeV2 as Change, ReplayableDomainEventV2 as Event};
 use replay_profile::*;
 
@@ -77,10 +77,9 @@ fn main() -> Result<()> {
         new: String::with_capacity(16),
     };
     // 静态字段名只在启动时准备，查找不包含格式化。
-    let names: &'static [String] = (1..=EVENTS)
-        .map(|i| format!("field_{i}"))
-        .collect::<Vec<_>>()
-        .leak();
+    static NAMES: std::sync::LazyLock<Vec<String>> =
+        std::sync::LazyLock::new(|| (1..=EVENTS).map(|i| format!("field_{i}")).collect());
+    let names = std::sync::LazyLock::force(&NAMES);
     for round in 1..=5 {
         println!("round={round}");
         for touch in [false, true] {
@@ -89,13 +88,18 @@ fn main() -> Result<()> {
                 black_box(bump.alloc_slice_fill_copy(ARENA, 1u8));
                 bump.reset();
             }
-            let start = kernel_guard::snapshot().ok();
-            let before = std::time::Instant::now();
-            black_box(scratch.build(&bump)?);
-            let elapsed = before.elapsed();
-            let cold = start
-                .map(|s| kernel_guard::snapshot().map(|end| end.delta(s)))
-                .transpose()?;
+            let mut build = || -> Result<_> {
+                let before = std::time::Instant::now();
+                black_box(scratch.build(&bump)?);
+                Ok(before.elapsed())
+            };
+            let (elapsed, cold) = match kernel_probe()? {
+                Some(probe) => {
+                    let (elapsed, measurement) = probe.measure(build)?;
+                    (elapsed, Some(measurement))
+                }
+                None => (build()?, None),
+            };
             println!("cold pretouch={touch} elapsed={elapsed:?} kernel={cold:?}");
             profile(if touch { "build_touch" } else { "build" }, || {
                 bump.reset();
@@ -107,6 +111,10 @@ fn main() -> Result<()> {
         let free = source.chunk_capacity();
         let events = scratch.build(&source)?;
         let used = free - source.chunk_capacity();
+        assert_eq!(
+            used,
+            size_of::<Change>() * FIELDS + std::mem::size_of_val(events.as_slice())
+        );
         assert_eq!(
             events.iter().map(Event::field_change_count).sum::<usize>(),
             FIELDS
@@ -136,7 +144,7 @@ fn main() -> Result<()> {
             }
             Ok(())
         })?;
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(53 * EVENTS + 165 * FIELDS);
         encode(&events, &mut bytes)?;
         println!("wire_B={}", bytes.len());
         profile("encode", || {
@@ -153,9 +161,13 @@ fn main() -> Result<()> {
         })?;
         // 用等量原始空间推进游标，避免把字段构造计入重置。
         let layout = std::alloc::Layout::from_size_align(used, 8)?;
-        profile("reset", || {
-            black_box(target.alloc_layout(layout));
-            target.reset();
+        // 单次重置短于时钟分辨率，每个样本合并 100 次，结果单位为整组。
+        target.reset();
+        profile("reset_x100", || {
+            for _ in 0..100 {
+                black_box(target.alloc_layout(layout));
+                target.reset();
+            }
             Ok(())
         })?;
     }

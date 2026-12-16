@@ -75,3 +75,24 @@ fn nested_guard_tracks_growth_and_release() {
     alloc_guard::reset();
     assert_eq!(alloc_guard::detailed_snapshot(), AllocationStats::default());
 }
+
+fn allocate() {
+    drop(black_box(Box::new(black_box(17_u64))));
+}
+
+#[test]
+fn macro_enables_tracking() {
+    assert!(std::panic::catch_unwind(|| entity::assert_zero_alloc!({allocate()})).is_err());
+    assert!(!alloc_guard::is_enabled());
+}
+
+#[test]
+fn nested_macro_keeps_outer_activity() {
+    alloc_guard::enable();
+    let result = std::panic::catch_unwind(|| entity::assert_zero_alloc!({
+        allocate();
+        entity::assert_zero_alloc!({black_box(1)})
+    }));
+    alloc_guard::disable();
+    assert!(result.is_err());
+}

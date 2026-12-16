@@ -1,9 +1,7 @@
 #![cfg(feature = "allocation-contract")]
 
-use std::alloc::{GlobalAlloc, Layout};
-use std::cell::Cell;
 
-use common_entity::harness::alloc_guard::{self, Guard};
+use common_entity::harness::alloc_guard::Guard;
 use common_entity::{
     LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents, UseCaseV3Kernel,
 };
@@ -19,36 +17,8 @@ use example_core_use_case::{
 };
 use rust_decimal::Decimal;
 
-// Guard 统计分配和重分配，另在同一线程、同一计量区间统计释放。
-thread_local! {
-    static DEALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-struct TestAllocator;
-
 #[global_allocator]
-static GLOBAL: TestAllocator = TestAllocator;
-
-// SAFETY: 所有操作均将原始参数转交同一个 Guard，计数不改变内存所有权。
-unsafe impl GlobalAlloc for TestAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: 调用方保证布局有效。
-        unsafe { Guard.alloc(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: 原指针、布局和新大小满足调用方的重分配契约。
-        unsafe { Guard.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if alloc_guard::is_enabled() {
-            DEALLOCATIONS.set(DEALLOCATIONS.get().saturating_add(1));
-        }
-        // SAFETY: 指针和布局对应此前由 Guard 分配的内存。
-        unsafe { Guard.dealloc(ptr, layout) }
-    }
-}
+static GLOBAL: Guard = Guard;
 
 fn slot(capacity: usize) -> ReplayableDomainEvent {
     let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -110,18 +80,13 @@ fn check_cancel(
         }),
     };
 
-    DEALLOCATIONS.set(0);
-    let result = common_entity::assert_zero_alloc!({
-        alloc_guard::enable();
-        let result = CancelSpotOrderFsmV3UseCase.compute_state_changed_only_into_unchecked(
+    let result = common_entity::assert_zero_heap_activity!({
+        CancelSpotOrderFsmV3UseCase.compute_state_changed_only_into_unchecked(
             &cmd,
             &state,
             &mut changes,
-        );
-        alloc_guard::disable();
-        result
+        )
     });
-    let frees = DEALLOCATIONS.get();
     if result.is_ok() {
         assert_eq!(changes.order.after().status(), SpotOrderStatus::Canceled);
         let [event] = changes.order.events() else {
@@ -132,7 +97,6 @@ fn check_cancel(
         assert!(!event.field_changes.is_empty());
     }
     verify(result, &changes);
-    assert_eq!(frees, 0, "撤单计算期间发生堆释放");
 }
 
 fn assert_release(changes: &CancelSpotOrderFsmV3Changes, coin: Coin, amount: u64) {

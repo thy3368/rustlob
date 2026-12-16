@@ -44,22 +44,8 @@ pub struct ReplayFieldChangeV2 {
 impl ReplayFieldChangeV2 {
     #[inline]
     pub fn new(field_name: [u8; 32], old_value: &[u8], new_value: &[u8], field_type: u8) -> Self {
-        let mut old_buffer = [0u8; 64];
-        let mut new_buffer = [0u8; 64];
-
-        let old_value_len = old_value.len().min(old_buffer.len());
-        let new_value_len = new_value.len().min(new_buffer.len());
-
-        if let Some(dst) = old_buffer.get_mut(..old_value_len) {
-            if let Some(src) = old_value.get(..old_value_len) {
-                dst.copy_from_slice(src);
-            }
-        }
-        if let Some(dst) = new_buffer.get_mut(..new_value_len) {
-            if let Some(src) = new_value.get(..new_value_len) {
-                dst.copy_from_slice(src);
-            }
-        }
+        let (old_buffer, old_value_len) = Self::padded(old_value);
+        let (new_buffer, new_value_len) = Self::padded(new_value);
 
         Self {
             field_name,
@@ -73,15 +59,17 @@ impl ReplayFieldChangeV2 {
 
     #[inline]
     pub fn field_name_from_str(value: &str) -> [u8; 32] {
-        let mut field_name = [0u8; 32];
-        let bytes = value.as_bytes();
-        let len = bytes.len().min(field_name.len());
-        if let Some(dst) = field_name.get_mut(..len) {
-            if let Some(src) = bytes.get(..len) {
-                dst.copy_from_slice(src);
-            }
-        }
-        field_name
+        Self::padded(value.as_bytes()).0
+    }
+
+    #[inline]
+    fn padded<const N: usize>(bytes: &[u8]) -> ([u8; N], usize) {
+        let mut out = [0; N];
+        let len = bytes.len().min(N);
+        out.split_at_mut(len)
+            .0
+            .copy_from_slice(bytes.split_at(len).0);
+        (out, len)
     }
 
     #[inline]

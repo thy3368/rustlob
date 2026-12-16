@@ -15,6 +15,7 @@ pub struct AllocationStats {
 }
 
 thread_local! {
+    static ACTIVE: Cell<u32> = const { Cell::new(0) };
     static ENABLE_DEPTH: Cell<u32> = const { Cell::new(0) };
     static STATS: Cell<AllocationStats> = const { Cell::new(AllocationStats {
         alloc_count: 0, alloc_bytes: 0, realloc_count: 0, realloc_bytes: 0,
@@ -22,6 +23,7 @@ thread_local! {
     }) };
 }
 
+#[inline]
 fn record(update: impl FnOnce(&mut AllocationStats)) {
     if is_enabled() {
         let mut stats = STATS.get();
@@ -48,6 +50,15 @@ unsafe impl GlobalAlloc for Guard {
 
         // SAFETY: `layout` 由 `GlobalAlloc::alloc` 的调用方保证有效，并原样转交系统分配器。
         unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        record(|s| {
+            s.alloc_count = s.alloc_count.saturating_add(1);
+            s.alloc_bytes = s.alloc_bytes.saturating_add(layout.size() as u64);
+        });
+        // SAFETY: 原样转发调用方保证有效的非零布局，由 System 完成清零。
+        unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -78,9 +89,9 @@ pub fn enable() {
     ENABLE_DEPTH.set(ENABLE_DEPTH.get().saturating_add(1));
 }
 
-/// 关闭分配统计。
+/// 关闭一层手动统计，不能关闭活动探针。
 pub fn disable() {
-    ENABLE_DEPTH.set(ENABLE_DEPTH.get().saturating_sub(1));
+    ENABLE_DEPTH.set(ENABLE_DEPTH.get().saturating_sub(1).max(ACTIVE.get()));
 }
 
 /// 返回当前线程是否已开启分配统计。
@@ -90,6 +101,7 @@ pub fn is_enabled() -> bool {
 
 /// 清空分配次数和分配字节数。
 pub fn reset() {
+    assert_eq!(ACTIVE.get(), 0, "活动测量期间禁止 reset");
     STATS.set(AllocationStats::default());
 }
 
@@ -101,10 +113,7 @@ pub fn detailed_snapshot() -> AllocationStats {
 /// 返回 `(分配或重分配次数, 新增字节数)` 快照。
 pub fn snapshot() -> (u64, u64) {
     let s = detailed_snapshot();
-    (
-        s.alloc_count.saturating_add(s.realloc_count),
-        s.alloc_bytes.saturating_add(s.realloc_bytes),
-    )
+    (s.allocation_count(), s.allocation_bytes())
 }
 
 /// 仅在当前线程已开启统计时返回快照。
@@ -118,27 +127,149 @@ pub fn assert_unchanged(method: &str, before: Option<(u64, u64)>) {
         return;
     };
     let (after_count, after_bytes) = snapshot();
-    let allocation_count = after_count.saturating_sub(before_count);
-    let allocation_bytes = after_bytes.saturating_sub(before_bytes);
+    let allocation_count = increment(after_count, before_count);
+    let allocation_bytes = increment(after_bytes, before_bytes);
     assert_eq!(
-        allocation_count, 0,
+        (allocation_count, allocation_bytes), (0, 0),
         "{method} 违反零分配契约：发生 {allocation_count} 次堆分配或重分配，共新增 {allocation_bytes} 字节"
     );
 }
 
-/// 断言代码块执行期间没有发生堆分配，并保留代码块返回值。
+// 饱和后无法证明没有新请求，保留 MAX 作为未知增量，契约检查保守失败。
+#[inline]
+fn increment(after: u64, before: u64) -> u64 {
+    if after == u64::MAX {
+        u64::MAX
+    } else {
+        assert!(after >= before, "分配计数器回退"); after.saturating_sub(before)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum AllocationViolation {
+    #[error("发生堆分配 {0:?}")]
+    Allocations(AllocationStats),
+    #[error("发生堆重分配 {0:?}")]
+    Reallocations(AllocationStats),
+    #[error("发生堆释放 {0:?}")]
+    Deallocations(AllocationStats),
+    #[error("发生堆活动 {0:?}")]
+    HeapActivity(AllocationStats),
+}
+
+impl AllocationStats {
+    /// 同一线程、同一轮统计的增量。回退会 panic，饱和字段返回 MAX。
+    pub fn delta(self, before: Self) -> Self {
+        Self {
+            alloc_count: increment(self.alloc_count,before.alloc_count),
+            alloc_bytes: increment(self.alloc_bytes,before.alloc_bytes),
+            realloc_count: increment(self.realloc_count,before.realloc_count),
+            realloc_bytes: increment(self.realloc_bytes,before.realloc_bytes),
+            dealloc_count: increment(self.dealloc_count,before.dealloc_count),
+            dealloc_bytes: increment(self.dealloc_bytes,before.dealloc_bytes),
+        }
+    }
+
+    pub fn allocation_count(self) -> u64 { self.alloc_count.saturating_add(self.realloc_count) }
+    pub fn allocation_bytes(self) -> u64 { self.alloc_bytes.saturating_add(self.realloc_bytes) }
+    pub fn is_zero(self) -> bool { self == Self::default() }
+
+    pub fn check_zero_allocations(self) -> Result<(),AllocationViolation> {
+        if self.alloc_count | self.alloc_bytes != 0 { return Err(AllocationViolation::Allocations(self)); }
+        Ok(())
+    }
+    pub fn check_zero_reallocations(self) -> Result<(),AllocationViolation> {
+        if self.realloc_count | self.realloc_bytes != 0 { return Err(AllocationViolation::Reallocations(self)); }
+        Ok(())
+    }
+    pub fn check_zero_deallocations(self) -> Result<(),AllocationViolation> {
+        if self.dealloc_count | self.dealloc_bytes != 0 { return Err(AllocationViolation::Deallocations(self)); }
+        Ok(())
+    }
+    pub fn check_zero_heap_activity(self) -> Result<(),AllocationViolation> {
+        if !self.is_zero() { return Err(AllocationViolation::HeapActivity(self)); }
+        Ok(())
+    }
+}
+
+struct AllocationScope {
+    before: AllocationStats,
+    depth: u32,
+    // TLS 只能由创建作用域的线程恢复。
+    _local: std::marker::PhantomData<*mut ()>,
+}
+
+impl AllocationScope {
+    fn enter() -> Self {
+        let scope = Self { before: detailed_snapshot(), depth: ENABLE_DEPTH.get(), _local: std::marker::PhantomData };
+        ACTIVE.set(ACTIVE.get().saturating_add(1));
+        enable();
+        scope
+    }
+
+    fn stats(&self) -> AllocationStats { detailed_snapshot().delta(self.before) }
+}
+
+impl Drop for AllocationScope {
+    fn drop(&mut self) {
+        ENABLE_DEPTH.set(self.depth);
+        ACTIVE.set(ACTIVE.get().saturating_sub(1));
+    }
+}
+
+/// 自动启停的线程级探针。外层包含内层活动，业务错误原样返回。
+pub struct AllocationProbe;
+
+impl AllocationProbe {
+    #[inline]
+    pub fn measure<T>(operation: impl FnOnce() -> T) -> (T, AllocationStats) {
+        let scope = AllocationScope::enter();
+        (operation(), scope.stats())
+    }
+}
+
+// 导出宏需要跨 crate 构造守卫。Drop 覆盖 return、? 和 break。
+#[doc(hidden)]
+pub struct AllocationAssertion {
+    scope: AllocationScope,
+    strict: bool,
+}
+
+impl AllocationAssertion {
+    #[must_use]
+    pub fn enter(strict: bool) -> Self { Self { scope: AllocationScope::enter(), strict } }
+}
+
+#[allow(clippy::panic)] // 断言宏的失败路径
+impl Drop for AllocationAssertion {
+    fn drop(&mut self) {
+        if std::thread::panicking() { return; }
+        let stats = self.scope.stats();
+        let result = if self.strict {
+            stats.check_zero_heap_activity()
+        } else {
+            stats.check_zero_allocations().and_then(|()|stats.check_zero_reallocations())
+        };
+        if let Err(err) = result { panic!("{err}"); }
+    }
+}
+
+/// 断言当前线程没有分配或重分配，允许释放。
 #[macro_export]
 macro_rules! assert_zero_alloc {
     ($($body:tt)*) => {{
-        $crate::harness::alloc_guard::reset();
+        let _guard = $crate::harness::alloc_guard::AllocationAssertion::enter(false);
         let result = { $($body)* };
-        let (allocation_count, allocation_bytes) =
-            $crate::harness::alloc_guard::snapshot();
-        assert_eq!(
-            allocation_count,
-            0,
-            "检测到 {allocation_count} 次堆分配或重分配，共新增 {allocation_bytes} 字节"
-        );
+        result
+    }};
+}
+
+/// 断言当前线程没有分配、重分配或释放。
+#[macro_export]
+macro_rules! assert_zero_heap_activity {
+    ($($body:tt)*) => {{
+        let _guard = $crate::harness::alloc_guard::AllocationAssertion::enter(true);
+        let result = { $($body)* };
         result
     }};
 }

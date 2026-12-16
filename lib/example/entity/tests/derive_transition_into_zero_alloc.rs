@@ -1,7 +1,7 @@
 //! 新增 FsmKernel 实体或命令时，在此补充成功与业务拒绝用例。
 use common_entity::LogEntrySequencer;
 use common_entity::fsm_v2::Fsm;
-use common_entity::harness::alloc_guard::{self, Guard};
+use common_entity::harness::alloc_guard::Guard;
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::spot_account_v2::*;
 use example_core_entity::account::symbol::Symbol;
@@ -17,12 +17,6 @@ use rust_decimal_macros::dec;
 #[global_allocator]
 static GLOBAL: Guard = Guard;
 
-struct Counting;
-impl Drop for Counting {
-    fn drop(&mut self) {
-        alloc_guard::disable();
-    }
-}
 
 fn party() -> PartyId {
     PartyId::new("taker").unwrap()
@@ -36,14 +30,9 @@ fn transition<E: Fsm>(before: &E, command: E::Command) -> Result<E, E::Error> {
     let (metadata, command) =
         LogEntrySequencer::from_metadata(11, 99, 0, party(), command).into_parts();
     let mut after = *before;
-    alloc_guard::enable();
-    let counting = Counting;
     let result = common_entity::assert_zero_alloc!({
         before.derive_transition_into(&metadata, command, &mut after)
     });
-    let counts = alloc_guard::snapshot();
-    drop(counting);
-    assert_eq!(counts, (0, 0));
     result.map(|_| after)
 }
 

@@ -35,6 +35,8 @@ pub use entity_v2::entity_replayable_event::{
 pub use entity_v2::entity_replayable_event_v2::{
     EntityChangeTypeV2, ReplayEventFieldParseErrorV2, ReplayFieldChangeV2, ReplayableDomainEventV2,
 };
+pub use entity_v2::entity_replayable_event_v3::*;
+pub use entity_v2::entity_replayable_event_v4::*;
 pub use entity_v2::read_model::{DomainReadSnapshot, ReadModel};
 pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};

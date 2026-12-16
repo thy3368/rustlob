@@ -2,8 +2,8 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use bumpalo::Bump;
-use entity::harness::alloc_guard::{self, AllocationStats};
-use entity::harness::kernel_guard::{self, KernelError};
+use entity::harness::alloc_guard::{self, AllocationProbe};
+use entity::harness::kernel_guard::{KernelError, KernelProbe};
 
 #[global_allocator]
 static ALLOCATOR: alloc_guard::Guard = alloc_guard::Guard;
@@ -13,6 +13,17 @@ pub const EVENTS: usize = 100;
 pub const FIELDS: usize = EVENTS * (EVENTS + 1) / 2;
 pub const ARENA: usize = 2 * 1024 * 1024;
 const BATCHES: usize = 1000;
+
+// 每个 profile 可执行文件在独立进程中运行，冷、热测量共享一次校准。
+pub fn kernel_probe() -> Result<Option<&'static KernelProbe>> {
+    static PROBE: std::sync::LazyLock<std::result::Result<KernelProbe, KernelError>> =
+        std::sync::LazyLock::new(KernelProbe::calibrate);
+    match &*PROBE {
+        Ok(probe) => Ok(Some(probe)),
+        Err(KernelError::Unsupported) => Ok(None),
+        Err(err) => Err((*err).into()),
+    }
+}
 
 pub fn profile(name: &str, mut batch: impl FnMut() -> Result<()>) -> Result<()> {
     for _ in 0..10 {
@@ -27,34 +38,22 @@ pub fn profile(name: &str, mut batch: impl FnMut() -> Result<()>) -> Result<()> 
     ns.sort_unstable();
     let rate = 1_000_000_000 * BATCHES as u128 / ns.iter().sum::<u128>().max(1);
     println!(
-        "{name} p50_ns={} p99_ns={} batches_s={rate}",
-        ns[499], ns[989]
+        "{name} p50_ns={} p99_ns={} p999_ns={} batches_s={rate}",
+        ns[499], ns[989], ns[998]
     );
 
-    alloc_guard::reset();
-    alloc_guard::enable();
-    let result = (0..BATCHES).try_for_each(|_| batch());
-    alloc_guard::disable();
+    let (result, stats) = AllocationProbe::measure(|| (0..BATCHES).try_for_each(|_| batch()));
     result?;
-    let stats = alloc_guard::detailed_snapshot();
     println!("{name} {stats:?}");
-    assert_eq!(stats, AllocationStats::default(), "{name}");
+    stats.check_zero_heap_activity()?;
 
-    match kernel_guard::baseline() {
-        Ok(base) => {
-            let start = kernel_guard::snapshot()?;
-            for _ in 0..BATCHES {
-                batch()?;
-            }
-            let hot = kernel_guard::snapshot()?.delta(start);
-            println!(
-                "{name} base={base:?} hot={hot:?} extra_unix={} extra_mach={}",
-                hot.unix_syscalls.saturating_sub(base.unix_syscalls),
-                hot.mach_syscalls.saturating_sub(base.mach_syscalls)
-            );
-        }
-        Err(KernelError::Unsupported) => println!("{name} kernel=unsupported"),
-        Err(err) => return Err(err.into()),
+    if let Some(probe) = kernel_probe()? {
+        let (_, hot) = probe.measure(|| (0..BATCHES).try_for_each(|_| batch()))?;
+        println!("{name} hot={hot:?}");
+        hot.check_zero_syscalls()?;
+        hot.check_zero_page_faults()?;
+    } else {
+        println!("{name} kernel=unsupported");
     }
     Ok(())
 }
