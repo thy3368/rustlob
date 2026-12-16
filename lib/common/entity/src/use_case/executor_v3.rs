@@ -1,4 +1,4 @@
-use crate::{LogEntry, LogEntryMetadata, ReplayableEntityChanged, UseCaseV3};
+use crate::{LogEntry, UseCaseV3};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UseCaseContractError {
