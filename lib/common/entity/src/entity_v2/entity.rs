@@ -133,7 +133,7 @@ impl AggregateRole {
 }
 
 /// Enhanced entity contract for generating compact replayable entity events.
-pub trait Entity: Clone + Debug + Send + Sync + 'static {
+pub trait Entity: Copy + Debug + Send + Sync + 'static {
     fn entity_id(&self) -> u64;
 
     ///记录owner
@@ -497,7 +497,7 @@ where
 mod tests {
     use super::*;
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
+    #[derive(Debug, Copy, PartialEq, Eq)]
     struct TestEntity {
         id: u64,
         lsn: u64,
