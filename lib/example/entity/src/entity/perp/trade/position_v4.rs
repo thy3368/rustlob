@@ -43,7 +43,7 @@ pub struct PositionFill {
     pub price: Decimal,
     pub source: FillSource,
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PositionEvent {
     TradeFilled {
         fill: PositionFill,
@@ -421,7 +421,7 @@ impl PositionV4 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for PositionV4 {
+impl common_entity::fsm_v2::FsmKernel for PositionV4 {
     type Command = PositionEvent;
     type Error = PositionError;
 

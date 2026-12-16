@@ -213,7 +213,7 @@ fn transition_trades(
             command_index,
             input.logical_ts,
             0,
-            trade.comon_trade.taker_party.to_string(),
+            trade.comon_trade.taker_party,
             SpotTradeV3Command::Settle,
         );
         let mut after = trade.clone();
@@ -251,7 +251,7 @@ fn transition_balances(
             command_index,
             input.logical_ts,
             0,
-            balance.party_id().to_string(),
+            *balance.party_id(),
             command,
         );
         let mut after = balance.clone();

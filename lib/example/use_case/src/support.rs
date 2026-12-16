@@ -14,13 +14,13 @@ pub(crate) fn transition_balance(
         lsn,
         logical_ts,
         0,
-        balance.party_id().to_string(),
+        *balance.party_id(),
         command,
     );
     transition_fsm(balance, command)
 }
 
-pub(crate) fn transition_fsm<'cmd, T: FsmV2<'cmd>>(
+pub(crate) fn transition_fsm<T: FsmV2>(
     before: &T,
     command: LogEntry<T::Command>,
 ) -> Result<T, T::Error> {
@@ -31,7 +31,7 @@ pub(crate) fn transition_fsm<'cmd, T: FsmV2<'cmd>>(
     Ok(after)
 }
 
-pub(crate) fn transition_fsm_with_event<'cmd, T: FsmV2<'cmd>>(
+pub(crate) fn transition_fsm_with_event<T: FsmV2>(
     before: &T,
     command: LogEntry<T::Command>,
     after: &mut T,

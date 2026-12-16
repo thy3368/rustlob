@@ -173,7 +173,7 @@ fn compute_changes_into(
         0,
         logical_ts,
         0,
-        String::new(),
+        common_entity::PartyId::default(),
         SpotOrderV7Command::Cancel,
     );
     changes
@@ -202,7 +202,7 @@ fn compute_changes_into(
             1,
             logical_ts,
             0,
-            String::new(),
+            common_entity::PartyId::default(),
             BalanceV2Command::UnfreezeAndPay {
                 unfreeze_amount: release_amount,
                 payment_amount: Decimal::ZERO,

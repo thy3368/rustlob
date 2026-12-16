@@ -29,7 +29,7 @@ impl AccountStatus {
 }
 
 /// 账户生命周期事件；日志位置、逻辑时间与操作者均由 [`LogEntry`] 提供。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpotAccountEvent {
     /// 因风控要求冻结激活账户。
     FreezeForRisk,
@@ -135,7 +135,7 @@ impl SpotAccount {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for SpotAccount {
+impl common_entity::fsm_v2::FsmKernel for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 

@@ -3,11 +3,11 @@ use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, Trac
 /// FSM v2：只接受已定序 command envelope 的单一路径。
 ///
 /// 该契约独立定义完整执行路径。实现方必须提供 v2 自己的无提交业务迁移入口；
-/// 命令可以在 `'cmd` 期间借用输入切片，复制命令不会复制切片内容。
+/// 迁移按值接收命令，可直接使用命令拥有的资源。
 /// 新调用方显式传入 [`LogEntry`]。
 #[doc(hidden)]
-pub trait FsmKernel<'cmd>: TrackDiff + Sized {
-    type Command: Copy;
+pub trait FsmKernel: TrackDiff + Sized {
+    type Command;
     type Error: From<EntityError>;
 
     fn derive_transition_into_unchecked(
@@ -25,7 +25,7 @@ pub trait FsmKernel<'cmd>: TrackDiff + Sized {
 ///
 /// 实现方只能实现 [`FsmKernel`]；本 trait 的 blanket implementation 固定公共入口，避免绕过
 /// `allocation-contract` 检查。
-pub trait Fsm<'cmd>: FsmKernel<'cmd> {
+pub trait Fsm: FsmKernel {
     /// 将迁移后实体写入调用方提供的缓冲区。
     fn derive_transition_into(
         &self,
@@ -68,4 +68,4 @@ pub trait Fsm<'cmd>: FsmKernel<'cmd> {
     }
 }
 
-impl<'cmd, T> Fsm<'cmd> for T where T: FsmKernel<'cmd> {}
+impl<T> Fsm for T where T: FsmKernel {}

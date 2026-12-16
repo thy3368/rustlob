@@ -3,7 +3,7 @@ use super::log_entry::LogEntry;
 /// 日志条目的存取端口。
 ///
 /// 调用方负责分配 LSN。实现应保证批次按 LSN 严格递增，且整批原子提交。
-pub trait LogEntryRepo<P: Copy> {
+pub trait LogEntryRepo<P> {
     type Error;
 
     /// 原子追加一批日志条目。
@@ -48,16 +48,18 @@ mod tests {
         let mut repo = RecordingRepo {
             batches: Vec::new(),
         };
-        let entry = crate::LogEntrySequencer::from_metadata(
-            7,
-            11,
-            17,
-            crate::PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
-            42_u64,
-        );
+        let entry = || {
+            crate::LogEntrySequencer::from_metadata(
+                7,
+                11,
+                17,
+                crate::PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
+                42_u64,
+            )
+        };
 
-        repo.append(entry).expect("append should succeed");
+        repo.append(entry()).expect("append should succeed");
 
-        assert_eq!(repo.batches, vec![vec![entry]]);
+        assert_eq!(repo.batches, vec![vec![entry()]]);
     }
 }

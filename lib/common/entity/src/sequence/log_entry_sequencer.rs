@@ -54,7 +54,7 @@ impl LogEntrySequencer {
     }
 
     /// 使用已有权威元数据创建日志，不改变定序器检查点。
-    pub fn from_metadata<P: Copy>(
+    pub fn from_metadata<P>(
         lsn: u64,
         logical_ts: u64,
         request_id: u64,
@@ -69,7 +69,7 @@ impl LogEntrySequencer {
 
     /// 使用已有权威元数据及同一 LSN 内序号创建日志。
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_at<P: Copy>(
+    pub fn from_metadata_at<P>(
         lsn: u64,
         command_index: u32,
         logical_ts: u64,
@@ -84,7 +84,7 @@ impl LogEntrySequencer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_with_topic<P: Copy>(
+    pub fn from_metadata_with_topic<P>(
         t: u8,
         p: u8,
         lsn: u64,
@@ -101,7 +101,7 @@ impl LogEntrySequencer {
 
     /// 使用已有权威路由元数据及同一 LSN 内序号创建日志。
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_with_topic_at<P: Copy>(
+    pub fn from_metadata_with_topic_at<P>(
         t: u8,
         p: u8,
         lsn: u64,
@@ -118,24 +118,17 @@ impl LogEntrySequencer {
     }
 
     /// 使用完整权威元数据创建日志，不改变定序器检查点。
-    pub const fn from_entry_metadata<P: Copy>(
-        metadata: LogEntryMetadata,
-        payload: P,
-    ) -> LogEntry<P> {
+    pub const fn from_entry_metadata<P>(metadata: LogEntryMetadata, payload: P) -> LogEntry<P> {
         LogEntry::new(metadata, payload)
     }
 
     /// 为子命令复用父日志的元数据，不分配新的序号。
-    pub fn derive<P: Copy, Q: Copy>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
+    pub fn derive<P, Q>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
         Self::from_entry_metadata(*parent.metadata(), payload)
     }
 
     /// 为流水线子命令复用父日志元数据，并显式设置同一 LSN 内序号。
-    pub fn derive_at<P: Copy, Q: Copy>(
-        parent: &LogEntry<P>,
-        command_index: u32,
-        payload: Q,
-    ) -> LogEntry<Q> {
+    pub fn derive_at<P, Q>(parent: &LogEntry<P>, command_index: u32, payload: Q) -> LogEntry<Q> {
         Self::from_entry_metadata(
             LogEntryMetadata::new_at(
                 parent.topic(),
@@ -181,7 +174,7 @@ impl LogEntrySequencer {
     }
 
     /// 分配一个新的日志条目。
-    pub fn sequence<P: Copy>(
+    pub fn sequence<P>(
         &mut self,
         request_id: u64,
         party_id: PartyId,
@@ -190,7 +183,7 @@ impl LogEntrySequencer {
         self.sequence_at(SystemTime::now(), request_id, party_id, payload)
     }
 
-    fn sequence_at<P: Copy>(
+    fn sequence_at<P>(
         &mut self,
         now: SystemTime,
         request_id: u64,
@@ -220,4 +213,3 @@ impl LogEntrySequencer {
         ))
     }
 }
-

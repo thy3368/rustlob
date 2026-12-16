@@ -146,8 +146,8 @@ impl Function<QueryHyperliquidPerpOpenOrders, QueryHyperliquidPerpOpenOrdersRead
                     order_id: order.order_id,
                     exchange_oid: order.exchange_oid,
                     asset: order.asset,
-                    account_id: order.account_id,
-                    symbol: order.symbol,
+                    account_id: order.account_id.to_string(),
+                    symbol: order.symbol.to_string(),
                     side: order.side,
                     execution: order.execution,
                     time_in_force: order.time_in_force,
@@ -156,7 +156,7 @@ impl Function<QueryHyperliquidPerpOpenOrders, QueryHyperliquidPerpOpenOrdersRead
                     remaining_qty,
                     status: order.status,
                     reduce_only: order.reduce_only,
-                    client_order_id: order.client_order_id,
+                    client_order_id: order.client_order_id.map(|id| id.to_string()),
                     version: order.version,
                 })
             })

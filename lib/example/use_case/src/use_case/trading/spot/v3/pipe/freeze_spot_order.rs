@@ -43,7 +43,7 @@ pub fn freeze_spot_order_from(
         command_index,
         logical_ts,
         0,
-        String::new(),
+        common_entity::PartyId::default(),
         SpotOrderV7Command::Freeze,
     );
     let mut order_after = order.clone();
@@ -77,7 +77,7 @@ pub fn freeze_spot_order_from(
             .ok_or_else(|| EntityError::Custom("freeze command index overflow".to_owned()))?,
         logical_ts,
         0,
-        balance.party_id().to_string(),
+        *balance.party_id(),
         BalanceV2Command::Freeze {
             amount: requirement.amount(),
         },

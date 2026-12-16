@@ -161,7 +161,7 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                     cmd.lsn(),
                     cmd.logical_ts(),
                     cmd.request_id(),
-                    String::new(),
+                    common_entity::PartyId::default(),
                     SpotOrderV7Command::Cancel,
                 );
                 let after = crate::support::transition_fsm(before, command)?;

@@ -270,7 +270,7 @@ fn transition_balances(
             command_index,
             metadata.logical_ts,
             0,
-            release.balance.party_id().to_string(),
+            *release.balance.party_id(),
             BalanceV2Command::UnfreezeAndPay {
                 unfreeze_amount: release.amount,
                 payment_amount: Decimal::ZERO,
@@ -365,7 +365,7 @@ mod tests {
         coin_idx: u64,
         command_index: u32,
     ) -> UpdatedEntityEvents<BalanceV2> {
-        let before = BalanceV2::new(*party_id, party_id, coin_idx, 10, 2, 1, 1);
+        let before = BalanceV2::new(party_id.into(), party_id, coin_idx, 10, 2, 1, 1);
         let command = LogEntrySequencer::from_metadata_with_topic_at(
             4,
             5,
@@ -373,7 +373,7 @@ mod tests {
             command_index,
             3,
             0,
-            party_id.to_string(),
+            party_id.into(),
             BalanceV2Command::UnfreezeAndPay {
                 unfreeze_amount: Decimal::ONE,
                 payment_amount: Decimal::ZERO,

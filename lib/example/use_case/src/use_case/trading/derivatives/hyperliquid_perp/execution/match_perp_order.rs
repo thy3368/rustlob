@@ -120,7 +120,7 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                 cmd,
                 0,
                 PerpOrderV3Event::Match {
-                    makers: &state.maker_orders,
+                    makers: state.maker_orders.clone(),
                     input,
                     timestamp: cmd.executed_at,
                     lsn: cmd.lsn(),
@@ -201,7 +201,7 @@ mod tests {
     ) -> PerpOrderV3 {
         PerpOrderV3 {
             comon_order: OrderBase {
-                owner: owner.into(),
+                owner: PartyId::new(owner).unwrap(),
                 order_id,
                 symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
                 side,
@@ -234,9 +234,9 @@ mod tests {
             99,
             20,
             5,
-            "operator".into(),
+            PartyId::new("operator").unwrap(),
             MatchHyperliquidPerpOrderCmd {
-                operator: "operator".into(),
+                operator: PartyId::new("operator").unwrap(),
                 taker_order_id: 100,
                 match_id: 9,
                 executed_at: 20,

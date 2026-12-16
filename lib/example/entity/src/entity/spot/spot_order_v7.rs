@@ -33,7 +33,7 @@ pub struct PlaceSpotOrderPipelineV2Cmd {
 }
 
 /// 现货订单业务命令；创建分支直接携带入口日志。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpotOrderV7Command {
     Create(LogEntry<PlaceSpotOrderPipelineV2Cmd>),
     Freeze,
@@ -404,7 +404,7 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.lsn = source.lsn;
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for SpotOrderV7 {
+impl common_entity::fsm_v2::FsmKernel for SpotOrderV7 {
     type Command = SpotOrderV7Command;
     type Error = EntityError;
 

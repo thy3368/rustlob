@@ -103,8 +103,8 @@ impl Function<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDetailRe
             order_id: order.order_id,
             exchange_oid: order.exchange_oid,
             asset: order.asset,
-            account_id: order.account_id,
-            symbol: order.symbol,
+            account_id: order.account_id.to_string(),
+            symbol: order.symbol.to_string(),
             side: order.side,
             execution: order.execution,
             time_in_force: order.time_in_force,
@@ -112,7 +112,7 @@ impl Function<QueryHyperliquidPerpOrderDetail, QueryHyperliquidPerpOrderDetailRe
             filled_qty: order.filled_sz,
             status: order.status,
             reduce_only: order.reduce_only,
-            client_order_id: order.client_order_id,
+            client_order_id: order.client_order_id.map(|id| id.to_string()),
             version: order.version,
         })
     }
@@ -208,7 +208,7 @@ mod compute_query_tests {
     #[test]
     fn ownership_is_decided_by_the_use_case() {
         let mut order = sample_order();
-        order.account_id = "trader-2".to_string();
+        order.account_id = common_entity::PartyId::new("trader-2").unwrap();
 
         assert_eq!(
             QueryHyperliquidPerpOrderDetailUseCase.compute_query(

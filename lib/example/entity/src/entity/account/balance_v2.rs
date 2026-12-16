@@ -43,7 +43,7 @@ impl BalanceV2Status {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum BalanceV2Command {
     Freeze {
         amount: Decimal,
@@ -163,7 +163,7 @@ impl BalanceV2 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for BalanceV2 {
+impl common_entity::fsm_v2::FsmKernel for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
 
@@ -465,7 +465,6 @@ const fn assert_copy<T: Copy>() {}
 
 const _: () = {
     assert_copy::<BalanceV2>();
-    assert_copy::<BalanceV2Command>();
 };
 
 #[cfg(test)]

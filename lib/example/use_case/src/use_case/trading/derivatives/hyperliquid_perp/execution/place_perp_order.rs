@@ -55,6 +55,8 @@ pub struct PlaceHyperliquidPerpOrderState {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlaceHyperliquidPerpOrderError {
     #[error(transparent)]
+    InvalidCloid(#[from] common_entity::CloidError),
+    #[error(transparent)]
     Replay(#[from] EntityError),
     #[error("size must be greater than zero")]
     InvalidSize,
@@ -130,7 +132,11 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
             sell_quote_fee_paid: Decimal::ZERO,
             sell_base_principal_frozen: Decimal::ZERO,
             sell_base_principal_unfrozen: Decimal::ZERO,
-            cloid: cmd.cloid.clone(),
+            cloid: cmd
+                .cloid
+                .as_deref()
+                .map(common_entity::Cloid::parse)
+                .transpose()?,
             created_at: cmd.logical_ts(),
             updated_at: cmd.logical_ts(),
             lsn: 0,

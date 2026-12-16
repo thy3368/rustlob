@@ -37,7 +37,7 @@ pub enum SpotTradeSettlementStatus {
 }
 
 /// 现货成交支持的生命周期命令。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpotTradeV3Command {
     Settle,
 }
@@ -237,7 +237,7 @@ impl SpotTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for SpotTradeV3 {
+impl common_entity::fsm_v2::FsmKernel for SpotTradeV3 {
     type Command = SpotTradeV3Command;
     type Error = SpotTradeStateError;
 

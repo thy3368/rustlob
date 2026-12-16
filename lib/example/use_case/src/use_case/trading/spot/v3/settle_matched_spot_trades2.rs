@@ -314,7 +314,7 @@ mod tests {
                                 action: ActionEnum::CancelByCloid(CancelByCloidAction {
                                     cancels: vec![CancelByCloidTarget {
                                         a: asset,
-                                        cloid: cloid.to_owned(),
+                                        cloid: common_entity::Cloid::parse(cloid).unwrap(),
                                     }],
                                 }),
                             },
@@ -367,7 +367,7 @@ mod tests {
 
         assert!(bundle.signed_actions[0].nonce < bundle.signed_actions[1].nonce);
         assert_eq!(order.a, cancel.a);
-        assert_eq!(order.c.as_deref(), Some(cancel.cloid.as_str()));
+        assert_eq!(order.c.as_deref(), Some(cancel.cloid.to_string().as_str()));
 
         let (response_bundle_hash, responses) = &block.resps.full[0];
         assert_eq!(response_bundle_hash, action_bundle_hash);

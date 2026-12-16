@@ -20,7 +20,7 @@ pub enum BalanceLedgerV3State {
     Applied,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 /// 驱动余额账本记录状态迁移的领域事件。
 pub enum BalanceLedgerV3Event {
     /// 记录已经由余额实体完成的原子变更。
@@ -138,7 +138,7 @@ fn replay_decimal(value: Option<Decimal>) -> String {
     value.map_or_else(String::new, |number| number.to_string())
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for BalanceLedgerV3 {
+impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
     type Command = BalanceLedgerV3Event;
     type Error = BalanceLedgerV3Error;
 

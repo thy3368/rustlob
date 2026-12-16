@@ -38,6 +38,9 @@ description: Write or refactor RustLOB core entities, including entity classific
 8. 为公开业务语义、事件、输出、错误和边界行为补充中文 Rustdoc，并添加聚焦实体测试。
 9. 清理 use case / adapter 中已被实体方法替代的重复业务计算，但不把 adapter/infra 细节移入 core。
 10. 对触及的 crate 执行定向格式化、编译和测试。
+11. 新增实体字段优先使用内联、`Copy` 且无 drop glue 的领域类型；可在实体定义处用
+    `common_entity::assert_no_drop!(EntityType)` 建立编译期约束。热路径是否发生分配仍由
+    `allocation-contract` 测试验证，不以 no-drop 断言替代分配契约。
 
 ## FSM 状态迁移
 

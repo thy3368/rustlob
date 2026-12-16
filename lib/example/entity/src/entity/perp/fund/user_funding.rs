@@ -56,7 +56,7 @@ impl UserFundingState {
         }
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserFundingEvent {
     Settle { settled_at: u64, lsn: u64 },
 }
@@ -209,7 +209,7 @@ impl UserFunding {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for UserFunding {
+impl common_entity::fsm_v2::FsmKernel for UserFunding {
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 

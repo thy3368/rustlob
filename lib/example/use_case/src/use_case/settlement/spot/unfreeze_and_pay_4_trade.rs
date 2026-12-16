@@ -283,7 +283,7 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                     0,
                     cmd.logical_ts(),
                     cmd.request_id(),
-                    String::new(),
+                    common_entity::PartyId::default(),
                     SpotTradeV3Command::Settle,
                 ),
             )
@@ -343,7 +343,7 @@ fn transition_balance_into(
                 command_index,
                 cmd.logical_ts(),
                 cmd.request_id(),
-                String::new(),
+                common_entity::PartyId::default(),
                 command,
             ),
         )

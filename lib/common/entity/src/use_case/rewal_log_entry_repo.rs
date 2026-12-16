@@ -60,7 +60,7 @@ pub struct RewalLogEntryRepo<P> {
     marker: PhantomData<P>,
 }
 
-impl<P: Copy + Serialize + DeserializeOwned> RewalLogEntryRepo<P> {
+impl<P: DeserializeOwned> RewalLogEntryRepo<P> {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RewalLogEntryRepoError> {
         let path = path.as_ref();
         if path.exists() {
@@ -93,7 +93,7 @@ impl<P: Copy + Serialize + DeserializeOwned> RewalLogEntryRepo<P> {
     }
 }
 
-impl<P: Copy + Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
+impl<P: Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
     type Error = RewalLogEntryRepoError;
 
     fn append_batch(&mut self, entries: Vec<LogEntry<P>>) -> Result<(), Self::Error> {
@@ -267,6 +267,55 @@ mod tests {
     }
 
     #[test]
+    fn owned_payload_survives_sequencing_and_wal_replay() {
+        #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        struct Payload {
+            name: String,
+            ids: Vec<u64>,
+        }
+
+        let mut sequencer = LogEntrySequencer::new(Some((7, 10)));
+        let entry = sequencer
+            .sequence(
+                42,
+                PartyId::new("alice").unwrap(),
+                Payload {
+                    name: "订单".into(),
+                    ids: vec![3, 5],
+                },
+            )
+            .unwrap();
+        assert_eq!(entry.lsn(), 8);
+        let derived = LogEntrySequencer::derive_at(
+            &entry,
+            2,
+            Payload {
+                name: "成交".into(),
+                ids: vec![9],
+            },
+        );
+        let bytes = bincode::serialize(&derived).unwrap();
+        let decoded: LogEntry<Payload> = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(decoded, derived);
+        assert_eq!(decoded.command_index(), 2);
+        assert_eq!(decoded.into_payload().ids, [9]);
+
+        let path = path();
+        let metadata = *entry.metadata();
+        let mut repo = RewalLogEntryRepo::open(&path).unwrap();
+        repo.append(entry).unwrap();
+        drop(repo);
+
+        let repo = RewalLogEntryRepo::<Payload>::open(&path).unwrap();
+        let (replayed, payload) = repo.read_from(8, 1).unwrap().pop().unwrap().into_parts();
+        assert_eq!(replayed, metadata);
+        assert_eq!(payload.name, "订单");
+        assert_eq!(payload.ids, [3, 5]);
+        drop(repo);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn empty_append_recovery_and_boundaries() {
         let path = path();
         let mut repo = RewalLogEntryRepo::<u64>::open(&path).unwrap();
@@ -275,8 +324,7 @@ mod tests {
             repo.append_batch(vec![]),
             Err(RewalLogEntryRepoError::EmptyBatch)
         ));
-        repo.append_batch(vec![entry(4, 1), entry(8, 2)])
-            .unwrap();
+        repo.append_batch(vec![entry(4, 1), entry(8, 2)]).unwrap();
         assert!(matches!(
             repo.append(entry(8, 3)),
             Err(RewalLogEntryRepoError::LsnOrder { .. })

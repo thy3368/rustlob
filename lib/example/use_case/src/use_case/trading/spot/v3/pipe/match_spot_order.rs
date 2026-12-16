@@ -299,7 +299,7 @@ fn transition_order(
         command_index,
         input.logical_ts,
         0,
-        String::new(),
+        common_entity::PartyId::default(),
         command,
     );
     let mut after = before.clone();
@@ -346,7 +346,7 @@ fn create_trade(
         command_index,
         input.logical_ts,
         0,
-        String::new(),
+        common_entity::PartyId::default(),
     );
     let mut event = trade.track_create_event(&metadata)?;
     event.domain_event_type = 1;

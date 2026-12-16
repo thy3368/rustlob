@@ -99,7 +99,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
             cmd.lsn(),
             cmd.logical_ts(),
             0,
-            String::new(),
+            common_entity::PartyId::default(),
             BalanceV2Command::Freeze {
                 amount: requirement.amount(),
             },

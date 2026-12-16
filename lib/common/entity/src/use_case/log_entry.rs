@@ -204,14 +204,14 @@ impl LogEntryMetadata {
 }
 
 /// 真正的时标对象，全序唯一，可回放；内存中的有序日志条目，携带完整负载。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LogEntry<P: Copy> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogEntry<P> {
     metadata: LogEntryMetadata,
     payload: P,
 }
 
 #[derive(serde::Serialize)]
-struct FlatLogEntryRef<'a, P: Copy> {
+struct FlatLogEntryRef<'a, P> {
     t: u8,
     p: u8,
     lsn: u64,
@@ -223,7 +223,7 @@ struct FlatLogEntryRef<'a, P: Copy> {
 }
 
 #[derive(serde::Deserialize)]
-struct FlatLogEntry<P: Copy> {
+struct FlatLogEntry<P> {
     t: u8,
     p: u8,
     lsn: u64,
@@ -237,7 +237,7 @@ struct FlatLogEntry<P: Copy> {
 
 impl<P> serde::Serialize for LogEntry<P>
 where
-    P: Copy + serde::Serialize,
+    P: serde::Serialize,
 {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -259,7 +259,7 @@ where
 
 impl<'de, P> serde::Deserialize<'de> for LogEntry<P>
 where
-    P: Copy + serde::Deserialize<'de>,
+    P: serde::Deserialize<'de>,
 {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -282,7 +282,7 @@ where
     }
 }
 
-impl<P: Copy> std::ops::Deref for LogEntry<P> {
+impl<P> std::ops::Deref for LogEntry<P> {
     type Target = P;
 
     fn deref(&self) -> &Self::Target {
@@ -290,7 +290,7 @@ impl<P: Copy> std::ops::Deref for LogEntry<P> {
     }
 }
 
-impl<P: Copy> LogEntry<P> {
+impl<P> LogEntry<P> {
     pub(crate) const fn new(metadata: LogEntryMetadata, payload: P) -> Self {
         Self { metadata, payload }
     }

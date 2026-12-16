@@ -15,7 +15,7 @@ struct TestEntity {
     value: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 struct Change;
 
 impl Entity for TestEntity {
@@ -98,7 +98,7 @@ impl TrackDiff for TestEntity {
     }
 }
 
-impl entity::fsm_v2::FsmKernel<'_> for TestEntity {
+impl entity::fsm_v2::FsmKernel for TestEntity {
     type Command = Change;
     type Error = EntityError;
 

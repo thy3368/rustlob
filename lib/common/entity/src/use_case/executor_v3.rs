@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::{LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged};
 
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, PartialEq, Eq)]
     struct Command {
         fail: bool,
     }

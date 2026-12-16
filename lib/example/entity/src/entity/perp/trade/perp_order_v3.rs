@@ -12,10 +12,10 @@ use crate::entity::{OrderSide, OrderTif, PerpTradeKind, PerpTradeV3, SpotOrderSt
 const PERP_ORDER_V3_ENTITY_TYPE: u8 = 9;
 
 /// 永续订单生命周期事件。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PerpOrderV3Event<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PerpOrderV3Event {
     Match {
-        makers: &'a [PerpOrderV3],
+        makers: Vec<PerpOrderV3>,
         input: MatchPerpOrderV3Input,
         timestamp: u64,
         lsn: u64,
@@ -23,7 +23,7 @@ pub enum PerpOrderV3Event<'a> {
     ReplaceOrFill {
         price: Decimal,
         size: Decimal,
-        makers: &'a [PerpOrderV3],
+        makers: Vec<PerpOrderV3>,
         input: MatchPerpOrderV3Input,
         timestamp: u64,
         lsn: u64,
@@ -40,7 +40,7 @@ pub enum PerpOrderV3Event<'a> {
     },
 }
 
-impl PerpOrderV3Event<'_> {
+impl PerpOrderV3Event {
     pub const fn lsn(&self) -> u64 {
         match self {
             Self::Match { lsn, .. }
@@ -154,7 +154,7 @@ impl PerpOrderV3 {
         &mut self,
         envelope_lsn: u64,
         envelope_logical_ts: u64,
-        mut event: PerpOrderV3Event<'_>,
+        mut event: PerpOrderV3Event,
     ) -> Result<(SpotOrderStatus, Option<MatchPerpOrderV3Output>), PerpOrderV3Error> {
         match &mut event {
             PerpOrderV3Event::Match { timestamp, lsn, .. }
@@ -178,7 +178,7 @@ impl PerpOrderV3 {
                 ..
             } => {
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(self, makers.to_vec(), input, lsn)?;
+                let (next, output) = compute_match(self, makers, input, lsn)?;
                 (next, Some(output))
             }
             PerpOrderV3Event::ReplaceOrFill {
@@ -191,7 +191,7 @@ impl PerpOrderV3 {
             } => {
                 let replaced = modified(self, price, size, timestamp, lsn, true)?;
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(&replaced, makers.to_vec(), input, lsn)?;
+                let (next, output) = compute_match(&replaced, makers, input, lsn)?;
                 (next, Some(output))
             }
             PerpOrderV3Event::Modify {
@@ -213,8 +213,8 @@ impl PerpOrderV3 {
     }
 }
 
-impl<'a> common_entity::fsm_v2::FsmKernel<'a> for PerpOrderV3 {
-    type Command = PerpOrderV3Event<'a>;
+impl common_entity::fsm_v2::FsmKernel for PerpOrderV3 {
+    type Command = PerpOrderV3Event;
     type Error = PerpOrderV3Error;
 
     fn derive_transition_into_unchecked(

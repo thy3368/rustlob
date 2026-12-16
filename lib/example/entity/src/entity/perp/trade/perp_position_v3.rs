@@ -74,7 +74,7 @@ pub enum PerpPositionV3State {
     Active,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PerpPositionV3Event {
     TradeFilled {
         trade: PerpTradeV3,
@@ -623,7 +623,7 @@ impl PerpPositionV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for PerpPositionV3 {
+impl common_entity::fsm_v2::FsmKernel for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 

@@ -24,7 +24,7 @@ pub enum PerpTradeV3State {
 }
 
 /// 永续成交生命周期事件。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PerpTradeV3Event {
     Settle {
         taker_start_position: Decimal,
@@ -140,7 +140,7 @@ impl PerpTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel<'_> for PerpTradeV3 {
+impl common_entity::fsm_v2::FsmKernel for PerpTradeV3 {
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
