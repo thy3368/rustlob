@@ -1,5 +1,6 @@
 use common_entity::{Entity, EntityError, EntityFieldChange, TrackDiff};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::Signed;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -516,110 +517,143 @@ fn validate_margin(
     }
 }
 
-impl PerpPositionV3 {}
-
 impl PerpPositionV3 {
-    fn transition_working(
+    fn apply_trade(
         &mut self,
-        envelope_lsn: u64,
-        envelope_logical_ts: u64,
-        mut event: PerpPositionV3Event,
-    ) -> Result<(PerpPositionV3State, PerpPositionV3Output), PerpPositionV3Error> {
-        match &mut event {
-            PerpPositionV3Event::TradeFilled {
-                logical_ts, lsn, ..
-            }
-            | PerpPositionV3Event::FundingSettled {
-                logical_ts, lsn, ..
-            }
-            | PerpPositionV3Event::FundingAmountSettled {
-                logical_ts, lsn, ..
-            }
-            | PerpPositionV3Event::LeverageUpdated {
-                logical_ts, lsn, ..
-            }
-            | PerpPositionV3Event::IsolatedMarginAdjusted {
-                logical_ts, lsn, ..
-            } => {
-                *logical_ts = envelope_logical_ts;
-                *lsn = envelope_lsn;
-            }
+        signed_quantity: Decimal,
+        trade_price: Decimal,
+    ) -> Result<Decimal, PerpPositionV3Error> {
+        if signed_quantity.is_zero() {
+            return Err(PerpPositionV3Error::InvalidQuantity);
         }
-        match event {
-            PerpPositionV3Event::TradeFilled {
-                trade, logical_ts, ..
-            } => {
-                todo!()
-            }
-            PerpPositionV3Event::FundingSettled {
-                payment,
-                logical_ts,
-                ..
-            } => {
-                todo!()
-            }
-            PerpPositionV3Event::FundingAmountSettled {
-                party_id,
-                coin,
-                signed_amount,
-                logical_ts,
-                lsn,
-            } => {
-                if lsn < self.lsn {
-                    return Err(PerpPositionV3Error::StaleLsn {
-                        incoming_lsn: lsn,
-                        current_lsn: self.lsn,
-                    });
-                }
-                if party_id != self.party_id {
-                    return Err(PerpPositionV3Error::FundingUserMismatch);
-                }
-                if coin != self.coin {
-                    return Err(PerpPositionV3Error::FundingCoinMismatch);
-                }
-                if logical_ts < self.updated_at {
-                    return Err(PerpPositionV3Error::InvalidFundingSettlementTime);
-                }
+        if trade_price <= Decimal::ZERO {
+            return Err(PerpPositionV3Error::InvalidPrice);
+        }
+        let old = self.szi;
+        let (new_size, realized, new_entry) = if old.is_zero() {
+            (signed_quantity, Decimal::ZERO, trade_price)
+        } else if old.signum() == signed_quantity.signum() {
+            let total = old
+                .checked_add(signed_quantity)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+            let weighted = old
+                .abs()
+                .checked_mul(self.entry_px)
+                .and_then(|v| {
+                    signed_quantity
+                        .abs()
+                        .checked_mul(trade_price)
+                        .and_then(|w| v.checked_add(w))
+                })
+                .and_then(|v| v.checked_div(total.abs()))
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+            (total, Decimal::ZERO, weighted)
+        } else {
+            let closing = old.abs().min(signed_quantity.abs());
+            let delta = trade_price
+                .checked_sub(self.entry_px)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+            let pnl = closing
+                .checked_mul(delta)
+                .and_then(|v| {
+                    if old.is_sign_negative() {
+                        Decimal::ZERO.checked_sub(v)
+                    } else {
+                        Some(v)
+                    }
+                })
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+            let total = old
+                .checked_add(signed_quantity)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+            (
+                total,
+                pnl,
+                if total.is_zero() {
+                    Decimal::ZERO
+                } else if total.signum() == old.signum() {
+                    self.entry_px
+                } else {
+                    trade_price
+                },
+            )
+        };
+        let cumulative = self
+            .realized_pnl
+            .checked_add(realized)
+            .ok_or(PerpPositionV3Error::ArithmeticOverflow)?;
+        self.szi = new_size;
+        self.entry_px = new_entry;
+        self.realized_pnl = cumulative;
+        if old.is_zero() || old.signum() != new_size.signum() || new_size.is_zero() {
+            self.cum_funding.since_open = Decimal::ZERO;
+            self.cum_funding.since_change = Decimal::ZERO;
+        }
+        Ok(realized)
+    }
 
-                let cum_funding = FundingAccumulatorV3 {
-                    all_time: self
-                        .cum_funding
-                        .all_time
-                        .checked_add(signed_amount)
-                        .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
-                    since_open: self
-                        .cum_funding
-                        .since_open
-                        .checked_add(signed_amount)
-                        .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
-                    since_change: self
-                        .cum_funding
-                        .since_change
-                        .checked_add(signed_amount)
-                        .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
-                };
-                self.cum_funding = cum_funding;
-                self.updated_at = logical_ts;
-                self.lsn = lsn;
-                Ok((
-                    PerpPositionV3State::Active,
-                    PerpPositionV3Output::FundingApplied { signed_amount },
-                ))
-            }
-            PerpPositionV3Event::LeverageUpdated {
-                leverage,
-                margin_mode,
-                logical_ts,
-                ..
-            } => {
-                todo!()
-            }
-            PerpPositionV3Event::IsolatedMarginAdjusted {
-                delta, logical_ts, ..
-            } => {
-                todo!()
-            }
+    fn apply_fill(&mut self, trade: &PerpTradeV3) -> Result<(), PerpPositionV3Error> {
+        use PerpPositionV3Error::*;
+        let base = &trade.trade_base;
+        if trade.kind == crate::PerpTradeKind::InsuranceFundTransfer
+            || self.coin != base.symbol.base
+        {
+            return Err(InvalidState);
         }
+        if base.size <= Decimal::ZERO {
+            return Err(InvalidQuantity);
+        }
+        let taker_buys = base.taker_side == crate::OrderSide::Buy;
+        let (buy, fee) = if self.party_id == base.taker_party {
+            (taker_buys, base.taker_fee)
+        } else if self.party_id == base.maker_party {
+            (!taker_buys, base.maker_fee)
+        } else {
+            return Err(InvalidState);
+        };
+        let cum_fee = self.cum_fee.checked_add(fee).ok_or(ArithmeticOverflow)?;
+        self.apply_trade(if buy { base.size } else { -base.size }, base.price)?;
+        self.cum_fee = cum_fee;
+        Ok(())
+    }
+
+    fn apply_funding(
+        &mut self,
+        party_id: PartyId,
+        coin: Coin,
+        signed_amount: Decimal,
+        logical_ts: u64,
+    ) -> Result<(), PerpPositionV3Error> {
+        if party_id != self.party_id {
+            return Err(PerpPositionV3Error::FundingUserMismatch);
+        }
+        if coin != self.coin {
+            return Err(PerpPositionV3Error::FundingCoinMismatch);
+        }
+        if logical_ts < self.updated_at {
+            return Err(PerpPositionV3Error::InvalidFundingSettlementTime);
+        }
+
+        let cum_funding = FundingAccumulatorV3 {
+            all_time: self
+                .cum_funding
+                .all_time
+                .checked_add(signed_amount)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
+            since_open: self
+                .cum_funding
+                .since_open
+                .checked_add(signed_amount)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
+            since_change: self
+                .cum_funding
+                .since_change
+                .checked_add(signed_amount)
+                .ok_or(PerpPositionV3Error::ArithmeticOverflow)?,
+        };
+        self.cum_funding = cum_funding;
+
+        Ok(())
     }
 }
 
@@ -635,8 +669,49 @@ impl common_entity::fsm_v2::FsmKernel for PerpPositionV3 {
     ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        after.clone_from(self);
-        after.transition_working(lsn, logical_ts, event)?;
+        use PerpPositionV3Error::*;
+        if lsn < self.lsn {
+            return Err(StaleLsn {
+                incoming_lsn: lsn,
+                current_lsn: self.lsn,
+            });
+        }
+        let mut next = *self;
+        match event {
+            PerpPositionV3Event::TradeFilled { trade, .. } => next.apply_fill(&trade)?,
+            PerpPositionV3Event::FundingSettled { payment, .. } => next.apply_funding(
+                *payment.party_id(),
+                payment.coin().base,
+                payment.usdc(),
+                logical_ts,
+            )?,
+            PerpPositionV3Event::FundingAmountSettled {
+                party_id,
+                coin,
+                signed_amount,
+                ..
+            } => next.apply_funding(party_id, coin, signed_amount, logical_ts)?,
+            PerpPositionV3Event::LeverageUpdated {
+                leverage,
+                margin_mode,
+                ..
+            } => {
+                validate_margin(leverage, margin_mode, self.isolated_margin)?;
+                next.leverage = leverage;
+                next.margin_mode = margin_mode;
+            }
+            PerpPositionV3Event::IsolatedMarginAdjusted { delta, .. } => {
+                let current = self.isolated_margin.ok_or(InvalidMarginConfiguration)?;
+                let margin = current.checked_add(delta).ok_or(ArithmeticOverflow)?;
+                if margin < Decimal::ZERO {
+                    return Err(InvalidIsolatedMargin);
+                }
+                next.isolated_margin = Some(margin);
+            }
+        }
+        next.updated_at = logical_ts;
+        next.lsn = lsn;
+        *after = next;
         Ok(())
     }
 

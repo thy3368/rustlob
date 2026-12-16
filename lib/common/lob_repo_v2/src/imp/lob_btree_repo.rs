@@ -74,7 +74,7 @@ mod tests {
         Sell,
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     struct TestOrder {
         id: u64,
         symbol: Symbol,

@@ -155,7 +155,7 @@ impl PerpOrderV3 {
         envelope_lsn: u64,
         envelope_logical_ts: u64,
         mut event: PerpOrderV3Event,
-    ) -> Result<(SpotOrderStatus, Option<MatchPerpOrderV3Output>), PerpOrderV3Error> {
+    ) -> Result<(), PerpOrderV3Error> {
         match &mut event {
             PerpOrderV3Event::Match { timestamp, lsn, .. }
             | PerpOrderV3Event::ReplaceOrFill { timestamp, lsn, .. }
@@ -170,46 +170,44 @@ impl PerpOrderV3 {
         }
         let lsn = event.lsn();
         validate_lsn(&self.comon_order, lsn)?;
-        let (next, output) = match event {
+        let next = match event {
             PerpOrderV3Event::Match {
-                makers,
+                mut makers,
                 mut input,
                 timestamp,
                 ..
             } => {
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(self, makers, input, lsn)?;
-                (next, Some(output))
+                match_into(self, &mut makers, input, lsn, |_| {})?
             }
             PerpOrderV3Event::ReplaceOrFill {
                 price,
                 size,
-                makers,
+                mut makers,
                 mut input,
                 timestamp,
                 ..
             } => {
                 let replaced = modified(self, price, size, timestamp, lsn, true)?;
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(&replaced, makers, input, lsn)?;
-                (next, Some(output))
+                match_into(&replaced, &mut makers, input, lsn, |_| {})?
             }
             PerpOrderV3Event::Modify {
                 price,
                 size,
                 timestamp,
                 ..
-            } => (modified(self, price, size, timestamp, lsn, true)?, None),
+            } => modified(self, price, size, timestamp, lsn, true)?,
             PerpOrderV3Event::Cancel { timestamp, .. } => {
                 validate_timestamp(&self.comon_order, timestamp)?;
-                let mut next = self.clone();
+                let mut next = *self;
                 next.comon_order.status = SpotOrderStatus::Canceled;
                 advance(&mut next.comon_order, timestamp, lsn);
-                (next, None)
+                next
             }
         };
         *self = next;
-        Ok((self.comon_order.status, output))
+        Ok(())
     }
 }
 
@@ -246,6 +244,42 @@ pub fn compute_match(
     input: MatchPerpOrderV3Input,
     lsn: u64,
 ) -> Result<(PerpOrderV3, MatchPerpOrderV3Output), PerpOrderV3Error> {
+    let mut trades = Vec::new();
+    let taker = match_into(current, &mut makers, input, lsn, |trade| trades.push(trade))?;
+    let outcome = match taker.comon_order.status {
+        SpotOrderStatus::Filled => MatchPerpOrderV3Output::Filled {
+            filled_taker_order_after: taker,
+            maker_orders_after: makers,
+            created_trades: trades,
+        },
+        SpotOrderStatus::Rejected => MatchPerpOrderV3Output::Rejected {
+            rejected_taker_order_after: taker,
+        },
+        SpotOrderStatus::Canceled => MatchPerpOrderV3Output::CanceledAfterPartialFill {
+            canceled_taker_order_after: taker,
+            maker_orders_after: makers,
+            created_trades: trades,
+        },
+        SpotOrderStatus::PartiallyFilled => MatchPerpOrderV3Output::PartiallyFilled {
+            taker_order_after: taker,
+            maker_orders_after: makers,
+            created_trades: trades,
+        },
+        SpotOrderStatus::Pending | SpotOrderStatus::Open => MatchPerpOrderV3Output::Resting {
+            taker_order_after: taker,
+        },
+    };
+    Ok((taker, outcome))
+}
+
+// FSM 只需要 taker 终态。复用命令的 maker 存储，逐笔校验并交给调用方处理成交。
+fn match_into(
+    current: &PerpOrderV3,
+    makers: &mut [PerpOrderV3],
+    input: MatchPerpOrderV3Input,
+    lsn: u64,
+    mut emit: impl FnMut(PerpTradeV3),
+) -> Result<PerpOrderV3, PerpOrderV3Error> {
     validate_order(current)?;
     validate_timestamp(&current.comon_order, input.timestamp)?;
     if input.match_id == 0
@@ -254,13 +288,13 @@ pub fn compute_match(
     {
         return Err(PerpOrderV3Error::InvalidFeeRate);
     }
-    for maker in &makers {
+    for maker in makers.iter() {
         validate_maker(maker)?;
         validate_timestamp(&maker.comon_order, input.timestamp)?;
         validate_lsn(&maker.comon_order, lsn)?;
     }
 
-    let mut taker = current.clone();
+    let mut taker = *current;
     if taker.comon_order.effective_tif() == OrderTif::Alo
         && makers
             .iter()
@@ -268,20 +302,15 @@ pub fn compute_match(
     {
         taker.comon_order.status = SpotOrderStatus::Rejected;
         advance(&mut taker.comon_order, input.timestamp, lsn);
-        return Ok((
-            taker.clone(),
-            MatchPerpOrderV3Output::Rejected {
-                rejected_taker_order_after: taker,
-            },
-        ));
+        return Ok(taker);
     }
 
-    let mut trades = Vec::new();
+    let mut ordinal = 0_u64;
     use std::fmt::Write;
     let mut reference_id = crate::entity::common::InlineId::new();
     write!(&mut reference_id, "{}", input.match_id)
         .map_err(|_| PerpOrderV3Error::ArithmeticOverflow)?;
-    for maker in &mut makers {
+    for maker in makers.iter_mut() {
         if taker.comon_order.size == Decimal::ZERO {
             break;
         }
@@ -316,21 +345,20 @@ pub fn compute_match(
             SpotOrderStatus::PartiallyFilled
         };
         advance(&mut maker.comon_order, input.timestamp, lsn);
-        let ordinal = u64::try_from(trades.len())
-            .ok()
-            .and_then(|value| value.checked_add(1))
+        ordinal = ordinal
+            .checked_add(1)
             .ok_or(PerpOrderV3Error::ArithmeticOverflow)?;
         let trade_id = input
             .match_id
             .checked_mul(1_000_000)
             .and_then(|base| base.checked_add(ordinal))
             .ok_or(PerpOrderV3Error::ArithmeticOverflow)?;
-        trades.push(PerpTradeV3 {
+        emit(PerpTradeV3 {
             trade_base: TradeBase {
                 trade_id,
                 symbol: taker.comon_order.symbol,
-                taker_party: taker.comon_order.owner.clone(),
-                maker_party: maker.comon_order.owner.clone(),
+                taker_party: taker.comon_order.owner,
+                maker_party: maker.comon_order.owner,
                 taker_order_id: taker.comon_order.order_id,
                 maker_order_id: maker.comon_order.order_id,
                 taker_side: taker.comon_order.side,
@@ -359,7 +387,7 @@ pub fn compute_match(
 
     taker.comon_order.status = if taker.comon_order.size == Decimal::ZERO {
         SpotOrderStatus::Filled
-    } else if trades.is_empty() {
+    } else if ordinal == 0 {
         if taker.comon_order.effective_tif() == OrderTif::Ioc {
             SpotOrderStatus::Rejected
         } else if taker.comon_order.status == SpotOrderStatus::Pending {
@@ -374,30 +402,7 @@ pub fn compute_match(
     };
     advance(&mut taker.comon_order, input.timestamp, lsn);
 
-    let outcome = match taker.comon_order.status {
-        SpotOrderStatus::Filled => MatchPerpOrderV3Output::Filled {
-            filled_taker_order_after: taker.clone(),
-            maker_orders_after: makers,
-            created_trades: trades,
-        },
-        SpotOrderStatus::Rejected => MatchPerpOrderV3Output::Rejected {
-            rejected_taker_order_after: taker.clone(),
-        },
-        SpotOrderStatus::Canceled => MatchPerpOrderV3Output::CanceledAfterPartialFill {
-            canceled_taker_order_after: taker.clone(),
-            maker_orders_after: makers,
-            created_trades: trades,
-        },
-        SpotOrderStatus::PartiallyFilled => MatchPerpOrderV3Output::PartiallyFilled {
-            taker_order_after: taker.clone(),
-            maker_orders_after: makers,
-            created_trades: trades,
-        },
-        SpotOrderStatus::Pending | SpotOrderStatus::Open => MatchPerpOrderV3Output::Resting {
-            taker_order_after: taker.clone(),
-        },
-    };
-    Ok((taker, outcome))
+    Ok(taker)
 }
 
 fn modified(

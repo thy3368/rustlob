@@ -56,13 +56,24 @@ pub use use_case::use_case_v3::{UseCaseV3, UseCaseV3Kernel};
 /// Error raised while tracking entity state into replayable events.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntityError {
-    EntityIdMismatch { expected: String, actual: String },
-    EntityIdParseError { entity_id: String, reason: String },
-    FieldParseError { field: String, reason: String },
+    EntityIdMismatch {
+        expected: String,
+        actual: String,
+    },
+    EntityIdParseError {
+        entity_id: String,
+        reason: String,
+    },
+    FieldParseError {
+        field: String,
+        reason: String,
+    },
     NoChangesDetected,
     BufferExhausted,
     CapacityOverflow,
     InvalidEventType,
+    /// 业务拒绝使用静态消息，避免在迁移期间分配字符串。
+    Static(&'static str),
     Custom(String),
 }
 
@@ -86,6 +97,7 @@ impl std::fmt::Display for EntityError {
             Self::BufferExhausted => write!(f, "preallocated buffer exhausted"),
             Self::CapacityOverflow => write!(f, "preallocated buffer length overflow"),
             Self::InvalidEventType => write!(f, "FSM event type must be non-zero"),
+            Self::Static(message) => f.write_str(message),
             Self::Custom(message) => write!(f, "{}", message),
         }
     }

@@ -113,11 +113,11 @@ impl<O: LobOrder> LocalLobBtree<O> {
             if let Some(old) = self.slots[i.0].take() {
                 self.remove_idx(&old, i);
             }
-            self.slots[i.0] = Some(o.clone());
+            self.slots[i.0] = Some(o);
             self.add_idx(&o, i);
         } else {
             let i = SlotIndex(self.slots.len());
-            self.slots.push(Some(o.clone()));
+            self.slots.push(Some(o));
             self.ids.insert(id, i);
             self.add_idx(&o, i);
         }
@@ -236,8 +236,7 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
             t if t == EntityChangeType::Updated.as_tag() => {
                 let old = self
                     .order(id)
-                    .ok_or_else(|| LobError::Event("order does not exist".into()))?
-                    .clone();
+                    .ok_or_else(|| LobError::Event("order does not exist".into()))?;
                 if old.entity_ver() != event.previous_lsn {
                     return Err(LobError::Event("invalid update".into()));
                 }
@@ -280,7 +279,7 @@ mod tests {
         Sell,
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     struct TestOrder {
         id: u64,
         price: Decimal,
@@ -544,14 +543,14 @@ mod tests {
         let mut lob = LocalLobBtree::new(test_symbol());
         let order = TestOrder::new(1, Decimal::ONE, Decimal::ONE, Side::Buy, 1);
 
-        lob.insert_order(order.clone()).unwrap();
+        lob.insert_order(order).unwrap();
         for symbol in [
             Symbol::new(8, Coin::BTC, Coin::USDT),
             Symbol::new(7, Coin::ETH, Coin::USDT),
             Symbol::new(7, Coin::BTC, Coin::USDC),
         ] {
             assert!(matches!(
-                lob.insert_order(order.clone().with_symbol(symbol)),
+                lob.insert_order(order.with_symbol(symbol)),
                 Err(LobError::Event(message)) if message == "wrong order book"
             ));
         }

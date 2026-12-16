@@ -271,7 +271,7 @@ impl SpotOrderV7 {
                 }
                 let freeze_amount = self
                     .taker_freeze_amount()
-                    .map_err(|error| err(&error.to_string()))?;
+                    .map_err(|error| err(error.message()))?;
                 if next.side == OrderSide::Buy {
                     next.buy_quote_principal_frozen = next
                         .limit_px
@@ -935,8 +935,8 @@ impl LobOrder for SpotOrderV7 {
     }
 }
 
-fn err(s: &str) -> EntityError {
-    EntityError::Custom(s.to_owned())
+fn err(s: &'static str) -> EntityError {
+    EntityError::Static(s)
 }
 fn validate_record(o: &OrderBase) -> Result<(), EntityError> {
     if o.order_id == 0
@@ -1066,7 +1066,7 @@ fn apply_buy_modify_counters(before: &OrderBase, next: &mut OrderBase) -> Result
         principal_target,
         &mut next.buy_quote_principal_frozen,
         &mut next.buy_quote_principal_unfrozen,
-        "principal",
+        ("principal freeze overflow", "principal unfreeze overflow"),
     )?;
     let fee_target = fee_reserve_target(next)?;
     let fee_held = before
@@ -1080,7 +1080,7 @@ fn apply_buy_modify_counters(before: &OrderBase, next: &mut OrderBase) -> Result
         fee_target,
         &mut next.buy_quote_fee_reserve_frozen,
         &mut next.buy_quote_fee_reserve_unfrozen,
-        "fee",
+        ("fee freeze overflow", "fee unfreeze overflow"),
     )?;
     Ok(())
 }
@@ -1104,7 +1104,10 @@ fn apply_sell_modify_counters(before: &OrderBase, next: &mut OrderBase) -> Resul
         next.size,
         &mut next.sell_base_principal_frozen,
         &mut next.sell_base_principal_unfrozen,
-        "sell principal",
+        (
+            "sell principal freeze overflow",
+            "sell principal unfreeze overflow",
+        ),
     )
 }
 
@@ -1113,16 +1116,16 @@ fn adjust_counter(
     target: Decimal,
     frozen: &mut Decimal,
     unfrozen: &mut Decimal,
-    label: &str,
+    overflow: (&'static str, &'static str),
 ) -> Result<(), EntityError> {
     if target > current {
         *frozen = frozen
             .checked_add(target - current)
-            .ok_or_else(|| err(&format!("{label} freeze overflow")))?;
+            .ok_or_else(|| err(overflow.0))?;
     } else if target < current {
         *unfrozen = unfrozen
             .checked_add(current - target)
-            .ok_or_else(|| err(&format!("{label} unfreeze overflow")))?;
+            .ok_or_else(|| err(overflow.1))?;
     }
     Ok(())
 }

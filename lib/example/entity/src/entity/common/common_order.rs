@@ -9,19 +9,32 @@ use crate::{OrderGroupRelation, OrderSide, OrderTif, SpotOrderStatus};
 
 /// 从订单 Decimal 金额转换为整数资产最小单位时的错误。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("{}", self.message())]
 pub enum SpotAmountConversionError {
-    #[error("order and market symbols do not match")]
     SymbolMismatch,
-    #[error("order amounts must not be negative")]
     InvalidAmount,
-    #[error("amount cannot be represented exactly at the asset precision")]
     InexactConversion,
-    #[error("arithmetic overflow while deriving spot freeze requirement")]
     ArithmeticOverflow,
-    #[error("order must be canceled before deriving cancel release requirement")]
     OrderNotCanceled,
-    #[error("amount exceeds the u64 range")]
     AmountOutOfRange,
+}
+impl SpotAmountConversionError {
+    pub(crate) const fn message(self) -> &'static str {
+        match self {
+            Self::SymbolMismatch => "order and market symbols do not match",
+            Self::InvalidAmount => "order amounts must not be negative",
+            Self::InexactConversion => {
+                "amount cannot be represented exactly at the asset precision"
+            }
+            Self::ArithmeticOverflow => {
+                "arithmetic overflow while deriving spot freeze requirement"
+            }
+            Self::OrderNotCanceled => {
+                "order must be canceled before deriving cancel release requirement"
+            }
+            Self::AmountOutOfRange => "amount exceeds the u64 range",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
