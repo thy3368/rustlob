@@ -46,3 +46,32 @@ fn zero_allocation_assertion_preserves_results_and_detects_allocations() {
     assert_eq!(state_changed.available, 60);
     alloc_guard::disable();
 }
+
+#[test]
+fn nested_guard_tracks_growth_and_release() {
+    use entity::harness::alloc_guard::AllocationStats;
+
+    alloc_guard::reset();
+    alloc_guard::enable();
+    let mut bytes = Vec::<u8>::with_capacity(black_box(32));
+    alloc_guard::enable();
+    bytes.reserve_exact(black_box(96));
+    alloc_guard::disable();
+    drop(black_box(bytes));
+    alloc_guard::disable();
+    assert_eq!(alloc_guard::snapshot_if_enabled(), None);
+    assert_eq!(alloc_guard::snapshot(), (2, 96));
+    assert_eq!(
+        alloc_guard::detailed_snapshot(),
+        AllocationStats {
+            alloc_count: 1,
+            alloc_bytes: 32,
+            realloc_count: 1,
+            realloc_bytes: 64,
+            dealloc_count: 1,
+            dealloc_bytes: 96,
+        }
+    );
+    alloc_guard::reset();
+    assert_eq!(alloc_guard::detailed_snapshot(), AllocationStats::default());
+}

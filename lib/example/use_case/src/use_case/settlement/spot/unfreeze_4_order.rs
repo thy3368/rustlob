@@ -157,7 +157,7 @@ mod allocation_contract_tests {
             11,
             12,
             13,
-            "alice".to_owned(),
+            owner,
             UnFreezeSpotOrderV2Cmd { order_id: 42 },
         );
         let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
