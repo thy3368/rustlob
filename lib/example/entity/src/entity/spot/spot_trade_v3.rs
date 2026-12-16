@@ -10,7 +10,7 @@ use crate::OrderSide;
 use crate::entity::common::common_trade::TradeBase;
 
 /// 一笔现货成交在买卖双方的结算金额。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub struct SpotTradeSettlementAmounts {
     pub base_amount: Decimal,
     pub buyer_quote_payment: Decimal,
@@ -18,7 +18,7 @@ pub struct SpotTradeSettlementAmounts {
 }
 
 /// 现货成交结算金额派生错误。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum SpotTradeSettlementError {
     #[error("trade price and size must be greater than zero")]
     InvalidTradeAmount,
@@ -31,20 +31,20 @@ pub enum SpotTradeSettlementError {
 }
 
 /// 现货成交的结算生命周期状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub enum SpotTradeSettlementStatus {
     Unsettled,
     Settled,
 }
 
 /// 现货成交支持的生命周期命令。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub enum SpotTradeV3Command {
     Settle,
 }
 
 /// 现货成交状态迁移错误。
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug,Copy, PartialEq, Eq, Error)]
 pub enum SpotTradeStateError {
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),
@@ -55,7 +55,7 @@ pub enum SpotTradeStateError {
 }
 
 /// 现货成交；结算版本直接采用 command LSN，可从较早版本跳号。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub struct SpotTradeV3 {
     pub comon_trade: TradeBase,
     pub settlement_status: SpotTradeSettlementStatus,

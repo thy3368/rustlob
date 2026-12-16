@@ -1,11 +1,11 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::OrderSide;
 use crate::account::symbol::Symbol;
 use crate::entity::common::PartyId;
+use crate::OrderSide;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TradeBase {
     /// 本系统稳定成交 ID。
     pub trade_id: u64,

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 const SPOT_KLINE_ENTITY_TYPE: u8 = 6;
 
 /// 由历史现货成交事实派生出的固定周期 K 线读模型。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpotKline {
     pub id: u64,
     pub symbol: Symbol,

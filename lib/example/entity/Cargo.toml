@@ -27,11 +27,5 @@ criterion = "0.5"
 proptest = "1"
 rstest = "0.23"
 
-[[bench]]
-name = "allocator_aware_spot_order"
-harness = false
-required-features = ["allocator-aware-experiment"]
-
-
 [lints]
 workspace = true

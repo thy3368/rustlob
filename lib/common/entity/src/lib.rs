@@ -1,5 +1,15 @@
 pub use entity_derive::{ActionType, ObjectType, action_type, function};
 
+/// 在编译期拒绝带有 drop glue 的类型。
+#[macro_export]
+macro_rules! assert_no_drop {
+    ($ty:ty) => {
+        const _: () = {
+            assert!(!::core::mem::needs_drop::<$ty>());
+        };
+    };
+}
+
 mod entity_v2;
 pub use entity_v2::fsm_v2;
 mod stable_id;

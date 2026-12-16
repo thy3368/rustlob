@@ -12,13 +12,13 @@ use smallvec::SmallVec;
 
 use crate::account::coin::{CoinAmount, CoinAmountError};
 use crate::common::PriceType;
-use crate::entity::common::common_order::{OrderBase, OrderTrigger, SpotAmountConversionError};
+use crate::entity::common::common_order::{Cloid, OrderBase, OrderTrigger, SpotAmountConversionError};
 use crate::entity::common::order_primitives::{
     OrderGroupRelation, OrderSide, OrderTif, OrderTriggerRole, OrderType, SpotOrderStatus,
 };
 
 /// 创建现货订单所需的业务事实。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceSpotOrderPipelineV2Cmd {
     pub party_id: crate::entity::common::PartyId,
     pub order_id: u64,
@@ -28,12 +28,12 @@ pub struct PlaceSpotOrderPipelineV2Cmd {
     pub size: Decimal,
     pub order_type: OrderType,
     pub relation: OrderGroupRelation,
-    pub cloid: Option<String>,
+    pub cloid: Option<Cloid>,
     pub fee_bps: u64,
 }
 
 /// 现货订单业务命令；创建分支直接携带入口日志。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub enum SpotOrderV7Command {
     Create(LogEntry<PlaceSpotOrderPipelineV2Cmd>),
     Freeze,
@@ -52,7 +52,7 @@ pub enum SpotOrderV7Command {
         price: Decimal,
         size: Decimal,
         tif: Option<OrderTif>,
-        cloid: Option<String>,
+        cloid: Option<Cloid>,
     },
     Cancel,
 }
@@ -71,7 +71,7 @@ impl SpotOrderV7Command {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 
 ///todo 增加累计 冻结金额，解冻金额，支付金额（fill,fee);增加增量资金变化 1，创建冻结，2，fill,
 /// 3,cancel, 4.modify 用以创建balance的event
@@ -79,6 +79,8 @@ pub struct SpotOrderV7 {
     order_base: OrderBase,
     command_index: u32,
 }
+
+common_entity::assert_no_drop!(SpotOrderV7);
 
 impl SpotOrderV7 {
     /// 由创建命令建立一个 `Pending` 订单。
@@ -398,7 +400,7 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.sell_quote_fee_paid = source.sell_quote_fee_paid;
     target.sell_base_principal_frozen = source.sell_base_principal_frozen;
     target.sell_base_principal_unfrozen = source.sell_base_principal_unfrozen;
-    target.cloid.clone_from(&source.cloid);
+    target.cloid = source.cloid;
     target.created_at = source.created_at;
     target.updated_at = source.updated_at;
     target.lsn = source.lsn;

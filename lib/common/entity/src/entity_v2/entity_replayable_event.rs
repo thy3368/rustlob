@@ -5,7 +5,7 @@ use serde_big_array::BigArray;
 use thiserror::Error;
 
 /// Logical entity change kind used before encoding into compact replay tags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum EntityChangeType {
     Created,
     Updated,
@@ -24,7 +24,7 @@ impl EntityChangeType {
 }
 
 /// Compact field change carried by an [`ReplayableDomainEvent`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReplayFieldChange {
     pub field_name: [u8; 32],
     #[serde(with = "BigArray")]
@@ -115,7 +115,7 @@ impl ReplayFieldChange {
 }
 
 /// Entity event optimized for deterministic replay and optimistic locking.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplayableDomainEvent {
     /// 实体类型内稳定、非零的领域事件类型码；`0` 保留给非 FSM 事件。
     pub domain_event_type: u8,
