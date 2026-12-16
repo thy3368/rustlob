@@ -69,7 +69,7 @@ pub enum BalanceLedgerV3Error {
 ///
 /// `version` 使用事件携带的全局 command LSN，不是本地自增 revision；它可以跳号，
 /// 同一 command 修改余额并生成 ledger 时二者共享同一 LSN。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceLedgerV3 {
     pub entry_id: u64,
     pub party_id: PartyId,

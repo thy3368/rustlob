@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 use thiserror::Error;
 
 /// 币种金额的构造错误。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum CoinAmountError {
     /// 金额的小数位数超过币种允许的精度。
     #[error("{currency} amount supports {currency_scale} decimal places, got {amount_scale}")]
@@ -15,7 +15,7 @@ pub enum CoinAmountError {
 }
 
 /// 带币种语义并符合该币种精度的金额值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub struct CoinAmount {
     currency: Coin,
     amount: Decimal,

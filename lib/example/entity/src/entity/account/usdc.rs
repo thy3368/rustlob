@@ -2,7 +2,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Usdc(pub(crate) i128);
 // 内部 i128 定点，scale = 6（即 1_000_000 = 1.0 USDC）
 // 永远非负语义，但用 i128 方便减法出负数做比较

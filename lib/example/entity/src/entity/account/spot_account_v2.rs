@@ -9,7 +9,7 @@ use thiserror::Error;
 const ACCOUNT_ENTITY_TYPE: u8 = 1;
 
 /// 账户主档生命周期状态。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccountStatus {
     /// 账户可正常交易和资金操作。
     Active,
@@ -31,7 +31,7 @@ impl AccountStatus {
 }
 
 /// 账户生命周期事件；日志位置、逻辑时间与操作者均由 [`LogEntry`] 提供。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub enum SpotAccountEvent {
     /// 因风控要求冻结激活账户。
     FreezeForRisk,

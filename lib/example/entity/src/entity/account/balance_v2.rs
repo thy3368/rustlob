@@ -67,7 +67,7 @@ pub enum BalanceV2Command {
 }
 
 /// 可变余额实体，同时承载稳定身份、生命周期和 replay 字段。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceV2 {
     party_id: PartyId,
     account_id: u64,
