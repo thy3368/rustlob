@@ -12,6 +12,13 @@ allocation-contract = [
     "example_core_entity/allocation-contract",
 ]
 
+work-contract = ["common_entity/work-contract", "example_core_entity/work-contract"]
+contention-contract = ["common_entity/contention-contract", "example_core_entity/contention-contract"]
+copy-contract = ["common_entity/copy-contract", "example_core_entity/copy-contract"]
+capacity-contract = ["common_entity/capacity-contract", "example_core_entity/capacity-contract"]
+hardware-profile = ["common_entity/hardware-profile", "example_core_entity/hardware-profile"]
+performance-contract = ["common_entity/performance-contract", "example_core_entity/performance-contract", "allocation-contract", "work-contract", "contention-contract", "copy-contract", "capacity-contract"]
+
 [dependencies]
 base_types = { path = "../../common/base_types", features = ["serde"] }
 common_entity = { package = "entity", path = "../../common/entity" }

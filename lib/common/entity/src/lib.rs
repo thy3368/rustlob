@@ -1,4 +1,4 @@
-pub use entity_derive::{ActionType, ObjectType, action_type, function};
+pub use entity_derive::{action_type, function, ActionType, ObjectType};
 
 mod cloid;
 pub use cloid::{Cloid, CloidError};
@@ -24,20 +24,15 @@ mod use_case;
 pub mod harness;
 
 pub use entity_v2::entity::{
-    AggregateRole, Entity, EntityMutationModel, FinancialClassification, FourColorArchetype,
-    TrackDiff, finish_update_event, prepare_update_event, project_update_event_from_diff,
-    push_replay_debug_change, push_replay_display_change,
+    finish_update_event, prepare_update_event, project_update_event_from_diff, push_replay_debug_change, push_replay_display_change,
+    AggregateRole, Entity, EntityMutationModel, FinancialClassification,
+    FourColorArchetype, TrackDiff,
 };
 pub use entity_v2::entity_replayable_event::{
     EntityChangeType, EntityFieldChange, ReplayEventFieldParseError, ReplayFieldChange,
     ReplayableDomainEvent,
 };
-pub use entity_v2::entity_replayable_event_v2::{
-    EntityChangeTypeV2, ReplayEventFieldParseErrorV2, ReplayFieldChangeV2, ReplayableDomainEventV2,
-};
-pub use entity_v2::entity_replayable_event_v3::*;
-pub use entity_v2::entity_replayable_event_v4::*;
-pub use entity_v2::entity_replayable_event_v5::*;
+pub use entity_v2::entity_replayable_event_v6::*;
 pub use entity_v2::read_model::{DomainReadSnapshot, ReadModel};
 pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
@@ -48,7 +43,7 @@ pub use use_case::entity_changes_v3::{
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor_v3::{
-    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, execute_use_case_v3,
+    execute_use_case_v3, ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError,
 };
 pub use use_case::function::{
     ComputeView, Function, FunctionExecutor, QueryExecutionError, ReadModelSource,

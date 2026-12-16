@@ -28,6 +28,11 @@ use rust_decimal::Decimal;
 #[global_allocator]
 static GLOBAL: Guard = Guard;
 
+ #[test]
+fn allocation_guard_is_installed() {
+    ::common_entity::harness::alloc_guard::AllocationProbe::assert_installed();
+}
+
 fn slot(capacity: usize) -> ReplayableDomainEvent {
     let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     event.field_changes.reserve(capacity);

@@ -17,6 +17,10 @@ use rust_decimal_macros::dec;
 #[global_allocator]
 static GLOBAL: Guard = Guard;
 
+#[test]
+fn allocation_guard_is_installed() {
+    common_entity::harness::alloc_guard::AllocationProbe::assert_installed();
+}
 
 fn party() -> PartyId {
     PartyId::new("taker").unwrap()
@@ -698,5 +702,22 @@ mod position_v4 {
             transition(&before, command(dec!(-51))),
             Err(PositionError::InvalidIsolatedMargin)
         );
+    }
+}
+
+#[cfg(feature = "work-contract")]
+#[test]
+fn perp_match_counts_validation_and_execution_visits() {
+    use common_entity::harness::work_guard::WorkProbe;
+    for size in [1, 2, 4, 16, 128] {
+        let makers = (2..2 + size).map(maker).collect();
+        let (result, work) = WorkProbe::measure(|| compute_match(&taker(), makers, input(), 11));
+        let (_, outcome) = result.unwrap();
+        assert_eq!(outcome.into_parts().2.len() as u64, size.min(4));
+        let visits = size + size.min(4);
+        assert_eq!(work.iterations, visits);
+        assert_eq!(work.records_scanned, visits);
+        work.check_max_iterations(visits).unwrap();
+        assert!(work.check_max_iterations(visits - 1).is_err());
     }
 }

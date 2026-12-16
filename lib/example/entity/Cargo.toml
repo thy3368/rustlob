@@ -10,6 +10,13 @@ default = []
 allocator-aware-experiment = []
 allocation-contract = ["common_entity/allocation-contract"]
 
+work-contract = ["common_entity/work-contract"]
+contention-contract = ["common_entity/contention-contract"]
+copy-contract = ["common_entity/copy-contract"]
+capacity-contract = ["common_entity/capacity-contract"]
+hardware-profile = ["common_entity/hardware-profile"]
+performance-contract = ["common_entity/performance-contract", "allocation-contract", "work-contract", "contention-contract", "copy-contract", "capacity-contract"]
+
 [dependencies]
 arrayvec = { version = "0.7", features = ["serde"] }
 common_entity = { package = "entity", path = "../../common/entity" }

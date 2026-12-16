@@ -272,6 +272,14 @@ pub fn compute_match(
     Ok((taker, outcome))
 }
 
+#[cfg(feature = "work-contract")]
+#[inline]
+fn record_maker_visit() {
+    use common_entity::harness::work_guard::WorkProbe;
+    WorkProbe::record_iteration();
+    WorkProbe::record_record_scan();
+}
+
 // FSM 只需要 taker 终态。复用命令的 maker 存储，逐笔校验并交给调用方处理成交。
 fn match_into(
     current: &PerpOrderV3,
@@ -289,6 +297,8 @@ fn match_into(
         return Err(PerpOrderV3Error::InvalidFeeRate);
     }
     for maker in makers.iter() {
+        #[cfg(feature = "work-contract")]
+        record_maker_visit();
         validate_maker(maker)?;
         validate_timestamp(&maker.comon_order, input.timestamp)?;
         validate_lsn(&maker.comon_order, lsn)?;
@@ -298,7 +308,11 @@ fn match_into(
     if taker.comon_order.effective_tif() == OrderTif::Alo
         && makers
             .iter()
-            .any(|maker| compatible(&taker, maker) && crosses(&taker, maker))
+            .any(|maker| {
+                #[cfg(feature = "work-contract")]
+                record_maker_visit();
+                compatible(&taker, maker) && crosses(&taker, maker)
+            })
     {
         taker.comon_order.status = SpotOrderStatus::Rejected;
         advance(&mut taker.comon_order, input.timestamp, lsn);
@@ -314,6 +328,8 @@ fn match_into(
         if taker.comon_order.size == Decimal::ZERO {
             break;
         }
+        #[cfg(feature = "work-contract")]
+        record_maker_visit();
         if !compatible(&taker, maker) || !crosses(&taker, maker) {
             continue;
         }
