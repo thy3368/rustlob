@@ -123,7 +123,9 @@ fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
     let before = TestEntity { value: 1 };
     let mut workspaces: Vec<_> = (0..TRANSITION_COUNT)
         .map(|_| {
-            UpdatedEntityEvents::preallocated(before.clone(), 1, TestEntity::MAX_FIELD_CHANGES)
+            let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            event.field_changes.reserve(TestEntity::MAX_FIELD_CHANGES);
+            UpdatedEntityEvents::from_event_slots(before.clone(), vec![event])
         })
         .collect();
     let commands: Vec<LogEntry<Change>> = (0..TRANSITION_COUNT)

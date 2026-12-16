@@ -38,12 +38,10 @@ impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
 
 impl DepositQuoteChanges {
     pub fn preallocated(balance: BalanceV2) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
         Self {
-            updated_quote_balance: UpdatedEntityEvents::preallocated(
-                balance,
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
-            ),
+            updated_quote_balance: UpdatedEntityEvents::from_event_slots(balance, vec![event]),
         }
     }
 }

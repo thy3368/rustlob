@@ -44,6 +44,29 @@ pub struct TriggerScheduledCancelChanges {
     events: Vec<ReplayableDomainEvent>,
 }
 
+impl TriggerScheduledCancelChanges {
+    /// 在计算窗口外准备可复用的结果容器。
+    pub fn preallocated(state: &TriggerScheduledCancelState) -> Self {
+        let mut schedule_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        schedule_event
+            .field_changes
+            .reserve(ScheduledCancel::MAX_FIELD_CHANGES);
+        Self {
+            changed_schedule: UpdatedEntityEvents::from_event_slots(
+                state.scheduled_cancel.clone(),
+                vec![schedule_event],
+            ),
+            canceled_spot_orders: Vec::with_capacity(state.spot_orders.len()),
+            changed_spot_balances: Vec::with_capacity(state.spot_balances.len()),
+            canceled_perp_orders: Vec::with_capacity(state.perp_orders.len()),
+            trigger_count_today: 0,
+            events: Vec::with_capacity(
+                1 + state.spot_orders.len() + state.spot_balances.len() + state.perp_orders.len(),
+            ),
+        }
+    }
+}
+
 impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()

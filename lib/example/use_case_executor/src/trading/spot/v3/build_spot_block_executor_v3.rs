@@ -1,6 +1,6 @@
 use common_entity::{
-    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged, StateSourceV3,
-    TrackDiff, UpdatedEntityEvents,
+    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
+    StateSourceV3, TrackDiff, UpdatedEntityEvents,
 };
 use example_core_entity::{BalanceV2, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 use example_core_use_case::PlaceSpotOrderPipelineV2UseCase;
@@ -171,16 +171,24 @@ pub fn build_block_spot_v3(
                         CancelSpotOrderFsmV3UseCase,
                     >>::load_given_state(state, &command)
                     .map_err(ExecutionErrorV3::LoadState)?;
+                    let mut order_event =
+                        ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    order_event
+                        .field_changes
+                        .reserve(SpotOrderV7::MAX_FIELD_CHANGES);
+                    let mut balance_event =
+                        ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    balance_event
+                        .field_changes
+                        .reserve(BalanceV2::MAX_FIELD_CHANGES);
                     let mut state_changed = CancelSpotOrderFsmV3Changes {
-                        order: UpdatedEntityEvents::preallocated(
+                        order: UpdatedEntityEvents::from_event_slots(
                             given.order.clone(),
-                            1,
-                            SpotOrderV7::MAX_FIELD_CHANGES,
+                            vec![order_event],
                         ),
-                        balance: Some(UpdatedEntityEvents::preallocated(
+                        balance: Some(UpdatedEntityEvents::from_event_slots(
                             given.balance.clone(),
-                            1,
-                            BalanceV2::MAX_FIELD_CHANGES,
+                            vec![balance_event],
                         )),
                     };
                     execute_cancel_spot_order_v3_in_build_block(

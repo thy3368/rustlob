@@ -1,56 +1,6 @@
 use crate::fsm_v2::Fsm;
 use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, TrackDiff};
 
-/// 调用方在受检窗口外准备、窗口内仅推进有效长度的通用 slot 容器。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreallocatedSlots<T> {
-    slots: Vec<T>,
-    active_len: usize,
-}
-
-impl<T> PreallocatedSlots<T> {
-    pub fn from_slots(slots: Vec<T>) -> Self {
-        Self {
-            slots,
-            active_len: 0,
-        }
-    }
-
-    pub fn with_slots(capacity: usize, mut make_slot: impl FnMut() -> T) -> Self {
-        let mut slots = Vec::with_capacity(capacity);
-        for _ in 0..capacity {
-            slots.push(make_slot());
-        }
-        Self::from_slots(slots)
-    }
-
-    pub fn reset(&mut self) {
-        self.active_len = 0;
-    }
-
-    pub fn next_slot(&mut self) -> Result<&mut T, EntityError> {
-        let index = self.active_len;
-        let slot = self
-            .slots
-            .get_mut(index)
-            .ok_or(EntityError::BufferExhausted)?;
-        self.active_len = index.checked_add(1).ok_or(EntityError::CapacityOverflow)?;
-        Ok(slot)
-    }
-
-    pub fn active(&self) -> &[T] {
-        self.slots.get(..self.active_len).unwrap_or(&[])
-    }
-
-    pub fn active_mut(&mut self) -> &mut [T] {
-        self.slots.get_mut(..self.active_len).unwrap_or(&mut [])
-    }
-
-    pub fn capacity(&self) -> usize {
-        self.slots.len()
-    }
-}
-
 /// 新建实体的 after truth 与对应 create event。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedEntityEvent<E> {
@@ -103,14 +53,8 @@ impl<E> UpdatedEntityEvents<E> {
         }
     }
 
-    /// 在热路径外预分配事件 slots 及每个 slot 的字段缓冲。
-    pub fn preallocated(after: E, event_slots: usize, field_capacity: usize) -> Self {
-        let mut events = Vec::with_capacity(event_slots);
-        for _ in 0..event_slots {
-            let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-            event.field_changes.reserve(field_capacity);
-            events.push(event);
-        }
+    /// 接管调用方在热路径外准备的事件 slots；初始时所有 slots 均未激活。
+    pub fn from_event_slots(after: E, events: Vec<ReplayableDomainEvent>) -> Self {
         Self {
             after,
             events,
@@ -189,28 +133,18 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
 
 /// `StateChanged` 按确定业务顺序暴露本次 use case 的全部事件。
 pub trait ReplayableEntityChanged {
-    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
-        for event in self.replayable_events() {
-            visit(event);
-        }
-    }
-
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        let mut events = Vec::with_capacity(0);
-        self.for_each_replayable_event(&mut |event| events.push(event));
-        events
-    }
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent>;
 }
 
 impl<E> ReplayableEntityChanged for CreatedEntityEvent<E> {
-    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
-        visit(&self.event);
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        vec![&self.event]
     }
 }
 
 impl<E> ReplayableEntityChanged for UpdatedEntityEvents<E> {
-    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
-        self.events().iter().for_each(visit);
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        self.events().iter().collect()
     }
 }
 
@@ -221,6 +155,16 @@ mod tests {
         Entity, EntityError, EntityFieldChange, LogEntryMetadata, LogEntrySequencer, TrackDiff,
         project_update_event_from_diff,
     };
+
+    fn event_slots(count: usize, field_capacity: usize) -> Vec<ReplayableDomainEvent> {
+        (0..count)
+            .map(|_| {
+                let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                event.field_changes.reserve(field_capacity);
+                event
+            })
+            .collect()
+    }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct TestEntity {
@@ -314,7 +258,9 @@ mod tests {
             lsn: 20,
             command_index: 1,
         };
-        let mut changes = UpdatedEntityEvents::preallocated(first_before.clone(), 2, 1);
+        let mut changes =
+            UpdatedEntityEvents::from_event_slots(first_before.clone(), event_slots(2, 1));
+        assert!(changes.events().is_empty());
 
         changes
             .transition_from(
@@ -349,7 +295,7 @@ mod tests {
             lsn: 10,
             command_index: 0,
         };
-        let mut changes = UpdatedEntityEvents::preallocated(before.clone(), 1, 1);
+        let mut changes = UpdatedEntityEvents::from_event_slots(before.clone(), event_slots(1, 1));
         changes
             .transition_from(
                 &before,
@@ -380,12 +326,27 @@ mod tests {
         let metadata = LogEntrySequencer::from_metadata_at(20, 1, 30, 0, "owner".into(), 0_u8)
             .metadata()
             .clone();
-        let mut changes = UpdatedEntityEvents::preallocated(after, 0, 1);
+        let mut changes = UpdatedEntityEvents::from_event_slots(after, event_slots(0, 1));
 
         assert_eq!(
             changes.project_update_from(&before, &metadata),
             Err(EntityError::BufferExhausted)
         );
         assert!(changes.events().is_empty());
+    }
+
+    #[test]
+    fn new_treats_all_supplied_events_as_active() {
+        let event = ReplayableDomainEvent::new(1, 0, 2, 7, 9, 1);
+        let changes = UpdatedEntityEvents::new(
+            TestEntity {
+                value: 1,
+                lsn: 2,
+                command_index: 0,
+            },
+            vec![event],
+        );
+
+        assert_eq!(changes.events().len(), 1);
     }
 }

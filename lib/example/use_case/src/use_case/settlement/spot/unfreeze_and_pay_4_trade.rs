@@ -1,4 +1,6 @@
-use common_entity::{LogEntry, LogEntrySequencer, TrackDiff, UpdatedEntityEvents, UseCaseV3};
+use common_entity::{
+    LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents, UseCaseV3,
+};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -123,31 +125,43 @@ impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges 
 
 impl UnFreezeSpotOrderV2AfterChanges {
     pub fn preallocated(state: &UnFreezeSpotOrderV2State) -> Self {
+        let mut trade_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        trade_event
+            .field_changes
+            .reserve(SpotTradeV3::MAX_FIELD_CHANGES);
+        let mut buyer_base_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        buyer_base_event
+            .field_changes
+            .reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut buyer_quote_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        buyer_quote_event
+            .field_changes
+            .reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut seller_base_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        seller_base_event
+            .field_changes
+            .reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut seller_quote_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        seller_quote_event
+            .field_changes
+            .reserve(BalanceV2::MAX_FIELD_CHANGES);
         Self {
-            trade: UpdatedEntityEvents::preallocated(
-                state.trade.clone(),
-                1,
-                SpotTradeV3::MAX_FIELD_CHANGES,
-            ),
-            buyer_base_balance: UpdatedEntityEvents::preallocated(
+            trade: UpdatedEntityEvents::from_event_slots(state.trade.clone(), vec![trade_event]),
+            buyer_base_balance: UpdatedEntityEvents::from_event_slots(
                 state.buyer_base_balance.clone(),
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
+                vec![buyer_base_event],
             ),
-            buyer_quote_balance: UpdatedEntityEvents::preallocated(
+            buyer_quote_balance: UpdatedEntityEvents::from_event_slots(
                 state.buyer_quote_balance.clone(),
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
+                vec![buyer_quote_event],
             ),
-            seller_base_balance: UpdatedEntityEvents::preallocated(
+            seller_base_balance: UpdatedEntityEvents::from_event_slots(
                 state.seller_base_balance.clone(),
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
+                vec![seller_base_event],
             ),
-            seller_quote_balance: UpdatedEntityEvents::preallocated(
+            seller_quote_balance: UpdatedEntityEvents::from_event_slots(
                 state.seller_quote_balance.clone(),
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
+                vec![seller_quote_event],
             ),
         }
     }

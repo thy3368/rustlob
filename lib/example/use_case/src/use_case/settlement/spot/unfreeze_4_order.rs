@@ -1,4 +1,6 @@
-use common_entity::{LogEntry, LogEntrySequencer, UpdatedEntityEvents, UseCaseV3};
+use common_entity::{
+    LogEntry, LogEntrySequencer, ReplayableDomainEvent, UpdatedEntityEvents, UseCaseV3,
+};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
@@ -158,12 +160,10 @@ mod allocation_contract_tests {
             "alice".to_owned(),
             UnFreezeSpotOrderV2Cmd { order_id: 42 },
         );
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
         let changed = UnFreezeSpotOrderV2AfterChanges {
-            balance: UpdatedEntityEvents::preallocated(
-                state.balance.clone(),
-                1,
-                BalanceV2::MAX_FIELD_CHANGES,
-            ),
+            balance: UpdatedEntityEvents::from_event_slots(state.balance.clone(), vec![event]),
         };
         (Freeze4SpotOrderV2UseCase, command, state, changed)
     }

@@ -32,12 +32,12 @@ impl common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelChanges
 
 impl ScheduleHyperliquidCancelChanges {
     pub fn preallocated(schedule: ScheduledCancel) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event
+            .field_changes
+            .reserve(ScheduledCancel::MAX_FIELD_CHANGES);
         Self {
-            changed_schedule: UpdatedEntityEvents::preallocated(
-                schedule,
-                1,
-                ScheduledCancel::MAX_FIELD_CHANGES,
-            ),
+            changed_schedule: UpdatedEntityEvents::from_event_slots(schedule, vec![event]),
             replaced_cancel_at_ms: None,
         }
     }

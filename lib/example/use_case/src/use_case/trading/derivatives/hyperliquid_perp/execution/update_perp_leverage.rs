@@ -54,12 +54,12 @@ impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageCha
 
 impl UpdateHyperliquidPerpLeverageChanges {
     pub fn preallocated(position: PerpPositionV3) -> Self {
+        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        event
+            .field_changes
+            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
         Self {
-            changed_position: UpdatedEntityEvents::preallocated(
-                position,
-                1,
-                PerpPositionV3::MAX_FIELD_CHANGES,
-            ),
+            changed_position: UpdatedEntityEvents::from_event_slots(position, vec![event]),
         }
     }
 }
