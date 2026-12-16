@@ -1,4 +1,3 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{Entity, EntityError, EntityFieldChange, TrackDiff};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -164,7 +163,7 @@ impl BalanceV2 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for BalanceV2 {
+impl common_entity::fsm_v2::FsmKernel<'_> for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
 
@@ -426,12 +425,12 @@ impl Entity for BalanceV2 {
         ))
     }
 
-    fn owner_id(&self) -> PartyId {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
 
-    fn op_id(&self) -> PartyId {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

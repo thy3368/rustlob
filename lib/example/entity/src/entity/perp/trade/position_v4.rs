@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    TrackDiff,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Signed;
@@ -44,7 +43,7 @@ pub struct PositionFill {
     pub price: Decimal,
     pub source: FillSource,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum PositionEvent {
     TradeFilled {
         fill: PositionFill,
@@ -127,7 +126,7 @@ pub enum PositionError {
     StaleLsn { incoming_lsn: u64, current_lsn: u64 },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 /// 永续仓位；`version` 是最近应用的全局 command LSN，可跳号或被同一 command 复用。
 pub struct PositionV4 {
     position_id: u64,
@@ -422,7 +421,7 @@ impl PositionV4 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PositionV4 {
+impl common_entity::fsm_v2::FsmKernel<'_> for PositionV4 {
     type Command = PositionEvent;
     type Error = PositionError;
 
@@ -623,12 +622,12 @@ impl Entity for PositionV4 {
         1
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.account_id.into()
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

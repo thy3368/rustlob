@@ -5,7 +5,7 @@ use crate::OrderSide;
 use crate::account::symbol::Symbol;
 use crate::entity::common::PartyId;
 
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TradeBase {
     /// 本系统稳定成交 ID。
     pub trade_id: u64,

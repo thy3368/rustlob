@@ -62,14 +62,15 @@ impl SpotOrderV7 {
                         .checked_sub(before.buy_quote_fee_reserve_unfrozen)
                         .and_then(|fee| v.checked_add(fee))
                 })
-                .filter(|v| *v >= rust_decimal::Decimal::ZERO)
-                .ok_or(SpotAmountConversionError::InvalidAmount)?,
+                .ok_or(SpotAmountConversionError::ArithmeticOverflow)?,
             OrderSide::Sell => after
                 .sell_base_principal_unfrozen
                 .checked_sub(before.sell_base_principal_unfrozen)
-                .filter(|v| *v >= rust_decimal::Decimal::ZERO)
                 .ok_or(SpotAmountConversionError::InvalidAmount)?,
         };
+        if amount < rust_decimal::Decimal::ZERO {
+            return Err(SpotAmountConversionError::InvalidAmount);
+        }
         CoinAmount::new(held_currency(after), amount)
             .map_err(|_: CoinAmountError| SpotAmountConversionError::InexactConversion)
     }
@@ -148,7 +149,21 @@ mod tests {
             limit_px: Decimal::from(100),
             size: Decimal::from(2),
             orig_size: Decimal::from(2),
-            buy_quote_fee_reserve_frozen: Decimal::from(3),
+            buy_quote_principal_frozen: if side == OrderSide::Buy {
+                Decimal::from(200)
+            } else {
+                Decimal::ZERO
+            },
+            buy_quote_fee_reserve_frozen: if side == OrderSide::Buy {
+                Decimal::from(3)
+            } else {
+                Decimal::ZERO
+            },
+            sell_base_principal_frozen: if side == OrderSide::Sell {
+                Decimal::from(2)
+            } else {
+                Decimal::ZERO
+            },
             ..OrderBase::default()
         })
         .unwrap()
@@ -238,6 +253,8 @@ mod tests {
         let buy_before = order(OrderSide::Buy);
         let mut buy_after = buy_before.order_base().clone();
         buy_after.status = SpotOrderStatus::Canceled;
+        buy_after.buy_quote_principal_paid = Decimal::from(160);
+        buy_after.buy_quote_fee_reserve_paid = Decimal::ONE;
         buy_after.buy_quote_principal_unfrozen = Decimal::from(40);
         buy_after.buy_quote_fee_reserve_unfrozen = Decimal::from(2);
         let buy_after = SpotOrderV7::from_record(buy_after).unwrap();
@@ -261,7 +278,7 @@ mod tests {
         let rejected_before = order(OrderSide::Sell);
         let mut rejected_after = rejected_before.order_base().clone();
         rejected_after.status = SpotOrderStatus::Rejected;
-        rejected_after.size = Decimal::ZERO;
+        rejected_after.sell_base_principal_unfrozen = rejected_after.orig_size;
         let rejected_after = SpotOrderV7::from_record(rejected_after).unwrap();
         assert_terminal_query_preserves_order(
             &rejected_after,
@@ -285,6 +302,8 @@ mod tests {
         let before = order(OrderSide::Buy);
         let mut record = before.order_base().clone();
         record.status = SpotOrderStatus::Canceled;
+        record.buy_quote_principal_frozen = Decimal::MAX;
+        record.buy_quote_fee_reserve_frozen = Decimal::ONE;
         record.buy_quote_principal_unfrozen = Decimal::MAX;
         record.buy_quote_fee_reserve_unfrozen = Decimal::ONE;
         let after = SpotOrderV7::from_record(record).unwrap();
@@ -355,8 +374,8 @@ mod tests {
             Err(SpotAmountConversionError::SymbolMismatch)
         );
 
-        let mut wrong_side = before.order_base().clone();
-        wrong_side.side = OrderSide::Sell;
+        let mut wrong_side = *order(OrderSide::Sell).order_base();
+        wrong_side.status = SpotOrderStatus::Open;
         assert_eq!(
             SpotOrderV7::from_record(wrong_side)
                 .unwrap()

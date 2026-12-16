@@ -10,7 +10,7 @@ static GLOBAL: Guard = Guard;
 
 const TRANSITION_COUNT: usize = 100;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TestEntity {
     value: u64,
 }
@@ -23,12 +23,12 @@ impl Entity for TestEntity {
         1
     }
 
-    fn owner_id(&self) -> String {
-        "owner".into()
+    fn owner_id(&self) -> entity::PartyId {
+        entity::PartyId::new("owner").unwrap()
     }
 
-    fn op_id(&self) -> String {
-        "operator".into()
+    fn op_id(&self) -> entity::PartyId {
+        entity::PartyId::new("operator").unwrap()
     }
 
     fn lsn(&self) -> u64 {
@@ -98,7 +98,7 @@ impl TrackDiff for TestEntity {
     }
 }
 
-impl entity::fsm_v2::FsmKernel for TestEntity {
+impl entity::fsm_v2::FsmKernel<'_> for TestEntity {
     type Command = Change;
     type Error = EntityError;
 

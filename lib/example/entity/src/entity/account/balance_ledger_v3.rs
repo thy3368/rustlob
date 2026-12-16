@@ -138,7 +138,7 @@ fn replay_decimal(value: Option<Decimal>) -> String {
     value.map_or_else(String::new, |number| number.to_string())
 }
 
-impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
+impl common_entity::fsm_v2::FsmKernel<'_> for BalanceLedgerV3 {
     type Command = BalanceLedgerV3Event;
     type Error = BalanceLedgerV3Error;
 
@@ -341,12 +341,12 @@ impl Entity for BalanceLedgerV3 {
         }
     }
 
-    fn owner_id(&self) -> String {
-        self.party_id.to_string()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
 
-    fn op_id(&self) -> String {
-        self.party_id.to_string()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

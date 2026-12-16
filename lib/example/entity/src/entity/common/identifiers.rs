@@ -1,11 +1,11 @@
 use std::fmt;
 
-use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// 定位一个已经存在的订单。
 ///
 /// 现货改单支持用 Hyperliquid numeric `oid` 或 `cloid` 查找原订单。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderId {
     Oid(u64),
     Cloid(common_entity::Cloid),

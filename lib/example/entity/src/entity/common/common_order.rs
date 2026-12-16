@@ -8,7 +8,7 @@ use crate::entity::common::PartyId;
 use crate::{OrderGroupRelation, OrderSide, OrderTif, SpotOrderStatus};
 
 /// 从订单 Decimal 金额转换为整数资产最小单位时的错误。
-#[derive(Debug, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SpotAmountConversionError {
     #[error("order and market symbols do not match")]
     SymbolMismatch,
@@ -24,13 +24,13 @@ pub enum SpotAmountConversionError {
     AmountOutOfRange,
 }
 
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PriceType {
     Limit,
     Market,
 }
 
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum OrderTrigger {
     #[default]
     None,
@@ -38,7 +38,7 @@ pub enum OrderTrigger {
     StopLoss,
 }
 
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderBase {
     pub owner: PartyId,
 

@@ -1,11 +1,11 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
 
+use crate::entity::common::InlineId;
 use crate::entity::common::common_trade::TradeBase;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,14 +60,14 @@ pub enum PerpTradeV3Error {
 }
 
 /// 永续成交；结算版本直接采用 command LSN，而不是成交本地版本加一。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PerpTradeV3 {
     pub trade_base: TradeBase,
 
     pub state: PerpTradeV3State,
 
     pub kind: PerpTradeKind,
-    pub reference_id: Option<String>,
+    pub reference_id: Option<InlineId>,
 
     pub taker_start_position: Decimal,
 
@@ -140,7 +140,7 @@ impl PerpTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PerpTradeV3 {
+impl common_entity::fsm_v2::FsmKernel<'_> for PerpTradeV3 {
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
@@ -360,12 +360,12 @@ impl Entity for PerpTradeV3 {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.trade_base.taker_party
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

@@ -2,7 +2,7 @@ use common_entity::EntityFieldChange;
 use serde::{Deserialize, Serialize};
 
 /// 现货订单方向。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderSide {
     /// 买入订单。
     Buy,
@@ -20,7 +20,7 @@ impl OrderSide {
 }
 
 /// Hyperliquid 现货限价单的有效方式。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderTif {
     Gtc,
     Ioc,
@@ -38,7 +38,7 @@ impl OrderTif {
 }
 
 /// 条件触发订单角色。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderTriggerRole {
     /// 止盈触发单。
     TakeProfit,
@@ -47,7 +47,7 @@ pub enum OrderTriggerRole {
 }
 
 /// 现货订单在 `normalTpsl` 中承担的关系角色。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum OrderGroupRelation {
     /// 不属于父子订单组。
     #[default]
@@ -59,7 +59,7 @@ pub enum OrderGroupRelation {
 }
 
 /// 现货成交中的手续费角色。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TradeFeeRole {
     Maker,
     Taker,
@@ -75,7 +75,7 @@ impl TradeFeeRole {
 }
 
 /// Hyperliquid 现货订单类型。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderType {
     /// 普通限价单；所谓市价意图由 IOC 加激进限价表达。
     Limit { tif: OrderTif },
@@ -127,7 +127,7 @@ impl OrderTriggerRole {
 }
 
 /// 已进入执行流程的现货订单生命周期状态。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpotOrderStatus {
     /// 条件单已接受，等待触发；或新建普通单，可以进行冻结了
     Pending,

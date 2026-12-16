@@ -52,6 +52,23 @@ impl PartyId {
     }
 }
 
+impl From<u64> for PartyId {
+    fn from(mut value: u64) -> Self {
+        // 最长 20 位，直接写入内联缓冲，保留末尾零填充。
+        let mut id = Self::default();
+        loop {
+            id.bytes[usize::from(id.len)] = b'0' + (value % 10) as u8;
+            id.len += 1;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        id.bytes[..usize::from(id.len)].reverse();
+        id
+    }
+}
+
 impl TryFrom<String> for PartyId {
     type Error = PartyIdError;
 
@@ -181,7 +198,7 @@ impl LogEntryMetadata {
         self.party_id.as_str()
     }
 
-    pub(crate) const fn party_id_value(&self) -> PartyId {
+    pub const fn party_id_value(&self) -> PartyId {
         self.party_id
     }
 }

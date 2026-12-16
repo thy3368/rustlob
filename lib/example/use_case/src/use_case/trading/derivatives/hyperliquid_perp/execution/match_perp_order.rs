@@ -120,7 +120,7 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                 cmd,
                 0,
                 PerpOrderV3Event::Match {
-                    makers: state.maker_orders.clone(),
+                    makers: &state.maker_orders,
                     input,
                     timestamp: cmd.executed_at,
                     lsn: cmd.lsn(),

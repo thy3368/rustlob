@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -10,7 +9,7 @@ use crate::OrderSide;
 use crate::entity::common::common_trade::TradeBase;
 
 /// 一笔现货成交在买卖双方的结算金额。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpotTradeSettlementAmounts {
     pub base_amount: Decimal,
     pub buyer_quote_payment: Decimal,
@@ -18,7 +17,7 @@ pub struct SpotTradeSettlementAmounts {
 }
 
 /// 现货成交结算金额派生错误。
-#[derive(Debug, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SpotTradeSettlementError {
     #[error("trade price and size must be greater than zero")]
     InvalidTradeAmount,
@@ -31,20 +30,20 @@ pub enum SpotTradeSettlementError {
 }
 
 /// 现货成交的结算生命周期状态。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotTradeSettlementStatus {
     Unsettled,
     Settled,
 }
 
 /// 现货成交支持的生命周期命令。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotTradeV3Command {
     Settle,
 }
 
 /// 现货成交状态迁移错误。
-#[derive(Debug, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SpotTradeStateError {
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),
@@ -55,7 +54,7 @@ pub enum SpotTradeStateError {
 }
 
 /// 现货成交；结算版本直接采用 command LSN，可从较早版本跳号。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpotTradeV3 {
     pub comon_trade: TradeBase,
     pub settlement_status: SpotTradeSettlementStatus,
@@ -163,12 +162,12 @@ impl Entity for SpotTradeV3 {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.comon_trade.taker_party
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {
@@ -238,7 +237,7 @@ impl SpotTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotTradeV3 {
+impl common_entity::fsm_v2::FsmKernel<'_> for SpotTradeV3 {
     type Command = SpotTradeV3Command;
     type Error = SpotTradeStateError;
 

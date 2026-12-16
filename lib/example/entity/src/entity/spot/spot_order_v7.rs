@@ -1,7 +1,7 @@
 use std::fmt::{self, Write};
 
 use common_entity::{
-    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata, PartyId,
+    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
     ReplayFieldChange, ReplayableDomainEvent, TrackDiff,
 };
 use lob_repo_v2::lob::LobOrder;
@@ -404,7 +404,7 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.lsn = source.lsn;
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotOrderV7 {
+impl common_entity::fsm_v2::FsmKernel<'_> for SpotOrderV7 {
     type Command = SpotOrderV7Command;
     type Error = EntityError;
 
@@ -856,12 +856,12 @@ impl Entity for SpotOrderV7 {
         }
     }
 
-    fn owner_id(&self) -> PartyId {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.order_base.owner
     }
 
-    fn op_id(&self) -> PartyId {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

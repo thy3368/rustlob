@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
+    FinancialClassification, FourColorArchetype, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -13,7 +12,7 @@ use crate::entity::common::{FundingRate, PartyId};
 /// 资金费结算明细
 const USER_FUNDING_ENTITY_TYPE: u8 = 14;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UserFunding {
     /// 本次用户资金费事实的稳定标识
     funding_id: u64,
@@ -57,7 +56,7 @@ impl UserFundingState {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UserFundingEvent {
     Settle { settled_at: u64, lsn: u64 },
 }
@@ -210,7 +209,7 @@ impl UserFunding {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for UserFunding {
+impl common_entity::fsm_v2::FsmKernel<'_> for UserFunding {
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 
@@ -388,12 +387,12 @@ impl Entity for UserFunding {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

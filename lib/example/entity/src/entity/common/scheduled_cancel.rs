@@ -1,6 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityFieldChange, FourColorArchetype, TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, EntityFieldChange, FourColorArchetype, TrackDiff};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -11,7 +9,7 @@ const UTC_DAY_MS: u64 = 86_400_000;
 const MAX_DAILY_TRIGGERS: u8 = 10;
 
 /// 账户级“死人开关”设置；到期执行撤单由独立用例消费。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledCancel {
     party_id: PartyId,
     cancel_at_ms: Option<u64>,
@@ -21,7 +19,7 @@ pub struct ScheduledCancel {
     updated_at_ms: u64,
 }
 
-#[derive(Debug, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ScheduledCancelError {
     #[error("scheduled cancel version overflow")]
     VersionOverflow,
@@ -222,12 +220,12 @@ impl Entity for ScheduledCancel {
         common_entity::stable_string_entity_id(self.party_id.as_ref())
     }
 
-    fn owner_id(&self) -> PartyId {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
 
-    fn op_id(&self) -> PartyId {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn is_derived() -> bool {

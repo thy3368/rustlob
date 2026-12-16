@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    TrackDiff,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -13,10 +12,10 @@ use crate::entity::{OrderSide, OrderTif, PerpTradeKind, PerpTradeV3, SpotOrderSt
 const PERP_ORDER_V3_ENTITY_TYPE: u8 = 9;
 
 /// 永续订单生命周期事件。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PerpOrderV3Event {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerpOrderV3Event<'a> {
     Match {
-        makers: Vec<PerpOrderV3>,
+        makers: &'a [PerpOrderV3],
         input: MatchPerpOrderV3Input,
         timestamp: u64,
         lsn: u64,
@@ -24,7 +23,7 @@ pub enum PerpOrderV3Event {
     ReplaceOrFill {
         price: Decimal,
         size: Decimal,
-        makers: Vec<PerpOrderV3>,
+        makers: &'a [PerpOrderV3],
         input: MatchPerpOrderV3Input,
         timestamp: u64,
         lsn: u64,
@@ -41,7 +40,7 @@ pub enum PerpOrderV3Event {
     },
 }
 
-impl PerpOrderV3Event {
+impl PerpOrderV3Event<'_> {
     pub const fn lsn(&self) -> u64 {
         match self {
             Self::Match { lsn, .. }
@@ -140,7 +139,7 @@ pub enum PerpOrderV3Error {
 /// 永续订单实体，共享订单价格、数量与触发价的语义单位。
 ///
 /// 订单 LSN 来自全局 command；一次撮合中的 taker、maker 与多次内部推进共享事件 LSN。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PerpOrderV3 {
     pub comon_order: OrderBase,
     /// 是否仅允许减少既有敞口。实体保存意图，不在订单内模拟仓位。
@@ -155,7 +154,7 @@ impl PerpOrderV3 {
         &mut self,
         envelope_lsn: u64,
         envelope_logical_ts: u64,
-        mut event: PerpOrderV3Event,
+        mut event: PerpOrderV3Event<'_>,
     ) -> Result<(SpotOrderStatus, Option<MatchPerpOrderV3Output>), PerpOrderV3Error> {
         match &mut event {
             PerpOrderV3Event::Match { timestamp, lsn, .. }
@@ -179,7 +178,7 @@ impl PerpOrderV3 {
                 ..
             } => {
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(self, makers, input, lsn)?;
+                let (next, output) = compute_match(self, makers.to_vec(), input, lsn)?;
                 (next, Some(output))
             }
             PerpOrderV3Event::ReplaceOrFill {
@@ -192,7 +191,7 @@ impl PerpOrderV3 {
             } => {
                 let replaced = modified(self, price, size, timestamp, lsn, true)?;
                 input.timestamp = timestamp;
-                let (next, output) = compute_match(&replaced, makers, input, lsn)?;
+                let (next, output) = compute_match(&replaced, makers.to_vec(), input, lsn)?;
                 (next, Some(output))
             }
             PerpOrderV3Event::Modify {
@@ -214,8 +213,8 @@ impl PerpOrderV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PerpOrderV3 {
-    type Command = PerpOrderV3Event;
+impl<'a> common_entity::fsm_v2::FsmKernel<'a> for PerpOrderV3 {
+    type Command = PerpOrderV3Event<'a>;
     type Error = PerpOrderV3Error;
 
     fn derive_transition_into_unchecked(
@@ -278,6 +277,10 @@ pub fn compute_match(
     }
 
     let mut trades = Vec::new();
+    use std::fmt::Write;
+    let mut reference_id = crate::entity::common::InlineId::new();
+    write!(&mut reference_id, "{}", input.match_id)
+        .map_err(|_| PerpOrderV3Error::ArithmeticOverflow)?;
     for maker in &mut makers {
         if taker.comon_order.size == Decimal::ZERO {
             break;
@@ -345,7 +348,7 @@ pub fn compute_match(
             } else {
                 PerpTradeKind::Normal
             },
-            reference_id: Some(input.match_id.to_string()),
+            reference_id: Some(reference_id),
             taker_start_position: Decimal::ZERO,
             maker_start_position: Decimal::ZERO,
             taker_closed_pnl: Decimal::ZERO,
@@ -659,12 +662,12 @@ impl Entity for PerpOrderV3 {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.comon_order.owner
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

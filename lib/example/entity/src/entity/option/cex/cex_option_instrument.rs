@@ -1,6 +1,6 @@
-use common_entity::{
-    Entity, EntityFieldChange, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
-};
+use common_entity::{Entity, EntityFieldChange, FourColorArchetype, TrackDiff};
+
+use crate::entity::common::InlineId;
 
 const CEX_OPTION_INSTRUMENT_ENTITY_TYPE: u8 = 40;
 
@@ -54,16 +54,16 @@ impl CexOptionInstrumentStatus {
 ///
 /// 该实体保存挂牌规则中的稳定事实：标的资产、报价资产、结算资产、到期时间、行权价和
 /// Call/Put 类型。订单只引用 `instrument_id`，不复制行权价。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CexOptionInstrument {
     /// 交易所风格合约 ID，例如 `BTC-20260828-100000-PUT`。
-    pub instrument_id: String,
+    pub instrument_id: InlineId,
     /// 标的资产，例如 `BTC`。
-    pub underlying_asset: String,
+    pub underlying_asset: InlineId,
     /// 权利金报价资产，例如 `USDT`。
-    pub quote_asset: String,
+    pub quote_asset: InlineId,
     /// 交割或结算资产，例如 `USDT`。
-    pub settle_asset: String,
+    pub settle_asset: InlineId,
     /// 到期时间，Unix 毫秒。
     pub expiry_time: u64,
     /// 行权价。该价格属于合约规格，不属于订单权利金报价。
@@ -80,10 +80,10 @@ impl CexOptionInstrument {
     /// 从已经校验过的业务事实或回放事件构造 CEX option 合约规格快照。
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        instrument_id: String,
-        underlying_asset: String,
-        quote_asset: String,
-        settle_asset: String,
+        instrument_id: InlineId,
+        underlying_asset: InlineId,
+        quote_asset: InlineId,
+        settle_asset: InlineId,
         expiry_time: u64,
         strike_price: u64,
         option_type: CexOptionType,
@@ -113,10 +113,10 @@ impl TrackDiff for CexOptionInstrument {
 
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
-            EntityFieldChange::new("instrument_id", "", self.instrument_id.clone()),
-            EntityFieldChange::new("underlying_asset", "", self.underlying_asset.clone()),
-            EntityFieldChange::new("quote_asset", "", self.quote_asset.clone()),
-            EntityFieldChange::new("settle_asset", "", self.settle_asset.clone()),
+            EntityFieldChange::new("instrument_id", "", self.instrument_id.as_str()),
+            EntityFieldChange::new("underlying_asset", "", self.underlying_asset.as_str()),
+            EntityFieldChange::new("quote_asset", "", self.quote_asset.as_str()),
+            EntityFieldChange::new("settle_asset", "", self.settle_asset.as_str()),
             EntityFieldChange::new("expiry_time", "", self.expiry_time.to_string()),
             EntityFieldChange::new("strike_price", "", self.strike_price.to_string()),
             EntityFieldChange::new("option_type", "", self.option_type.as_str()),
@@ -129,20 +129,20 @@ impl TrackDiff for CexOptionInstrument {
         push_change(
             &mut changes,
             "underlying_asset",
-            &self.underlying_asset,
-            &other.underlying_asset,
+            self.underlying_asset.as_str(),
+            other.underlying_asset.as_str(),
         );
         push_change(
             &mut changes,
             "quote_asset",
-            &self.quote_asset,
-            &other.quote_asset,
+            self.quote_asset.as_str(),
+            other.quote_asset.as_str(),
         );
         push_change(
             &mut changes,
             "settle_asset",
-            &self.settle_asset,
-            &other.settle_asset,
+            self.settle_asset.as_str(),
+            other.settle_asset.as_str(),
         );
         push_change(
             &mut changes,
@@ -188,15 +188,15 @@ impl CexOptionInstrument {
 
 impl Entity for CexOptionInstrument {
     fn entity_id(&self) -> u64 {
-        common_entity::stable_string_entity_id(&self.instrument_id)
+        common_entity::stable_string_entity_id(self.instrument_id.as_str())
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        common_entity::PartyId::default()
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn is_derived() -> bool {

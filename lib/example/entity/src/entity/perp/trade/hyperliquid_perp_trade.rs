@@ -8,6 +8,7 @@ use thiserror::Error;
 use crate::account::coin::Coin;
 use crate::account::symbol::Symbol;
 use crate::common::PartyId;
+use crate::entity::common::InlineId;
 use crate::perp::trade::perp_position_v3::{
     PerpPositionV3, PerpPositionV3Error, PerpPositionV3Event,
 };
@@ -26,16 +27,16 @@ pub enum HyperliquidPerpTradeError {
     #[error(transparent)]
     Position(#[from] PerpPositionV3Error),
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HyperliquidPerpTrade {
-    pub trade_id: String,
-    pub match_id: String,
+    pub trade_id: InlineId,
+    pub match_id: InlineId,
     pub asset: u32,
-    pub symbol: String,
+    pub symbol: InlineId,
     pub taker_order_id: u64,
     pub maker_order_id: u64,
-    pub taker_account_id: String,
-    pub maker_account_id: String,
+    pub taker_account_id: common_entity::PartyId,
+    pub maker_account_id: common_entity::PartyId,
     pub taker_side: OrderSide,
     pub price: u64,
     pub qty: u64,
@@ -51,14 +52,14 @@ pub struct HyperliquidPerpTradePositionSettlement {
 impl HyperliquidPerpTrade {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        trade_id: String,
-        match_id: String,
+        trade_id: InlineId,
+        match_id: InlineId,
         asset: u32,
-        symbol: String,
+        symbol: InlineId,
         taker_order_id: u64,
         maker_order_id: u64,
-        taker_account_id: String,
-        maker_account_id: String,
+        taker_account_id: common_entity::PartyId,
+        maker_account_id: common_entity::PartyId,
         taker_side: OrderSide,
         price: u64,
         qty: u64,
@@ -87,8 +88,8 @@ impl HyperliquidPerpTrade {
         taker: &PerpPositionV3,
         maker: &PerpPositionV3,
     ) -> Result<HyperliquidPerpTradePositionSettlement, HyperliquidPerpTradeError> {
-        let tu = parse_user(&self.taker_account_id)?;
-        let mu = parse_user(&self.maker_account_id)?;
+        let tu = self.taker_account_id;
+        let mu = self.maker_account_id;
         let base = parse_coin(&self.symbol)?;
         if taker.party_id() != &tu
             || maker.party_id() != &mu
@@ -179,7 +180,7 @@ impl HyperliquidPerpTrade {
             },
             state: crate::entity::PerpTradeV3State::Unsettled,
             kind: PerpTradeKind::Normal,
-            reference_id: Some(self.match_id.clone()),
+            reference_id: Some(self.match_id),
             taker_start_position: ts,
             maker_start_position: ms,
             taker_closed_pnl: Decimal::ZERO,
@@ -187,9 +188,6 @@ impl HyperliquidPerpTrade {
             liquidation: None,
         })
     }
-}
-fn parse_user(s: &str) -> Result<PartyId, HyperliquidPerpTradeError> {
-    PartyId::new(s).map_err(|_| HyperliquidPerpTradeError::InvalidAccountId)
 }
 fn parse_coin(s: &str) -> Result<Coin, HyperliquidPerpTradeError> {
     match s
@@ -246,12 +244,12 @@ impl Entity for HyperliquidPerpTrade {
         0
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.taker_account_id
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

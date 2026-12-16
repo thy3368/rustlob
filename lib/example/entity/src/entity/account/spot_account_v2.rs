@@ -1,6 +1,5 @@
 use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype, PartyId
-    , TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype, PartyId, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -8,7 +7,7 @@ use thiserror::Error;
 const ACCOUNT_ENTITY_TYPE: u8 = 1;
 
 /// 账户主档生命周期状态。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccountStatus {
     /// 账户可正常交易和资金操作。
     Active,
@@ -30,7 +29,7 @@ impl AccountStatus {
 }
 
 /// 账户生命周期事件；日志位置、逻辑时间与操作者均由 [`LogEntry`] 提供。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotAccountEvent {
     /// 因风控要求冻结激活账户。
     FreezeForRisk,
@@ -39,7 +38,7 @@ pub enum SpotAccountEvent {
 }
 
 /// 账户生命周期迁移错误。
-#[derive(Debug, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SpotAccountError {
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),
@@ -72,7 +71,7 @@ pub enum SpotAccountError {
 /// 交易账户主档。
 ///
 /// 这是 `Party/Place/Thing + AggregateRoot + VersionedMutable`，不承载币种余额。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpotAccount {
     account_id: u64,
     party_id: PartyId,
@@ -118,7 +117,7 @@ impl SpotAccount {
         self.status
     }
     pub fn operator_id(&self) -> &str {
-        &self.operator_id
+        self.operator_id.as_str()
     }
     pub const fn position(&self) -> (u64, u32) {
         (self.lsn, self.command_index)
@@ -136,7 +135,7 @@ impl SpotAccount {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotAccount {
+impl common_entity::fsm_v2::FsmKernel<'_> for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
@@ -174,7 +173,7 @@ impl common_entity::fsm_v2::FsmKernel for SpotAccount {
 
         after.clone_from(self);
         after.status = next_status;
-        after.operator_id = metadata.party_id().to_owned();
+        after.operator_id = metadata.party_id_value();
         after.lsn = incoming_position.0;
         after.command_index = incoming_position.1;
         after.updated_at = timestamp;
@@ -215,8 +214,8 @@ impl TrackDiff for SpotAccount {
         if self.operator_id != other.operator_id {
             changes.push(EntityFieldChange::new(
                 "operator_id",
-                self.operator_id,
-                other.operator_id,
+                self.operator_id(),
+                other.operator_id(),
             ));
         }
         if self.updated_at != other.updated_at {
@@ -271,11 +270,11 @@ impl Entity for SpotAccount {
     fn entity_id(&self) -> u64 {
         self.account_id
     }
-    fn owner_id(&self) -> String {
-        self.party_id.to_string()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
-    fn op_id(&self) -> String {
-        self.operator_id.clone()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.operator_id
     }
     fn lsn(&self) -> u64 {
         self.lsn

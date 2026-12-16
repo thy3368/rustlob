@@ -111,7 +111,7 @@ impl<E> UpdatedEntityEvents<E> {
     }
 }
 
-impl<E: Fsm> UpdatedEntityEvents<E> {
+impl<'cmd, E: Fsm<'cmd>> UpdatedEntityEvents<E> {
     /// 使用已有日志元数据与预分配 event slot 原地完成一次 FSM 迁移。
     pub fn transition_from_metadata(
         &mut self,

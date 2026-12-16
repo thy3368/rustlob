@@ -1,7 +1,6 @@
 use base_types_v2::Symbol;
 use common_entity::{
-    Entity, EntityFieldChange, EntityMutationModel, FourColorArchetype, ReplayableDomainEvent,
-    TrackDiff,
+    Entity, EntityFieldChange, EntityMutationModel, FourColorArchetype, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -9,7 +8,7 @@ use serde::{Deserialize, Serialize};
 const SPOT_KLINE_ENTITY_TYPE: u8 = 6;
 
 /// 由历史现货成交事实派生出的固定周期 K 线读模型。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpotKline {
     pub id: u64,
     pub symbol: Symbol,
@@ -135,12 +134,12 @@ impl Entity for SpotKline {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        common_entity::PartyId::default()
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

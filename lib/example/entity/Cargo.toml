@@ -11,6 +11,7 @@ allocator-aware-experiment = []
 allocation-contract = ["common_entity/allocation-contract"]
 
 [dependencies]
+arrayvec = { version = "0.7", features = ["serde"] }
 common_entity = { package = "entity", path = "../../common/entity" }
 base_types_v2 = { path = "../../common/base_types_v2", features = ["serde"] }
 rust_decimal = { version = "1.41", features = ["serde"] }

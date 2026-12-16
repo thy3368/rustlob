@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 use thiserror::Error;
 
 use crate::OrderSide;
+use crate::entity::common::InlineId;
 
 const HYPERLIQUID_PERP_ORDER_ENTITY_TYPE: u8 = 9;
 
@@ -181,6 +182,12 @@ pub struct PlaceHyperliquidPerpOrderOutcome {
 /// Hyperliquid perp 订单行为错误。
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum HyperliquidPerpOrderBehaviorError {
+    #[error(transparent)]
+    InvalidCloid(#[from] common_entity::CloidError),
+    #[error(transparent)]
+    InvalidAccount(#[from] common_entity::PartyIdError),
+    #[error("{0} exceeds 128 bytes")]
+    IdTooLong(&'static str),
     /// 下单数量必须大于零。
     #[error("perp order quantity must be greater than zero")]
     InvalidQuantity,
@@ -196,7 +203,7 @@ pub enum HyperliquidPerpOrderBehaviorError {
 ///
 /// 该实体只表示订单执行状态，不保存余额冻结子实体；它不表达仓位、手续费、PnL 或资金费。
 /// 构造器假设输入来自已校验命令或事件回放，不重复执行业务拒绝规则。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HyperliquidPerpOrder {
     /// 本系统生成的稳定订单 ID。
     pub order_id: u64,
@@ -205,9 +212,9 @@ pub struct HyperliquidPerpOrder {
     /// Hyperliquid perp asset 编号。
     pub asset: u32,
     /// 订单所属账户 ID。//todo delete
-    pub account_id: String,
+    pub account_id: common_entity::PartyId,
     /// 合约展示名，例如 `BTC-PERP`。
-    pub symbol: String,
+    pub symbol: InlineId,
     /// 买卖方向。
     pub side: OrderSide,
     /// 执行方式。
@@ -228,9 +235,9 @@ pub struct HyperliquidPerpOrder {
     /// 是否是强平流程发出的风险订单。
     pub is_liquidation: bool,
     /// 若是强平订单，则记录来源 liquidation id。//todo delete
-    pub liquidation_id: Option<String>,
+    pub liquidation_id: Option<InlineId>,
     /// Hyperliquid `cloid`，客户端自定义订单 ID。
-    pub client_order_id: Option<String>,
+    pub client_order_id: Option<common_entity::Cloid>,
     // /// 订单创建时间，单位为 Unix 纳秒。
     // pub created_at: u64,
     // /// 订单最后更新时间，单位为 Unix 纳秒。
@@ -246,14 +253,14 @@ impl HyperliquidPerpOrder {
         order_id: u64,
         exchange_oid: Option<u64>,
         asset: u32,
-        account_id: String,
-        symbol: String,
+        account_id: common_entity::PartyId,
+        symbol: InlineId,
         side: OrderSide,
         execution: HyperliquidPerpOrderExecution,
         time_in_force: HyperliquidPerpOrderTimeInForce,
         qty: u64,
         reduce_only: bool,
-        client_order_id: Option<String>,
+        client_order_id: Option<common_entity::Cloid>,
     ) -> Self {
         Self {
             order_id,
@@ -304,17 +311,28 @@ impl HyperliquidPerpOrder {
             input.order_id,
             None,
             input.asset,
-            input.account_id,
-            input.symbol,
+            input.account_id.try_into()?,
+            input
+                .symbol
+                .parse()
+                .map_err(|_| HyperliquidPerpOrderBehaviorError::IdTooLong("symbol"))?,
             input.side,
             input.execution,
             input.time_in_force,
             input.qty,
             reduce_only,
-            input.client_order_id,
+            input
+                .client_order_id
+                .as_deref()
+                .map(common_entity::Cloid::parse)
+                .transpose()?,
         );
         let order = if let Some(liquidation_id) = input.liquidation_id {
-            order.with_liquidation(liquidation_id)
+            order.with_liquidation(
+                liquidation_id
+                    .parse()
+                    .map_err(|_| HyperliquidPerpOrderBehaviorError::IdTooLong("liquidation_id"))?,
+            )
         } else {
             order
         };
@@ -323,7 +341,7 @@ impl HyperliquidPerpOrder {
     }
 
     /// 返回带强平来源标记的订单快照。
-    pub fn with_liquidation(mut self, liquidation_id: String) -> Self {
+    pub fn with_liquidation(mut self, liquidation_id: InlineId) -> Self {
         self.is_liquidation = true;
         self.liquidation_id = Some(liquidation_id);
         self
@@ -342,7 +360,7 @@ impl HyperliquidPerpOrder {
 
     /// 返回订单是否属于指定账户。
     pub fn belongs_to_account(&self, account_id: &str) -> bool {
-        self.account_id == account_id
+        self.account_id.as_str() == account_id
     }
 
     /// 返回订单剩余可成交数量；已成交数量大于订单数量时返回 `None`。
@@ -393,7 +411,7 @@ impl HyperliquidPerpOrder {
 
     /// 返回订单是否交易指定展示合约。
     pub fn trades_symbol(&self, symbol: &str) -> bool {
-        self.symbol == symbol
+        self.symbol.as_str() == symbol
     }
 
     /// 返回撮合时可比较的订单价格。
@@ -415,8 +433,8 @@ impl TrackDiff for HyperliquidPerpOrder {
             EntityFieldChange::new("order_id", "", self.order_id.to_string()),
             EntityFieldChange::new("exchange_oid", "", option_u64_value(self.exchange_oid)),
             EntityFieldChange::new("asset", "", self.asset.to_string()),
-            EntityFieldChange::new("account_id", "", self.account_id.clone()),
-            EntityFieldChange::new("symbol", "", self.symbol.clone()),
+            EntityFieldChange::new("account_id", "", self.account_id.as_str()),
+            EntityFieldChange::new("symbol", "", self.symbol.as_str()),
             EntityFieldChange::new("side", "", self.side.as_str()),
             EntityFieldChange::new("execution", "", self.execution.as_str()),
             EntityFieldChange::new("time_in_force", "", self.time_in_force.as_str()),
@@ -429,12 +447,16 @@ impl TrackDiff for HyperliquidPerpOrder {
             EntityFieldChange::new(
                 "liquidation_id",
                 "",
-                self.liquidation_id.clone().unwrap_or_default(),
+                self.liquidation_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
             ),
             EntityFieldChange::new(
                 "client_order_id",
                 "",
-                self.client_order_id.clone().unwrap_or_default(),
+                self.client_order_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
             ),
         ]
     }
@@ -457,10 +479,15 @@ impl TrackDiff for HyperliquidPerpOrder {
         push_change(
             &mut changes,
             "account_id",
-            &self.account_id,
-            &other.account_id,
+            self.account_id.as_str(),
+            other.account_id.as_str(),
         );
-        push_change(&mut changes, "symbol", &self.symbol, &other.symbol);
+        push_change(
+            &mut changes,
+            "symbol",
+            self.symbol.as_str(),
+            other.symbol.as_str(),
+        );
         push_change(
             &mut changes,
             "side",
@@ -518,14 +545,24 @@ impl TrackDiff for HyperliquidPerpOrder {
         push_change(
             &mut changes,
             "liquidation_id",
-            self.liquidation_id.clone().unwrap_or_default(),
-            other.liquidation_id.clone().unwrap_or_default(),
+            self.liquidation_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            other
+                .liquidation_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
         );
         push_change(
             &mut changes,
             "client_order_id",
-            self.client_order_id.clone().unwrap_or_default(),
-            other.client_order_id.clone().unwrap_or_default(),
+            self.client_order_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            other
+                .client_order_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
         );
 
         changes
@@ -593,12 +630,12 @@ impl Entity for HyperliquidPerpOrder {
         false
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.account_id
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

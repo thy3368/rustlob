@@ -1,9 +1,10 @@
 use common_entity::{
     AggregateRole, Entity, EntityFieldChange, FinancialClassification, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    TrackDiff,
 };
 use thiserror::Error;
 
+use crate::entity::common::InlineId;
 pub use crate::entity::option::cex::cex_option_instrument::{
     CexOptionInstrument, CexOptionInstrumentStatus, CexOptionType,
 };
@@ -252,6 +253,10 @@ pub struct PlaceCexOptionOrderOutcome {
 /// CEX option 订单行为错误。
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CexOptionOrderBehaviorError {
+    #[error(transparent)]
+    InvalidAccount(#[from] common_entity::PartyIdError),
+    #[error("{0} exceeds 128 bytes")]
+    IdTooLong(&'static str),
     /// 下单数量必须大于零。
     #[error("option order quantity must be greater than zero")]
     InvalidQuantity,
@@ -279,14 +284,14 @@ pub enum CexOptionOrderBehaviorError {
 ///
 /// 这是 `MomentInterval + AggregateRoot + BusinessVoucher`。它只表达订单自身执行事实和
 /// 下单资金占用需求，不修改余额、仓位、订单簿，也不处理到期行权结算。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CexOptionOrder {
     /// 本系统生成的稳定订单 ID。
-    pub order_id: String,
+    pub order_id: InlineId,
     /// 订单所属账户 ID。
-    pub account_id: String,
+    pub account_id: common_entity::PartyId,
     /// 订单交易的 option 合约 ID。
-    pub instrument_id: String,
+    pub instrument_id: InlineId,
     /// 买卖方向。
     pub order_side: CexOptionOrderSide,
     /// 执行方式，价格字段表达权利金报价。
@@ -302,7 +307,7 @@ pub struct CexOptionOrder {
     /// 生命周期状态。
     pub status: CexOptionOrderStatus,
     /// 客户端自定义订单 ID。
-    pub client_order_id: Option<String>,
+    pub client_order_id: Option<InlineId>,
     /// 当前订单实体版本。
     pub version: u64,
 }
@@ -311,15 +316,15 @@ impl CexOptionOrder {
     /// 从已经校验过的业务事实或回放事件构造 CEX option 订单。
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        order_id: String,
-        account_id: String,
-        instrument_id: String,
+        order_id: InlineId,
+        account_id: common_entity::PartyId,
+        instrument_id: InlineId,
         order_side: CexOptionOrderSide,
         execution: CexOptionOrderExecution,
         time_in_force: CexOptionOrderTimeInForce,
         quantity: u64,
         reduce_only: bool,
-        client_order_id: Option<String>,
+        client_order_id: Option<InlineId>,
     ) -> Self {
         Self {
             order_id,
@@ -343,7 +348,7 @@ impl CexOptionOrder {
     pub fn place(
         input: PlaceCexOptionOrderInput,
     ) -> Result<PlaceCexOptionOrderOutcome, CexOptionOrderBehaviorError> {
-        if input.instrument_id != input.instrument.instrument_id {
+        if input.instrument_id != input.instrument.instrument_id.as_str() {
             return Err(CexOptionOrderBehaviorError::InstrumentMismatch);
         }
         if !input.instrument.is_tradable() {
@@ -368,7 +373,7 @@ impl CexOptionOrder {
                 account_id: input.account_id.clone(),
                 order_id: input.order_id.clone(),
                 instrument_id: input.instrument_id.clone(),
-                asset_id: input.instrument.quote_asset.clone(),
+                asset_id: input.instrument.quote_asset.to_string(),
                 premium_price: input.execution.order_price(),
                 quantity: input.quantity,
                 premium_amount,
@@ -386,7 +391,7 @@ impl CexOptionOrder {
                 account_id: input.account_id.clone(),
                 order_id: input.order_id.clone(),
                 instrument_id: input.instrument_id.clone(),
-                asset_id: input.instrument.settle_asset.clone(),
+                asset_id: input.instrument.settle_asset.to_string(),
                 margin_amount,
             })
         } else {
@@ -399,20 +404,31 @@ impl CexOptionOrder {
             .map(|fee_amount| CexOptionFeeHoldRequirement {
                 account_id: input.account_id.clone(),
                 order_id: input.order_id.clone(),
-                asset_id: input.instrument.quote_asset.clone(),
+                asset_id: input.instrument.quote_asset.to_string(),
                 fee_amount,
             });
 
         let order = Self::new(
-            input.order_id,
-            input.account_id,
-            input.instrument_id,
+            input
+                .order_id
+                .parse()
+                .map_err(|_| CexOptionOrderBehaviorError::IdTooLong("order_id"))?,
+            input.account_id.try_into()?,
+            input
+                .instrument_id
+                .parse()
+                .map_err(|_| CexOptionOrderBehaviorError::IdTooLong("instrument_id"))?,
             input.order_side,
             input.execution,
             input.time_in_force,
             input.quantity,
             input.intent.reduce_only(),
-            input.client_order_id,
+            input
+                .client_order_id
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| CexOptionOrderBehaviorError::IdTooLong("client_order_id"))?,
         );
 
         Ok(PlaceCexOptionOrderOutcome {
@@ -488,12 +504,12 @@ impl CexOptionOrder {
 
     /// 返回订单是否属于指定账户。
     pub fn belongs_to_account(&self, account_id: &str) -> bool {
-        self.account_id == account_id
+        self.account_id.as_str() == account_id
     }
 
     /// 返回订单是否交易指定 option 合约。
     pub fn trades_instrument(&self, instrument_id: &str) -> bool {
-        self.instrument_id == instrument_id
+        self.instrument_id.as_str() == instrument_id
     }
 
     /// 返回撮合或资金占用推导可使用的权利金价格。
@@ -512,9 +528,9 @@ impl TrackDiff for CexOptionOrder {
 
     fn created_field_changes(&self) -> Vec<EntityFieldChange> {
         vec![
-            EntityFieldChange::new("order_id", "", self.order_id.clone()),
-            EntityFieldChange::new("account_id", "", self.account_id.clone()),
-            EntityFieldChange::new("instrument_id", "", self.instrument_id.clone()),
+            EntityFieldChange::new("order_id", "", self.order_id.as_str()),
+            EntityFieldChange::new("account_id", "", self.account_id.as_str()),
+            EntityFieldChange::new("instrument_id", "", self.instrument_id.as_str()),
             EntityFieldChange::new("order_side", "", self.order_side.as_str()),
             EntityFieldChange::new("execution", "", self.execution.as_str()),
             EntityFieldChange::new("time_in_force", "", self.time_in_force.as_str()),
@@ -526,7 +542,9 @@ impl TrackDiff for CexOptionOrder {
             EntityFieldChange::new(
                 "client_order_id",
                 "",
-                self.client_order_id.clone().unwrap_or_default(),
+                self.client_order_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
             ),
         ]
     }
@@ -536,14 +554,14 @@ impl TrackDiff for CexOptionOrder {
         push_change(
             &mut changes,
             "account_id",
-            &self.account_id,
-            &other.account_id,
+            self.account_id.as_str(),
+            other.account_id.as_str(),
         );
         push_change(
             &mut changes,
             "instrument_id",
-            &self.instrument_id,
-            &other.instrument_id,
+            self.instrument_id.as_str(),
+            other.instrument_id.as_str(),
         );
         push_change(
             &mut changes,
@@ -596,8 +614,13 @@ impl TrackDiff for CexOptionOrder {
         push_change(
             &mut changes,
             "client_order_id",
-            self.client_order_id.clone().unwrap_or_default(),
-            other.client_order_id.clone().unwrap_or_default(),
+            self.client_order_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            other
+                .client_order_id
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
         );
         changes
     }
@@ -662,12 +685,12 @@ impl Entity for CexOptionOrder {
         false
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.account_id
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {

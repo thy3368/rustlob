@@ -1,5 +1,4 @@
-use common_entity::fsm_v2::Fsm;
-use common_entity::{Entity, EntityError, EntityFieldChange, ReplayableDomainEvent, TrackDiff};
+use common_entity::{Entity, EntityError, EntityFieldChange, TrackDiff};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -75,7 +74,7 @@ pub enum PerpPositionV3State {
     Active,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum PerpPositionV3Event {
     TradeFilled {
         trade: PerpTradeV3,
@@ -115,7 +114,7 @@ pub enum PerpPositionV3Output {
     IsolatedMarginApplied { margin_after: Decimal },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PerpPositionV3 {
     /// 仓位的唯一标识。
     position_id: u64,
@@ -482,12 +481,12 @@ impl Entity for PerpPositionV3 {
         }
     }
 
-    fn owner_id(&self) -> String {
-        todo!()
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.party_id
     }
 
-    fn op_id(&self) -> String {
-        todo!()
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
     }
 
     fn created_at(&self) -> u64 {
@@ -624,7 +623,7 @@ impl PerpPositionV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PerpPositionV3 {
+impl common_entity::fsm_v2::FsmKernel<'_> for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 
