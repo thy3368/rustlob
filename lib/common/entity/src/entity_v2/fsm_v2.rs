@@ -6,7 +6,7 @@ use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, Trac
 /// 新调用方显式传入 [`LogEntry`]。
 #[doc(hidden)]
 pub trait FsmKernel: TrackDiff + Sized {
-    type Command;
+    type Command: Copy;
     type Error: From<EntityError>;
 
     fn derive_transition_into_unchecked(

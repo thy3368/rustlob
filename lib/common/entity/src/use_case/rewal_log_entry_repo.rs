@@ -60,7 +60,7 @@ pub struct RewalLogEntryRepo<P> {
     marker: PhantomData<P>,
 }
 
-impl<P: Serialize + DeserializeOwned> RewalLogEntryRepo<P> {
+impl<P: Copy + Serialize + DeserializeOwned> RewalLogEntryRepo<P> {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, RewalLogEntryRepoError> {
         let path = path.as_ref();
         if path.exists() {
@@ -93,7 +93,7 @@ impl<P: Serialize + DeserializeOwned> RewalLogEntryRepo<P> {
     }
 }
 
-impl<P: Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
+impl<P: Copy + Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
     type Error = RewalLogEntryRepoError;
 
     fn append_batch(&mut self, entries: Vec<LogEntry<P>>) -> Result<(), Self::Error> {
@@ -256,46 +256,46 @@ mod tests {
         ))
     }
 
-    fn entry(lsn: u64, payload: &str) -> LogEntry<String> {
+    fn entry(lsn: u64, payload: u64) -> LogEntry<u64> {
         LogEntrySequencer::from_metadata(
             lsn,
             lsn + 100,
             lsn,
             PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
-            payload.to_owned(),
+            payload,
         )
     }
 
     #[test]
     fn empty_append_recovery_and_boundaries() {
         let path = path();
-        let mut repo = RewalLogEntryRepo::<String>::open(&path).unwrap();
+        let mut repo = RewalLogEntryRepo::<u64>::open(&path).unwrap();
         assert!(repo.read_from(0, 10).unwrap().is_empty());
         assert!(matches!(
             repo.append_batch(vec![]),
             Err(RewalLogEntryRepoError::EmptyBatch)
         ));
-        repo.append_batch(vec![entry(4, "a"), entry(8, "non-copy")])
+        repo.append_batch(vec![entry(4, 1), entry(8, 2)])
             .unwrap();
         assert!(matches!(
-            repo.append(entry(8, "duplicate")),
+            repo.append(entry(8, 3)),
             Err(RewalLogEntryRepoError::LsnOrder { .. })
         ));
         assert!(matches!(
-            repo.append_batch(vec![entry(10, "a"), entry(9, "b")]),
+            repo.append_batch(vec![entry(10, 4), entry(9, 5)]),
             Err(RewalLogEntryRepoError::LsnOrder { .. })
         ));
-        assert_eq!(repo.read_from(5, 1).unwrap(), vec![entry(8, "non-copy")]);
+        assert_eq!(repo.read_from(5, 1).unwrap(), vec![entry(8, 2)]);
         assert!(repo.read_from(0, 0).unwrap().is_empty());
         drop(repo);
 
-        let mut repo = RewalLogEntryRepo::<String>::open(&path).unwrap();
+        let mut repo = RewalLogEntryRepo::<u64>::open(&path).unwrap();
         assert_eq!(
             repo.read_from(0, 10).unwrap(),
-            vec![entry(4, "a"), entry(8, "non-copy")]
+            vec![entry(4, 1), entry(8, 2)]
         );
-        repo.append(entry(12, "later")).unwrap();
-        assert_eq!(repo.read_from(9, 10).unwrap(), vec![entry(12, "later")]);
+        repo.append(entry(12, 6)).unwrap();
+        assert_eq!(repo.read_from(9, 10).unwrap(), vec![entry(12, 6)]);
         drop(repo);
         fs::remove_file(path).unwrap();
     }
@@ -303,20 +303,20 @@ mod tests {
     #[test]
     fn truncated_tail_is_recovered_but_corrupt_complete_frame_is_rejected() {
         let path = path();
-        let mut repo = RewalLogEntryRepo::<String>::open(&path).unwrap();
-        repo.append(entry(1, "first")).unwrap();
+        let mut repo = RewalLogEntryRepo::<u64>::open(&path).unwrap();
+        repo.append(entry(1, 1)).unwrap();
         drop(repo);
         let mut bytes = fs::read(&path).unwrap();
         bytes.extend_from_slice(b"EWA");
         fs::write(&path, &bytes).unwrap();
-        let repo = RewalLogEntryRepo::<String>::open(&path).unwrap();
-        assert_eq!(repo.read_from(0, 10).unwrap(), vec![entry(1, "first")]);
+        let repo = RewalLogEntryRepo::<u64>::open(&path).unwrap();
+        assert_eq!(repo.read_from(0, 10).unwrap(), vec![entry(1, 1)]);
         drop(repo);
         let mut bytes = fs::read(&path).unwrap();
         bytes[30] ^= 1;
         fs::write(&path, bytes).unwrap();
         assert!(matches!(
-            RewalLogEntryRepo::<String>::open(&path),
+            RewalLogEntryRepo::<u64>::open(&path),
             Err(RewalLogEntryRepoError::CorruptRecord(_))
         ));
         fs::remove_file(path).unwrap();

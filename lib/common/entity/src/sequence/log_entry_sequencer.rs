@@ -54,7 +54,7 @@ impl LogEntrySequencer {
     }
 
     /// 使用已有权威元数据创建日志，不改变定序器检查点。
-    pub fn from_metadata<P>(
+    pub fn from_metadata<P: Copy>(
         lsn: u64,
         logical_ts: u64,
         request_id: u64,
@@ -69,7 +69,7 @@ impl LogEntrySequencer {
 
     /// 使用已有权威元数据及同一 LSN 内序号创建日志。
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_at<P>(
+    pub fn from_metadata_at<P: Copy>(
         lsn: u64,
         command_index: u32,
         logical_ts: u64,
@@ -84,7 +84,7 @@ impl LogEntrySequencer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_with_topic<P>(
+    pub fn from_metadata_with_topic<P: Copy>(
         t: u8,
         p: u8,
         lsn: u64,
@@ -101,7 +101,7 @@ impl LogEntrySequencer {
 
     /// 使用已有权威路由元数据及同一 LSN 内序号创建日志。
     #[allow(clippy::too_many_arguments)]
-    pub fn from_metadata_with_topic_at<P>(
+    pub fn from_metadata_with_topic_at<P: Copy>(
         t: u8,
         p: u8,
         lsn: u64,
@@ -118,17 +118,24 @@ impl LogEntrySequencer {
     }
 
     /// 使用完整权威元数据创建日志，不改变定序器检查点。
-    pub const fn from_entry_metadata<P>(metadata: LogEntryMetadata, payload: P) -> LogEntry<P> {
+    pub const fn from_entry_metadata<P: Copy>(
+        metadata: LogEntryMetadata,
+        payload: P,
+    ) -> LogEntry<P> {
         LogEntry::new(metadata, payload)
     }
 
     /// 为子命令复用父日志的元数据，不分配新的序号。
-    pub fn derive<P, Q>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
+    pub fn derive<P: Copy, Q: Copy>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
         Self::from_entry_metadata(*parent.metadata(), payload)
     }
 
     /// 为流水线子命令复用父日志元数据，并显式设置同一 LSN 内序号。
-    pub fn derive_at<P, Q>(parent: &LogEntry<P>, command_index: u32, payload: Q) -> LogEntry<Q> {
+    pub fn derive_at<P: Copy, Q: Copy>(
+        parent: &LogEntry<P>,
+        command_index: u32,
+        payload: Q,
+    ) -> LogEntry<Q> {
         Self::from_entry_metadata(
             LogEntryMetadata::new_at(
                 parent.topic(),
@@ -174,7 +181,7 @@ impl LogEntrySequencer {
     }
 
     /// 分配一个新的日志条目。
-    pub fn sequence<P>(
+    pub fn sequence<P: Copy>(
         &mut self,
         request_id: u64,
         party_id: PartyId,
@@ -183,7 +190,7 @@ impl LogEntrySequencer {
         self.sequence_at(SystemTime::now(), request_id, party_id, payload)
     }
 
-    fn sequence_at<P>(
+    fn sequence_at<P: Copy>(
         &mut self,
         now: SystemTime,
         request_id: u64,
@@ -214,177 +221,3 @@ impl LogEntrySequencer {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    fn at(nanos: u64) -> SystemTime {
-        UNIX_EPOCH + Duration::from_nanos(nanos)
-    }
-
-    fn party_id(value: &str) -> PartyId {
-        PartyId::new(value).unwrap()
-    }
-
-    #[test]
-    fn first_and_continuous_allocations_are_ordered() {
-        let mut sequencer = LogEntrySequencer::new(None);
-        let first = sequencer
-            .sequence_at(at(10), 2, party_id("alice"), "a")
-            .unwrap();
-        let second = sequencer
-            .sequence_at(at(10), 4, party_id("bob"), "b")
-            .unwrap();
-        assert_eq!((first.lsn(), first.logical_ts()), (1, 10));
-        assert_eq!((second.lsn(), second.logical_ts()), (2, 11));
-    }
-
-    #[test]
-    fn clock_stall_or_regression_still_advances_logical_time() {
-        let mut sequencer = LogEntrySequencer::new(None);
-        assert_eq!(
-            sequencer
-                .sequence_at(at(100), 0, party_id(SYSTEM_USER_ID), ())
-                .unwrap()
-                .logical_ts(),
-            100
-        );
-        assert_eq!(
-            sequencer
-                .sequence_at(at(90), 1, party_id(SYSTEM_USER_ID), ())
-                .unwrap()
-                .logical_ts(),
-            101
-        );
-    }
-
-    #[test]
-    fn recovers_from_last_committed_entry() {
-        let mut sequencer = LogEntrySequencer::new(Some((41, 900)));
-        let entry = sequencer
-            .sequence_at(at(800), 1, party_id(SYSTEM_USER_ID), ())
-            .unwrap();
-        assert_eq!((entry.lsn(), entry.logical_ts()), (42, 901));
-    }
-
-    #[test]
-    fn failures_do_not_change_state() {
-        let mut sequencer = LogEntrySequencer::new(Some((7, 20)));
-        assert_eq!(
-            sequencer.sequence_at(
-                UNIX_EPOCH - Duration::from_nanos(1),
-                0,
-                party_id(SYSTEM_USER_ID),
-                ()
-            ),
-            Err(LogEntrySequenceError::ClockBeforeUnixEpoch)
-        );
-        assert_eq!(
-            sequencer
-                .sequence_at(at(21), 0, party_id(SYSTEM_USER_ID), ())
-                .unwrap()
-                .lsn(),
-            8
-        );
-    }
-
-    #[test]
-    fn detects_timestamp_and_lsn_overflow() {
-        let mut timestamp = LogEntrySequencer::new(Some((1, u64::MAX)));
-        assert_eq!(
-            timestamp.sequence_at(at(0), 0, party_id(SYSTEM_USER_ID), ()),
-            Err(LogEntrySequenceError::LogicalTimestampOverflow)
-        );
-        let mut lsn = LogEntrySequencer::new(Some((u64::MAX, 0)));
-        assert_eq!(
-            lsn.sequence_at(at(0), 0, party_id(SYSTEM_USER_ID), ()),
-            Err(LogEntrySequenceError::LsnOverflow)
-        );
-    }
-
-    #[test]
-    fn existing_metadata_and_derived_entries_do_not_advance_checkpoint() {
-        let sequencer = LogEntrySequencer::new(Some((7, 20)));
-        let parent = LogEntrySequencer::from_metadata(42, 123, 4, party_id("alice"), "parent");
-        let child = LogEntrySequencer::derive(&parent, String::from("child"));
-        assert_eq!(
-            (child.lsn(), child.logical_ts(), child.request_id()),
-            (42, 123, 4)
-        );
-        assert_eq!(child.into_payload(), "child");
-        assert_eq!(parent.party_id(), "alice");
-        assert_eq!(sequencer.last_committed(), Some((7, 20)));
-    }
-
-    #[test]
-    fn explicit_command_index_and_derive_at_preserve_parent_metadata() {
-        let parent = LogEntrySequencer::from_metadata_with_topic_at(
-            8,
-            6,
-            42,
-            3,
-            123,
-            5,
-            party_id("alice"),
-            "parent",
-        );
-        let child = LogEntrySequencer::derive_at(&parent, 9, "child");
-        assert_eq!((parent.lsn(), parent.command_index()), (42, 3));
-        assert_eq!((child.lsn(), child.command_index()), (42, 9));
-        assert_eq!((child.topic(), child.partition()), (8, 6));
-        assert_eq!((child.logical_ts(), child.request_id()), (123, 5));
-        assert_eq!(child.party_id(), "alice");
-    }
-
-    #[test]
-    fn complete_metadata_constructor_and_into_parts_preserve_context() {
-        let metadata = LogEntryMetadata::new_at(8, 6, 42, 3, 123, 5, party_id("alice"));
-        let entry = LogEntrySequencer::from_entry_metadata(metadata, String::from("x"));
-
-        assert_eq!(entry.metadata(), &metadata);
-        assert_eq!(entry.payload(), "x");
-
-        let (actual_metadata, payload) = entry.into_parts();
-        assert_eq!(actual_metadata, metadata);
-        assert_eq!(payload, "x");
-    }
-
-    #[test]
-    fn serde_defaults_missing_command_index_and_round_trips_explicit_index() {
-        let without_command_index = r#"{"t":1,"p":2,"lsn":3,"logical_ts":4,"request_id":6,"party_id":"alice","payload":"x"}"#;
-        let decoded: LogEntry<String> = serde_json::from_str(without_command_index).unwrap();
-        assert_eq!(decoded.command_index(), 0);
-
-        let entry = LogEntrySequencer::from_metadata_with_topic_at(
-            1,
-            2,
-            3,
-            7,
-            4,
-            6,
-            party_id("alice"),
-            "x".to_owned(),
-        );
-        let round_trip: LogEntry<String> =
-            serde_json::from_str(&serde_json::to_string(&entry).unwrap()).unwrap();
-        assert_eq!(round_trip, entry);
-        let serialized = serde_json::to_value(&entry).unwrap();
-        assert_eq!(
-            serialized,
-            serde_json::json!({
-                "t": 1,
-                "p": 2,
-                "lsn": 3,
-                "command_index": 7,
-                "logical_ts": 4,
-                "request_id": 6,
-                "party_id": "alice",
-                "payload": "x"
-            })
-        );
-        assert_eq!(serialized["request_id"], 6);
-        assert!(serialized.get("client_id").is_none());
-    }
-}

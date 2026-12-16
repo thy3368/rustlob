@@ -3,7 +3,7 @@ use super::log_entry::LogEntry;
 /// 日志条目的存取端口。
 ///
 /// 调用方负责分配 LSN。实现应保证批次按 LSN 严格递增，且整批原子提交。
-pub trait LogEntryRepo<P> {
+pub trait LogEntryRepo<P: Copy> {
     type Error;
 
     /// 原子追加一批日志条目。
@@ -23,13 +23,13 @@ mod tests {
     use super::{LogEntry, LogEntryRepo};
 
     struct RecordingRepo {
-        batches: Vec<Vec<LogEntry<String>>>,
+        batches: Vec<Vec<LogEntry<u64>>>,
     }
 
-    impl LogEntryRepo<String> for RecordingRepo {
+    impl LogEntryRepo<u64> for RecordingRepo {
         type Error = ();
 
-        fn append_batch(&mut self, entries: Vec<LogEntry<String>>) -> Result<(), Self::Error> {
+        fn append_batch(&mut self, entries: Vec<LogEntry<u64>>) -> Result<(), Self::Error> {
             self.batches.push(entries);
             Ok(())
         }
@@ -38,13 +38,13 @@ mod tests {
             &self,
             _from_lsn: u64,
             _limit: usize,
-        ) -> Result<Vec<LogEntry<String>>, Self::Error> {
+        ) -> Result<Vec<LogEntry<u64>>, Self::Error> {
             Ok(Vec::new())
         }
     }
 
     #[test]
-    fn append_delegates_to_append_batch_for_non_copy_payload() {
+    fn append_delegates_to_append_batch_for_copy_payload() {
         let mut repo = RecordingRepo {
             batches: Vec::new(),
         };
@@ -53,10 +53,10 @@ mod tests {
             11,
             17,
             crate::PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
-            String::from("non-copy payload"),
+            42_u64,
         );
 
-        repo.append(entry.clone()).expect("append should succeed");
+        repo.append(entry).expect("append should succeed");
 
         assert_eq!(repo.batches, vec![vec![entry]]);
     }

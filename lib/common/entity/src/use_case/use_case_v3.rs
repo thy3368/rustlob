@@ -9,7 +9,7 @@ use crate::{LogEntry, ReplayableEntityChanged};
 
 #[doc(hidden)]
 pub trait UseCaseV3Kernel: Clone + Debug + Send + Sync {
-    type Command;
+    type Command: Copy;
     type StateGiven;
     type Error;
     type StateChanged: ReplayableEntityChanged;
