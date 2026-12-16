@@ -1,4 +1,5 @@
 pub mod entity;
+mod no_drop;
 mod support;
 
 pub use common_entity::{DomainReadSnapshot, ReadModel};

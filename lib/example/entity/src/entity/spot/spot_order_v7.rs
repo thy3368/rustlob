@@ -18,7 +18,7 @@ use crate::entity::common::order_primitives::{
 };
 
 /// 创建现货订单所需的业务事实。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceSpotOrderPipelineV2Cmd {
     pub party_id: crate::entity::common::PartyId,
     pub order_id: u64,
@@ -33,7 +33,7 @@ pub struct PlaceSpotOrderPipelineV2Cmd {
 }
 
 /// 现货订单业务命令；创建分支直接携带入口日志。
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotOrderV7Command {
     Create(LogEntry<PlaceSpotOrderPipelineV2Cmd>),
     Freeze,
@@ -71,7 +71,7 @@ impl SpotOrderV7Command {
     }
 }
 
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 
 ///todo 增加累计 冻结金额，解冻金额，支付金额（fill,fee);增加增量资金变化 1，创建冻结，2，fill,
 /// 3,cancel, 4.modify 用以创建balance的event
@@ -79,8 +79,6 @@ pub struct SpotOrderV7 {
     order_base: OrderBase,
     command_index: u32,
 }
-
-common_entity::assert_no_drop!(SpotOrderV7);
 
 impl SpotOrderV7 {
     /// 由创建命令建立一个 `Pending` 订单。

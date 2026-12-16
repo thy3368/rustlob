@@ -1,5 +1,5 @@
 use common_entity::fsm_v2::Fsm;
-use common_entity::{Entity, EntityError, EntityFieldChange, ReplayableDomainEvent, TrackDiff};
+use common_entity::{Entity, EntityError, EntityFieldChange, TrackDiff};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -44,7 +44,7 @@ impl BalanceV2Status {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BalanceV2Command {
     Freeze {
         amount: Decimal,
@@ -67,7 +67,7 @@ pub enum BalanceV2Command {
 }
 
 /// 可变余额实体，同时承载稳定身份、生命周期和 replay 字段。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceV2 {
     party_id: PartyId,
     account_id: u64,
@@ -426,11 +426,11 @@ impl Entity for BalanceV2 {
         ))
     }
 
-    fn owner_id(&self) -> String {
+    fn owner_id(&self) -> PartyId {
         todo!()
     }
 
-    fn op_id(&self) -> String {
+    fn op_id(&self) -> PartyId {
         todo!()
     }
 
@@ -462,7 +462,12 @@ impl Entity for BalanceV2 {
     }
 }
 
-const _: () = assert!(!std::mem::needs_drop::<BalanceV2>());
+const fn assert_copy<T: Copy>() {}
+
+const _: () = {
+    assert_copy::<BalanceV2>();
+    assert_copy::<BalanceV2Command>();
+};
 
 #[cfg(test)]
 mod party_id_tests {
@@ -507,7 +512,12 @@ mod party_id_tests {
     }
 
     #[test]
-    fn balance_v2_does_not_need_drop() {
-        assert!(!std::mem::needs_drop::<BalanceV2>());
+    fn assignment_copies_balance_v2_and_keeps_both_values_readable() {
+        let original = balance("alice");
+        let copied = original;
+
+        assert_eq!(original, copied);
+        assert_eq!(original.party_id().as_ref(), "alice");
+        assert_eq!(copied.party_id().as_ref(), "alice");
     }
 }

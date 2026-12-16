@@ -11,7 +11,7 @@ use crate::entity::common::PartyId;
 
 const BALANCE_LEDGER_V3_ENTITY_TYPE: u8 = 8;
 
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 /// 余额账本记录的生命周期状态。
 pub enum BalanceLedgerV3State {
     /// 尚未记录余额变更前后快照。
@@ -20,7 +20,7 @@ pub enum BalanceLedgerV3State {
     Applied,
 }
 
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// 驱动余额账本记录状态迁移的领域事件。
 pub enum BalanceLedgerV3Event {
     /// 记录已经由余额实体完成的原子变更。
@@ -33,7 +33,7 @@ pub enum BalanceLedgerV3Event {
         lsn: u64,
     },
 }
-#[derive(Debug, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// 余额账本迁移产生的兼容输出。
 pub enum BalanceLedgerV3Output {
     /// 已校验并记录的余额 before/after 快照对。
@@ -68,7 +68,7 @@ pub enum BalanceLedgerV3Error {
 ///
 /// `version` 使用事件携带的全局 command LSN，不是本地自增 revision；它可以跳号，
 /// 同一 command 修改余额并生成 ledger 时二者共享同一 LSN。
-#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceLedgerV3 {
     pub entry_id: u64,
     pub party_id: PartyId,
