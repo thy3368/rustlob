@@ -5,16 +5,36 @@
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing
 )]
+#[allow(dead_code)]
 mod replay_profile;
 use std::hint::black_box;
 use std::mem::size_of;
 
 use bumpalo::Bump;
 use bumpalo::collections::Vec as AVec;
+use entity::harness::alloc_guard::AllocationProbe;
 use entity::{
     ReplayFieldTypeV4 as Kind, ReplayableDomainEventV3 as Aos, ReplayableDomainEventV4 as Hybrid,
 };
-use replay_profile::*;
+use replay_profile::{EVENTS, FIELDS, Result, arena, kernel_probe};
+
+fn profile(name: &str, mut batch: impl FnMut() -> Result<()>) -> Result<()> {
+    replay_profile::latency(name, &mut batch)?;
+
+    let (result, allocations) = AllocationProbe::measure(|| (0..1000).try_for_each(|_| batch()));
+    result?;
+    println!("{name} {allocations:?}");
+    allocations.check_zero_heap_activity()?;
+
+    if let Some(probe) = kernel_probe()? {
+        let (_, hot) = probe.measure(|| (0..1000).try_for_each(|_| batch()))?;
+        println!("{name} hot={hot:?}");
+        hot.check_zero_syscalls()?;
+    } else {
+        println!("{name} kernel=unsupported");
+    }
+    Ok(())
+}
 
 // 纯 SoA 对照组。仅支持实验负载，头部按同样的字段宽度预留。
 struct Pure<'a> {
@@ -247,9 +267,7 @@ macro_rules! benchmark{
         let mut a=arena();
         profile(&format!("{name}_build"),||{a.reset();black_box(build::<$ty,$load>(&a)?);Ok(())})?;
         a.reset();
-        let free=a.chunk_capacity();
-        let events=build::<$ty,$load>(&a)?;
-        let used=free-a.chunk_capacity();
+        let (events, used) = replay_profile::arena_phase("build_reuse", &a, || build::<$ty,$load>(&a))?;
         let header=size_of::<$ty>()*EVENTS;
         let fixed=$ty::WIDTH*FIELDS;
         let payload=(1..=EVENTS).map(|n|capacity($load,n)).sum::<usize>();
@@ -322,6 +340,36 @@ macro_rules! codec {
         }
     }};
 }
+fn rkyv_codec() -> Result<()> {
+    let a = arena();
+    let events = build::<Hybrid, NUMERIC>(&a)?;
+    let max_frame = events.iter().map(Hybrid::encoded_len).max().unwrap_or(0);
+    let mut scratch = rkyv::util::AlignedVec::with_capacity(max_frame * 2 + 1024);
+    profile("v4_rkyv_encode", || {
+        for e in &events {
+            black_box(e.encode_rkyv_into(&mut scratch)?);
+            black_box(scratch.as_slice());
+        }
+        Ok(())
+    })?;
+
+    let mut archives = Vec::with_capacity(EVENTS);
+    let mut archive_bytes = 0usize;
+    for e in &events {
+        let mut bytes = rkyv::util::AlignedVec::with_capacity(e.encoded_len() * 2 + 1024);
+        archive_bytes += e.encode_rkyv_into(&mut bytes)?;
+        archives.push(bytes);
+    }
+    println!("v4_rkyv archive_B={archive_bytes}");
+    profile("v4_rkyv_access", || {
+        for bytes in &archives {
+            let view = Hybrid::rkyv_view(bytes.as_slice())
+                .map_err(|_| "rkyv archive validation failed")?;
+            black_box((view.lsn, view.metadata.len(), view.payload.len()));
+        }
+        Ok(())
+    })
+}
 fn index<const LOAD: u8>(name: &str) -> Result<()> {
     let a = arena();
     let events = build::<Hybrid, LOAD>(&a)?;
@@ -383,6 +431,7 @@ fn main() -> Result<()> {
         compare!(BALANCE, "balance");
         codec!(Aos, "v3");
         codec!(Hybrid, "v4");
+        rkyv_codec()?;
         index::<NUMERIC>("dense")?;
         index::<SPARSE>("sparse")?;
         index::<REVERSE>("reverse")?;

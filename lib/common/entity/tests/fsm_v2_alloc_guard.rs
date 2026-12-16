@@ -8,6 +8,11 @@ use entity::{
 #[global_allocator]
 static GLOBAL: Guard = Guard;
 
+#[test]
+fn allocation_guard_is_installed() {
+    entity::harness::alloc_guard::AllocationProbe::assert_installed();
+}
+
 const TRANSITION_COUNT: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

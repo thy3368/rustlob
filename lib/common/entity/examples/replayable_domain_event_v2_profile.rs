@@ -101,6 +101,12 @@ fn main() -> Result<()> {
                 None => (build()?, None),
             };
             println!("cold pretouch={touch} elapsed={elapsed:?} kernel={cold:?}");
+            bump.reset();
+            replay_profile::arena_phase(
+                if touch { "build_touch" } else { "build_reuse" },
+                &bump,
+                || scratch.build(&bump),
+            )?;
             profile(if touch { "build_touch" } else { "build" }, || {
                 bump.reset();
                 black_box(scratch.build(&bump)?);
@@ -108,9 +114,8 @@ fn main() -> Result<()> {
             })?;
         }
         let source = arena();
-        let free = source.chunk_capacity();
-        let events = scratch.build(&source)?;
-        let used = free - source.chunk_capacity();
+        let (events, used) =
+            replay_profile::arena_phase("build", &source, || scratch.build(&source))?;
         assert_eq!(
             used,
             size_of::<Change>() * FIELDS + std::mem::size_of_val(events.as_slice())
@@ -153,7 +158,10 @@ fn main() -> Result<()> {
             Ok(())
         })?;
         let mut target = arena();
-        assert_eq!(decode(&bytes, &target)?, events);
+        assert_eq!(
+            replay_profile::arena_phase("decode", &target, || decode(&bytes, &target))?.0,
+            events
+        );
         profile("decode", || {
             target.reset();
             black_box(decode(black_box(&bytes), &target)?);

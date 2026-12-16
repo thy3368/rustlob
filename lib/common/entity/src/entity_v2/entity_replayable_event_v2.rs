@@ -69,6 +69,8 @@ impl ReplayFieldChangeV2 {
         out.split_at_mut(len)
             .0
             .copy_from_slice(bytes.split_at(len).0);
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_copy(len);
         (out, len)
     }
 
@@ -307,6 +309,12 @@ impl<'a> ReplayableDomainEventV2<'a> {
             return None;
         }
         self.field_changes.iter().find_map(|change| {
+            #[cfg(feature = "work-contract")]
+            {
+                use crate::harness::work_guard::WorkProbe;
+                WorkProbe::record_comparison();
+                WorkProbe::record_record_scan();
+            }
             let rest = change.field_name.strip_prefix(key)?;
             matches!(rest.first(), None | Some(0)).then(|| change.new_value_bytes())
         })

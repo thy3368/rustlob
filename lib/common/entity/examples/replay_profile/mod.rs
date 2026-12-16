@@ -1,9 +1,10 @@
 use std::hint::black_box;
-use std::time::Instant;
 
 use bumpalo::Bump;
 use entity::harness::alloc_guard::{self, AllocationProbe};
+use entity::harness::arena_guard::ArenaProbe;
 use entity::harness::kernel_guard::{KernelError, KernelProbe};
+use entity::harness::latency_guard::{LatencyConfig, LatencyProbe};
 
 #[global_allocator]
 static ALLOCATOR: alloc_guard::Guard = alloc_guard::Guard;
@@ -26,21 +27,8 @@ pub fn kernel_probe() -> Result<Option<&'static KernelProbe>> {
 }
 
 pub fn profile(name: &str, mut batch: impl FnMut() -> Result<()>) -> Result<()> {
-    for _ in 0..10 {
-        batch()?;
-    }
-    let mut ns = [0u128; BATCHES];
-    for sample in &mut ns {
-        let start = Instant::now();
-        batch()?;
-        *sample = start.elapsed().as_nanos();
-    }
-    ns.sort_unstable();
-    let rate = 1_000_000_000 * BATCHES as u128 / ns.iter().sum::<u128>().max(1);
-    println!(
-        "{name} p50_ns={} p99_ns={} p999_ns={} batches_s={rate}",
-        ns[499], ns[989], ns[998]
-    );
+    AllocationProbe::assert_installed();
+    latency(name, &mut batch)?;
 
     let (result, stats) = AllocationProbe::measure(|| (0..BATCHES).try_for_each(|_| batch()));
     result?;
@@ -60,4 +48,40 @@ pub fn profile(name: &str, mut batch: impl FnMut() -> Result<()>) -> Result<()> 
 
 pub fn arena() -> Bump {
     black_box(Bump::with_capacity(ARENA))
+}
+
+// 保留每轮原有的批次数和预热次数。
+pub fn latency(name: &str, batch: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut probe = LatencyProbe::new(LatencyConfig {
+        warmup: 10,
+        samples: BATCHES,
+        batch_size: 1,
+        rounds: 1,
+    })
+    .map_err(|_| "无法初始化延迟探针")?;
+    let report = probe.run(batch).map_err(|failure| failure.error)?;
+    let stats = report.rounds.first().ok_or("延迟探针未完成采样")?;
+    println!(
+        "{name} p50_ns={} p99_ns={} p999_ns={} batches_s={} timer_cost_ns={}",
+        stats.p50_ns,
+        stats.p99_ns,
+        stats.p999_ns,
+        stats.operations_per_second,
+        report.timer_cost_ns
+    );
+    Ok(())
+}
+
+pub fn arena_phase<T>(
+    name: &str,
+    bump: &Bump,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<(T, usize)> {
+    let (result, stats) = ArenaProbe::measure(bump, run);
+    let result = result?;
+    println!("{name} arena={stats:?}");
+    stats
+        .check_zero_growth()
+        .map_err(|failure| format!("{name}: {failure:?}"))?;
+    Ok((result, stats.consumed_bytes.ok_or("Arena 消耗不可用")?))
 }

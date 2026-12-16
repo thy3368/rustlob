@@ -459,6 +459,8 @@ impl<'a> ReplayableDomainEventV3<'a> {
             );
         }
         dst.copy_from_slice(&self.payload);
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_serialized(len);
         Ok(len)
     }
 
@@ -484,9 +486,15 @@ impl<'a> ReplayableDomainEventV3<'a> {
         )?;
         event.domain_event_type = v.domain_event_type;
         event.payload.extend_from_slice(v.payload);
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_copy(v.payload.len());
         for field in v.iter() {
+            #[cfg(feature = "work-contract")]
+            crate::harness::work_guard::WorkProbe::record_field();
             event.field_changes.push(field.change)
         }
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_deserialized(input.len());
         Ok(event)
     }
 

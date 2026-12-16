@@ -102,9 +102,8 @@ fn run<const LOAD: u8>(round: usize, name: &str) -> Result<()> {
         Ok(())
     })?;
     bump.reset();
-    let free = bump.chunk_capacity();
-    let events = build::<LOAD>(&bump)?;
-    let used = free - bump.chunk_capacity();
+    let (events, used) =
+        replay_profile::arena_phase("build_reuse", &bump, || build::<LOAD>(&bump))?;
     let mut ends = [0; EVENTS + 1];
     for (i, event) in events.iter().enumerate() {
         ends[i + 1] = ends[i] + event.encoded_len();

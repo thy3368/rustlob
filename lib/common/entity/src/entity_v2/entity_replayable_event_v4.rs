@@ -17,7 +17,7 @@ pub use super::entity_replayable_event_v3::{
     ReplayableDomainEventViewV3 as ReplayableDomainEventViewV4,
 };
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize)]
 pub enum ReplayFieldTypeV4 {
     Bool = 1,
     U32 = 2,
@@ -32,13 +32,37 @@ pub enum ReplayFieldTypeV4 {
 type Result<T> = std::result::Result<T, Error>;
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize)]
 pub struct FieldMetaV4 {
-    field_id: u16,
-    field_type: Kind,
-    flags: u8,
+    pub field_id: u16,
+    pub field_type: Kind,
+    pub flags: u8,
 }
 const _: [(); 4] = [(); std::mem::size_of::<FieldMetaV4>()];
+
+/// rkyv 归档使用的借用投影。它把 V4 的列复制到对齐归档缓冲区，读取时可直接借用。
+#[derive(rkyv::Archive, rkyv::Serialize)]
+pub struct ReplayableDomainEventArchiveV4<'a> {
+    pub domain_event_type: u8,
+    pub t: u8,
+    pub p: u8,
+    pub lsn: u64,
+    pub command_index: u32,
+    pub entity_id: u64,
+    pub entity_type: u8,
+    pub previous_lsn: u64,
+    pub previous_command_index: u32,
+    pub logical_ts: u64,
+    pub change_type: u8,
+    #[rkyv(with = rkyv::with::AsVec)]
+    pub metadata: &'a [FieldMetaV4],
+    #[rkyv(with = rkyv::with::AsVec)]
+    pub old_values: &'a [u64],
+    #[rkyv(with = rkyv::with::AsVec)]
+    pub new_values: &'a [u64],
+    #[rkyv(with = rkyv::with::AsVec)]
+    pub payload: &'a [u8],
+}
 impl FieldMetaV4 {
     pub fn field_id(&self) -> u16 {
         self.field_id
@@ -161,6 +185,50 @@ macro_rules! inline_field {
     };
 }
 impl<'arena> ReplayableDomainEventV4<'arena> {
+    /// 借用事件的 rkyv 归档投影，序列化时写入紧凑的对齐归档缓冲区。
+    pub fn archive_projection(&self) -> ReplayableDomainEventArchiveV4<'_> {
+        ReplayableDomainEventArchiveV4 {
+            domain_event_type: self.domain_event_type,
+            t: self.t,
+            p: self.p,
+            lsn: self.lsn,
+            command_index: self.command_index,
+            entity_id: self.entity_id,
+            entity_type: self.entity_type,
+            previous_lsn: self.previous_lsn,
+            previous_command_index: self.previous_command_index,
+            logical_ts: self.logical_ts,
+            change_type: self.change_type,
+            metadata: self.metadata(),
+            old_values: self.old_values(),
+            new_values: self.new_values(),
+            payload: self.payload(),
+        }
+    }
+
+    /// 将 V4 列写入可复用的 rkyv 对齐缓冲区。该格式与 REV3 帧格式不同。
+    pub fn encode_rkyv_into(
+        &self,
+        out: &mut rkyv::util::AlignedVec,
+    ) -> std::result::Result<usize, rkyv::rancor::Error> {
+        out.clear();
+        rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(
+            &self.archive_projection(),
+            &mut *out,
+        )?;
+        Ok(out.len())
+    }
+
+    /// 对归档字节执行 rkyv 校验并借用归档事件。
+    pub fn rkyv_view<'a>(
+        input: &'a [u8],
+    ) -> std::result::Result<&'a ArchivedReplayableDomainEventArchiveV4<'a>, rkyv::rancor::Error>
+    {
+        rkyv::api::high::access::<ArchivedReplayableDomainEventArchiveV4, rkyv::rancor::Error>(
+            input,
+        )
+    }
+
     pub fn new_at_in(
         arena: &'arena Bump,
         count: usize,
@@ -497,6 +565,8 @@ impl<'arena> ReplayableDomainEventV4<'arena> {
             meta.copy_from_slice(&[lo, hi, f.field_type as u8, f.flags]);
         }
         payload.copy_from_slice(self.payload());
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_serialized(len);
         Ok(len)
     }
     pub fn view(input: &[u8]) -> Result<ReplayableDomainEventViewV4<'_>> {
@@ -529,7 +599,15 @@ impl<'arena> ReplayableDomainEventV4<'arena> {
         event.domain_event_type = v.domain_event_type;
 
         event.fields.payload.extend_from_slice(v.payload);
-        v.visit_checked(|f| event.append_change(f.change))?;
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_copy(v.payload.len());
+        v.visit_checked(|f| {
+            #[cfg(feature = "work-contract")]
+            crate::harness::work_guard::WorkProbe::record_field();
+            event.append_change(f.change);
+        })?;
+        #[cfg(feature = "copy-contract")]
+        crate::harness::copy_guard::CopyProbe::record_deserialized(input.len());
         Ok(event)
     }
     fn append_change(&mut self, c: Change) {
