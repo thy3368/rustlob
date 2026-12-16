@@ -373,7 +373,7 @@ impl SpotOrderV7 {
 }
 
 fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
-    target.owner.0.clone_from(&source.owner.0);
+    target.owner = source.owner;
     target.order_id = source.order_id;
     target.symbol = source.symbol;
     target.side = source.side;

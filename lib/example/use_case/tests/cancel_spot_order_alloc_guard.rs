@@ -32,7 +32,7 @@ fn fixture(
     LogEntry<CancelSpotOrderFsmV3Cmd>,
     CancelSpotOrderFsmV3State,
 ) {
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let frozen = if status == SpotOrderStatus::Pending {
         Decimal::ZERO
     } else {

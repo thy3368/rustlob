@@ -189,9 +189,7 @@ impl HyperliquidPerpTrade {
     }
 }
 fn parse_user(s: &str) -> Result<PartyId, HyperliquidPerpTradeError> {
-    s.parse()
-        .map(PartyId)
-        .map_err(|_| HyperliquidPerpTradeError::InvalidAccountId)
+    PartyId::new(s).map_err(|_| HyperliquidPerpTradeError::InvalidAccountId)
 }
 fn parse_coin(s: &str) -> Result<Coin, HyperliquidPerpTradeError> {
     match s

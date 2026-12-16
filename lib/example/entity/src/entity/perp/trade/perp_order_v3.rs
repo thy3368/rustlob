@@ -602,7 +602,7 @@ fn fields(order: &PerpOrderV3, before: &str) -> Vec<EntityFieldChange> {
 fn values(order: &PerpOrderV3) -> Vec<(&'static str, String)> {
     let base = &order.comon_order;
     vec![
-        ("owner", base.owner.0.to_string()),
+        ("owner", base.owner.to_string()),
         ("symbol", base.symbol.id().to_string()),
         ("side", format!("{:?}", base.side)),
         ("limit_px", base.limit_px.to_string()),

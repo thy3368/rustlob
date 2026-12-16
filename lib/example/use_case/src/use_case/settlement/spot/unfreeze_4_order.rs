@@ -76,7 +76,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         if given_state.order.status() != SpotOrderStatus::Pending {
             return Err(FreezeSpotOrderV2Error::OrderNotPending);
         }
-        if given_state.balance.party_id() != order.owner.as_ref() {
+        if given_state.balance.party_id() != &order.owner {
             return Err(FreezeSpotOrderV2Error::PartyMismatch);
         }
         let requirement = given_state.order.taker_freeze_amount()?;
@@ -133,7 +133,7 @@ mod allocation_contract_tests {
         UnFreezeSpotOrderV2State,
         UnFreezeSpotOrderV2AfterChanges,
     ) {
-        let owner = PartyId::from("alice");
+        let owner = PartyId::new("alice").expect("valid static party id");
         let order = SpotOrderV7::from_record(OrderBase {
             owner: owner.clone(),
             order_id: 42,

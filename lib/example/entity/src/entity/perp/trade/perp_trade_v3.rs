@@ -286,8 +286,8 @@ fn trade_values(trade: &PerpTradeV3) -> Vec<(&'static str, String)> {
     let base = &trade.trade_base;
     vec![
         ("symbol", base.symbol.id().to_string()),
-        ("taker_party", base.taker_party.0.to_string()),
-        ("maker_party", base.maker_party.0.to_string()),
+        ("taker_party", base.taker_party.to_string()),
+        ("maker_party", base.maker_party.to_string()),
         ("price", base.price.to_string()),
         ("size", base.size.to_string()),
         ("taker_fee", base.taker_fee.to_string()),

@@ -331,7 +331,7 @@ fn storage_error(error: impl std::fmt::Display) -> StorageError<u64> {
 fn initial_state() -> State4BuildBlock {
     let symbol = symbol();
     let buyer = common_entity::stable_string_entity_id(USER_ID);
-    let party_id = example_core_use_case::PartyId::from(USER_ID);
+    let party_id = example_core_use_case::PartyId::new(USER_ID).expect("valid static party id");
     State4BuildBlock {
         next_trade_id: 1,
         maker_fee_bps: 5,

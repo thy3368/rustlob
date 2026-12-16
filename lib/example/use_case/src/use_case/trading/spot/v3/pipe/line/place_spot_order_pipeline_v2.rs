@@ -408,8 +408,8 @@ fn validate_balance_binding(
     let quote = quote_balances
         .get(party_id)
         .ok_or_else(|| invalid(format!("missing quote balance for order {order_id}")))?;
-    if base.party_id() != party_id.as_ref()
-        || quote.party_id() != party_id.as_ref()
+    if base.party_id() != party_id
+        || quote.party_id() != party_id
         || base.coin_idx() != u64::from(symbol.base.index())
         || quote.coin_idx() != u64::from(symbol.quote.index())
         || base.entity_id() == quote.entity_id()
@@ -497,7 +497,7 @@ mod tests {
 
     fn balance(owner: &str, account_id: u64, coin: Coin) -> BalanceV2 {
         BalanceV2::new(
-            PartyId::from(owner),
+            PartyId::new(owner).unwrap(),
             account_id,
             u64::from(coin.index()),
             1_000,
@@ -509,7 +509,7 @@ mod tests {
 
     fn order(owner: &str, side: OrderSide) -> SpotOrderV7 {
         SpotOrderV7::from_record(OrderBase {
-            owner: PartyId::from(owner),
+            owner: PartyId::new(owner).unwrap(),
             order_id: 1,
             symbol: symbol(),
             side,
@@ -527,7 +527,7 @@ mod tests {
 
     #[test]
     fn held_balance_is_selected_by_party_and_order_side() {
-        let party = PartyId::from("alice");
+        let party = PartyId::new("alice").expect("valid static party id");
         let base = balance("alice", 10, Coin::BTC);
         let quote = balance("alice", 11, Coin::USDT);
         let base_balances = BTreeMap::from([(party.clone(), base.clone())]);
@@ -553,7 +553,7 @@ mod tests {
 
     #[test]
     fn balance_binding_rejects_missing_party_and_invalid_snapshot_binding() {
-        let party = PartyId::from("alice");
+        let party = PartyId::new("alice").expect("valid static party id");
         let valid_base = balance("alice", 10, Coin::BTC);
         let valid_quote = balance("alice", 11, Coin::USDT);
 

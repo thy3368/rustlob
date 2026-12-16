@@ -168,7 +168,7 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                 let release = after.terminal_unfreeze_delta(before)?;
                 let coin_idx = u64::from(release.currency().index());
                 let mut matching = balances_after.iter_mut().filter(|balance| {
-                    balance.party_id() == cmd.party_id.as_ref() && balance.coin_idx() == coin_idx
+                    balance.party_id() == &cmd.party_id && balance.coin_idx() == coin_idx
                 });
                 let balance = matching
                     .next()

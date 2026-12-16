@@ -189,7 +189,7 @@ fn initial_build_block_state() -> State4BuildBlock {
 
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
     let buyer = common_entity::stable_string_entity_id("buyer");
-    let party_id = example_core_use_case::PartyId::from("buyer");
+    let party_id = example_core_use_case::PartyId::new("buyer").expect("valid static party id");
     State4BuildBlock {
         next_trade_id: 1,
         maker_fee_bps: 5,
@@ -397,7 +397,7 @@ mod tests {
             .expect("initial canonical state");
         let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
         let place = SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
-            party_id: example_core_use_case::PartyId::from("buyer"),
+            party_id: example_core_use_case::PartyId::new("buyer").expect("valid static party id"),
             order_id: 1,
             symbol,
             side: OrderSide::Buy,
@@ -417,7 +417,10 @@ mod tests {
             .expect("placed canonical state");
         let placed = decode_build_block_state(placed_bytes).unwrap();
         assert_eq!(
-            placed.user_symbol_orders[&(example_core_use_case::PartyId::from("buyer"), symbol)]
+            placed.user_symbol_orders[&(
+                example_core_use_case::PartyId::new("buyer").expect("valid static party id"),
+                symbol
+            )]
                 .len(),
             1
         );
@@ -436,10 +439,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            cancelled.user_symbol_orders[&(example_core_use_case::PartyId::from("buyer"), symbol)]
-                [0]
-            .order_base()
-            .status,
+            cancelled.user_symbol_orders[&(
+                example_core_use_case::PartyId::new("buyer").expect("valid static party id"),
+                symbol
+            )][0]
+                .order_base()
+                .status,
             SpotOrderStatus::Canceled
         );
         assert!(

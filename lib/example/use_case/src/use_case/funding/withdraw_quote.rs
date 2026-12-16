@@ -109,7 +109,6 @@ fn map_balance_error(error: BalanceV2Error) -> WithdrawQuoteError {
             WithdrawQuoteError::InsufficientQuoteBalance
         }
         BalanceV2Error::Replay(_)
-        | BalanceV2Error::PartyIdTooLong { .. }
         | BalanceV2Error::ArithmeticOverflow
         | BalanceV2Error::InsufficientFrozenBalance
         | BalanceV2Error::BalanceClosed

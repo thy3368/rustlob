@@ -31,7 +31,7 @@ fn fixture() -> (
     common_entity::LogEntry<FreezeSpotOrderV2Cmd>,
     FreezeSpotOrderV2State,
 ) {
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let order = SpotOrderV7::from_record(OrderBase {
         owner: owner.clone(),
         order_id: 42,

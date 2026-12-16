@@ -213,7 +213,7 @@ fn transition_trades(
             command_index,
             input.logical_ts,
             0,
-            trade.comon_trade.taker_party.0.to_string(),
+            trade.comon_trade.taker_party.to_string(),
             SpotTradeV3Command::Settle,
         );
         let mut after = trade.clone();
@@ -298,7 +298,7 @@ mod tests {
         let size = Decimal::from(size);
         let limit_px = Decimal::from(price);
         SpotOrderV7::from_record(OrderBase {
-            owner: PartyId::from(owner),
+            owner: PartyId::new(owner).unwrap(),
             order_id,
             symbol: symbol(),
             side,
@@ -348,7 +348,7 @@ mod tests {
         let mut quote = BTreeMap::new();
         let mut base = BTreeMap::new();
         for (party, account_id, quote_frozen, base_frozen) in parties {
-            let party = PartyId::from(*party);
+            let party = PartyId::new(party).unwrap();
             quote.insert(
                 party.clone(),
                 BalanceV2::new(
@@ -543,7 +543,7 @@ mod tests {
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
         let matched = matched(&taker, &[maker]);
         let shared_base = BalanceV2::new(
-            PartyId::from("shared"),
+            PartyId::new("shared").expect("valid static party id"),
             99,
             u64::from(Coin::BTC.index()),
             0,
@@ -552,8 +552,14 @@ mod tests {
             1,
         );
         let base = BTreeMap::from([
-            (PartyId::from("buyer"), shared_base.clone()),
-            (PartyId::from("seller"), shared_base),
+            (
+                PartyId::new("buyer").expect("valid static party id"),
+                shared_base.clone(),
+            ),
+            (
+                PartyId::new("seller").expect("valid static party id"),
+                shared_base,
+            ),
         ]);
         let (quote, _) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
 

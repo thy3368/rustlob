@@ -95,7 +95,7 @@ mod tests {
 
     fn place_match_command(order_id: u64, cloid: &str) -> SpotBlockCommandV2 {
         SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
-            party_id: example_core_use_case::PartyId::from("buyer"),
+            party_id: example_core_use_case::PartyId::new("buyer").expect("valid static party id"),
             order_id,
             symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
             side: OrderSide::Buy,

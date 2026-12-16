@@ -100,7 +100,7 @@ fn main() -> DemoResult<()> {
     )?;
 
     let place_command = PlaceSpotOrderPipelineV2Cmd {
-        party_id: example_core_use_case::PartyId::from("buyer"),
+        party_id: example_core_use_case::PartyId::new("buyer").expect("valid static party id"),
         order_id: 1,
         symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
         side: OrderSide::Buy,

@@ -141,7 +141,7 @@ mod tests {
 
     fn order(side: OrderSide) -> SpotOrderV7 {
         SpotOrderV7::from_record(OrderBase {
-            owner: PartyId("11".to_owned()),
+            owner: PartyId::new("11").unwrap(),
             order_id: 7,
             symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
             side,

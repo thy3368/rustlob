@@ -243,7 +243,7 @@ fn freeze_spot_order_computes_a_frozen_balance_without_allocating() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let state = FreezeSpotOrderV2State {
         order: spot_order(
             owner.clone(),
@@ -283,8 +283,8 @@ fn unfreeze_and_pay_spot_trade_updates_all_four_participant_balances_without_all
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let buyer = PartyId::from("buyer");
-    let seller = PartyId::from("seller");
+    let buyer = PartyId::new("buyer").expect("valid static party id");
+    let seller = PartyId::new("seller").expect("valid static party id");
     let trade = SpotTradeV3 {
         comon_trade: TradeBase {
             trade_id: 42,
@@ -384,7 +384,7 @@ fn place_perp_order_computes_order_and_margin_without_allocating() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
     let cmd = log(PlaceHyperliquidPerpOrderCmd {
         party_id: owner.clone(),
@@ -434,7 +434,7 @@ fn schedule_cancel_replaces_an_existing_deadline_without_allocating() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let cmd = log(ScheduleHyperliquidCancelCmd {
         party_id: owner.clone(),
         cancel_at_ms: Some(20_000),
@@ -511,7 +511,7 @@ fn trigger_scheduled_cancel_cancels_a_nonempty_perp_order_set_without_allocating
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let mut schedule = ScheduledCancel::new(owner.clone());
     schedule.replace(Some(20_000), 10_000).unwrap();
     let cmd = log(TriggerScheduledCancelCmd {
@@ -545,7 +545,7 @@ fn update_perp_leverage_reuses_a_preallocated_position_change_without_allocating
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
     let cmd = log(UpdateHyperliquidPerpLeverageCmd {
         party_id: owner.clone(),
@@ -582,7 +582,7 @@ fn settle_perp_funding_for_a_position_reports_zero_allocations() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDC);
     let cmd = log(SettleHyperliquidPerpFundingCmd {
         operator: "operator".into(),
@@ -686,7 +686,7 @@ fn cancel_spot_order_computes_order_and_balance_changes_without_allocating() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let order = spot_order(
         owner.clone(),
         42,
@@ -744,7 +744,7 @@ fn place_spot_order_pipeline_creates_a_resting_order_without_allocating() {
     let _lock = TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let owner = PartyId::from("alice");
+    let owner = PartyId::new("alice").expect("valid static party id");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
     let cmd = log(PlaceSpotOrderPipelineV2Cmd {
         party_id: owner.clone(),

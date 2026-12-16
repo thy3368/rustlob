@@ -60,7 +60,7 @@ impl Function<OpenSpotOrdersQuery, SpotOrderV7ReadModel> for OpenSpotOrdersQuery
             .into_iter()
             .filter(|order| {
                 let base = order.order_base();
-                &base.owner.0 == party_id && order.status().is_cancelable()
+                base.owner.as_ref() == party_id && order.status().is_cancelable()
             })
             .collect::<Vec<_>>();
         orders.sort_unstable_by_key(|order| {

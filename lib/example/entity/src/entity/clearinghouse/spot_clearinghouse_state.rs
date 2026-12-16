@@ -58,8 +58,15 @@ mod tests {
     use crate::PartyId;
 
     fn balance(asset_id: u64, available: u64, frozen: u64) -> BalanceV2 {
-        BalanceV2::new(PartyId::from("1"), 7, asset_id, available, frozen, 1, 0)
-            .expect("test party id must fit inline storage")
+        BalanceV2::new(
+            PartyId::new("1").expect("valid static party id"),
+            7,
+            asset_id,
+            available,
+            frozen,
+            1,
+            0,
+        )
     }
 
     #[test]

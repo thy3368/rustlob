@@ -531,9 +531,7 @@ fn find_key_for_party(
     let mut keys = state
         .user_symbol_base_balance
         .iter()
-        .filter(|((_, candidate), balance)| {
-            *candidate == symbol && balance.party_id() == party.as_ref()
-        })
+        .filter(|((_, candidate), balance)| *candidate == symbol && balance.party_id() == party)
         .map(|(key, _)| key.clone());
     let key = keys
         .next()
@@ -593,12 +591,12 @@ mod tests {
     use super::*;
 
     fn balance(owner: &str, account_id: u64) -> BalanceV2 {
-        BalanceV2::new(PartyId::from(owner), account_id, 0, 100, 0, 1, 1)
+        BalanceV2::new(PartyId::new(owner).unwrap(), account_id, 0, 100, 0, 1, 1)
     }
 
     #[test]
     fn party_keyed_balance_snapshot_deduplicates_identical_values() {
-        let party = PartyId::from("maker");
+        let party = PartyId::new("maker").expect("valid static party id");
         let snapshot = balance("maker", 10);
         let mut balances = BTreeMap::new();
 
@@ -610,7 +608,7 @@ mod tests {
 
     #[test]
     fn party_keyed_balance_snapshot_rejects_conflicting_values() {
-        let party = PartyId::from("maker");
+        let party = PartyId::new("maker").expect("valid static party id");
         let mut balances = BTreeMap::from([(party.clone(), balance("maker", 10))]);
 
         let result = insert_balance_snapshot(&mut balances, &party, balance("maker", 11));

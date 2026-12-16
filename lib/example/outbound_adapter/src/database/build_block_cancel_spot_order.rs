@@ -46,7 +46,8 @@ impl StateSourceV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
             return Err(CancelSpotOrderBuildBlockSourceError::LobNotFound);
         }
         let key = (
-            example_core_entity::PartyId::from(command.party_id()),
+            example_core_entity::PartyId::new(command.party_id())
+                .map_err(|_| CancelSpotOrderBuildBlockSourceError::BalanceNotFound)?,
             symbol,
         );
         let balances = match order.order_base().side {

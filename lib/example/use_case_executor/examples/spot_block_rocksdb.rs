@@ -65,7 +65,7 @@ fn run(path: &Path) -> Result<RunOutcome, Box<dyn Error>> {
         order_id,
         USER_ID.to_owned(),
         SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
-            party_id: example_core_use_case::PartyId::from(USER_ID),
+            party_id: example_core_use_case::PartyId::new(USER_ID).expect("valid static party id"),
             order_id,
             symbol: spot_symbol(),
             side: OrderSide::Buy,
@@ -135,7 +135,10 @@ fn ensure_demo_state(state: &mut State4BuildBlock) {
         .spot_symbol_lob
         .entry(symbol)
         .or_insert_with(|| LocalLobBtree::new(symbol));
-    let key = (example_core_use_case::PartyId::from(USER_ID), symbol);
+    let key = (
+        example_core_use_case::PartyId::new(USER_ID).expect("valid static party id"),
+        symbol,
+    );
     let account_id = stable_string_entity_id(USER_ID);
     state
         .user_symbol_base_balance

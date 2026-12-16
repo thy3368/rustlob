@@ -412,7 +412,7 @@ fn position_fields(position: &PerpPositionV3, before: &str) -> Vec<EntityFieldCh
 
 fn position_field_values(position: &PerpPositionV3) -> Vec<(&'static str, String)> {
     vec![
-        ("party_id", position.party_id.0.to_string()),
+        ("party_id", position.party_id.to_string()),
         ("coin", position.coin.to_string()),
         ("szi", position.szi.to_string()),
         ("entry_px", position.entry_px.to_string()),

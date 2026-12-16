@@ -242,7 +242,7 @@ fn select_held_balance<'a>(
     };
     let balance = balance
         .ok_or_else(|| error(format!("missing held balance for order {}", facts.order_id)))?;
-    if balance.party_id() != facts.owner.as_ref() || balance.coin_idx() != expected_coin {
+    if balance.party_id() != &facts.owner || balance.coin_idx() != expected_coin {
         return Err(error(format!(
             "held balance owner or coin mismatch for order {}",
             facts.order_id
@@ -322,7 +322,7 @@ mod tests {
 
     fn order(owner: &str, order_id: u64, side: OrderSide) -> SpotOrderV7 {
         SpotOrderV7::from_record(OrderBase {
-            owner: PartyId::from(owner),
+            owner: PartyId::new(owner).unwrap(),
             order_id,
             symbol: symbol(),
             side,
@@ -350,7 +350,7 @@ mod tests {
 
     fn balance(owner: &str, account_id: u64, coin: Coin, frozen: i64) -> BalanceV2 {
         BalanceV2::new(
-            PartyId::from(owner),
+            PartyId::new(owner).unwrap(),
             account_id,
             u64::from(coin.index()),
             0,
@@ -365,15 +365,7 @@ mod tests {
         coin_idx: u64,
         command_index: u32,
     ) -> UpdatedEntityEvents<BalanceV2> {
-        let before = BalanceV2::new(
-            PartyId::from(party_id.to_string()),
-            party_id,
-            coin_idx,
-            10,
-            2,
-            1,
-            1,
-        );
+        let before = BalanceV2::new(*party_id, party_id, coin_idx, 10, 2, 1, 1);
         let command = LogEntrySequencer::from_metadata_with_topic_at(
             4,
             5,
@@ -436,7 +428,7 @@ mod tests {
 
     #[test]
     fn held_balance_is_selected_by_order_side_and_owner() {
-        let owner = PartyId::from("party-1");
+        let owner = PartyId::new("party-1").expect("valid static party id");
         let quote = balance("party-1", 10, Coin::USDT, 100);
         let base = balance("party-1", 10, Coin::BTC, 1);
         let quote_id = quote.entity_id();
@@ -473,7 +465,7 @@ mod tests {
             .expect_err("缺少 party balance 必须失败");
         assert!(missing.0.contains("order 7"));
 
-        let owner = PartyId::from("party-1");
+        let owner = PartyId::new("party-1").expect("valid static party id");
         let wrong_owner =
             BTreeMap::from([(owner.clone(), balance("party-2", 10, Coin::USDT, 100))]);
         let wrong_coin = BTreeMap::from([(owner, balance("party-1", 10, Coin::BTC, 100))]);

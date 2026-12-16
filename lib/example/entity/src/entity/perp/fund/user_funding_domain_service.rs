@@ -172,7 +172,7 @@ pub fn settle_user_funding_batch(
         }
     }
     for (index, balance) in balances.iter().enumerate() {
-        let key = (PartyId::from(balance.party_id()), balance.coin_idx());
+        let key = (*balance.party_id(), balance.coin_idx());
         if balance_by_business_key.insert(key.clone(), index).is_some() {
             duplicate_balance_keys.insert(key);
         }
@@ -370,7 +370,6 @@ fn map_balance_error(error: BalanceV2Error, account_id: u64) -> SettleUserFundin
         }
         BalanceV2Error::BalanceClosed => SettleUserFundingBatchError::BalanceClosed { account_id },
         BalanceV2Error::Replay(_)
-        | BalanceV2Error::PartyIdTooLong { .. }
         | BalanceV2Error::InvalidAmount
         | BalanceV2Error::InsufficientFrozenBalance
         | BalanceV2Error::ArithmeticOverflow
@@ -403,7 +402,7 @@ mod settle_user_funding_batch_tests {
     fn funding(id: u64, amount: Decimal) -> UserFunding {
         UserFunding::new(
             id,
-            PartyId::from(PARTY_ID.to_string()),
+            PartyId::new(&PARTY_ID.to_string()).expect("valid static party id"),
             symbol(),
             amount,
             Decimal::ONE,
@@ -421,7 +420,7 @@ mod settle_user_funding_batch_tests {
     ) -> PerpPositionV3 {
         PerpPositionV3::new(
             2,
-            PartyId::from(PARTY_ID.to_string()),
+            PartyId::new(&PARTY_ID.to_string()).expect("valid static party id"),
             Coin::BTC,
             Decimal::ONE,
             Decimal::from(100),
@@ -442,7 +441,7 @@ mod settle_user_funding_batch_tests {
 
     fn balance(available: Decimal, version: u64) -> BalanceV2 {
         BalanceV2::new(
-            PartyId::from(PARTY_ID.to_string()),
+            PartyId::new(&PARTY_ID.to_string()).expect("valid static party id"),
             ACCOUNT_ID,
             u64::from(Coin::USDC.index()),
             available,
@@ -450,7 +449,6 @@ mod settle_user_funding_batch_tests {
             version,
             CREATED_AT,
         )
-        .expect("test party id must fit inline storage")
     }
 
     #[test]

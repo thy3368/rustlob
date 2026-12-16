@@ -824,8 +824,8 @@ mod tests {
             comon_trade: TradeBase {
                 trade_id: id,
                 symbol: EntitySymbol::new(1, Coin::BTC, Coin::USDT),
-                taker_party: PartyId("10".to_owned()),
-                maker_party: PartyId("20".to_owned()),
+                taker_party: PartyId::new("10").unwrap(),
+                maker_party: PartyId::new("20").unwrap(),
                 taker_order_id: 100,
                 maker_order_id: 200,
                 taker_side: OrderSide::Buy,

@@ -130,7 +130,7 @@ fn entry(lsn: u64, command: SpotBlockCommandV2) -> common_entity::LogEntry<SpotB
 
 fn place_command() -> SpotBlockCommandV2 {
     SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
-        party_id: example_core_use_case::PartyId::from(USER_ID),
+        party_id: example_core_use_case::PartyId::new(USER_ID).expect("valid static party id"),
         order_id: 1,
         symbol: symbol(),
         side: OrderSide::Buy,

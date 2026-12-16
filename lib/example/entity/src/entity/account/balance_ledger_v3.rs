@@ -100,7 +100,7 @@ impl BalanceLedgerV3 {
         }
         Ok(Self {
             entry_id,
-            party_id: balance.party_id().into(),
+            party_id: *balance.party_id(),
             account_id: balance.account_id(),
             coin_idx: balance.coin_idx(),
             amount,
@@ -129,7 +129,7 @@ impl BalanceLedgerV3 {
     }
 
     fn matches_balance_identity(&self, balance: &BalanceV2) -> bool {
-        balance.party_id() == self.party_id.as_ref()
+        balance.party_id() == &self.party_id
             && balance.account_id() == self.account_id
             && balance.coin_idx() == self.coin_idx
     }

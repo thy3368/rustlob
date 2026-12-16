@@ -117,7 +117,7 @@ pub struct OrderBase {
 impl Default for OrderBase {
     fn default() -> Self {
         Self {
-            owner: PartyId("0".to_owned()),
+            owner: PartyId::new("0").expect("valid static party id"),
             order_id: 0,
             symbol: Symbol::new(
                 0,

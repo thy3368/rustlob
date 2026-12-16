@@ -183,7 +183,7 @@ mod allocation_contract_tests {
 
     #[test]
     fn healthy_account_liquidation_returns_no_action_without_allocating() {
-        let owner = PartyId::from("alice");
+        let owner = PartyId::new("alice").expect("valid static party id");
         let balance = BalanceV2::new(
             owner.clone(),
             7,

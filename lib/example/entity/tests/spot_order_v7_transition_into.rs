@@ -98,7 +98,7 @@ fn open_order(tif: OrderTif) -> SpotOrderV7 {
 
 fn base_order(status: SpotOrderStatus, tif: OrderTif) -> OrderBase {
     OrderBase {
-        owner: PartyId("non-empty-owner".to_owned()),
+        owner: PartyId::new("non-empty-owner").unwrap(),
         order_id: 42,
         symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
         side: OrderSide::Buy,

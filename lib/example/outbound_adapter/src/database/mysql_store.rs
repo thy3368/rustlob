@@ -251,7 +251,7 @@ impl MySqlStore {
                         return None;
                     }
                     let order = SpotOrderV7::from_record(OrderBase {
-                        owner: PartyId(account_id),
+                        owner: PartyId::new(&account_id).ok()?,
                         order_id,
                         symbol: Symbol::new(asset, Coin::BTC, Coin::USDT),
                         side,

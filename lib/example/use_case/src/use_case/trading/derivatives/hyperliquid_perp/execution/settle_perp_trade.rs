@@ -218,7 +218,7 @@ fn derive_changes(
         let before = state
             .margin_balances
             .iter()
-            .find(|balance| balance.party_id() == party_id.as_ref())
+            .find(|balance| balance.party_id() == &party_id)
             .cloned()
             .ok_or(SettleHyperliquidPerpTradeError::MarginBalanceNotFound)?;
         let event = if delta.is_sign_positive() {
