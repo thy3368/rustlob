@@ -43,8 +43,6 @@ impl ReplayableEntityChanged for CancelSpotOrderFsmV3Changes {
 pub enum CancelSpotOrderFsmV3Error {
     #[error("order oid must be greater than zero")]
     InvalidOid,
-    #[error("order cloid must not be empty")]
-    EmptyCloid,
     #[error("order lookup does not match the loaded order")]
     OrderLookupMismatch,
     #[error("loaded order owner does not match the command user")]
@@ -77,9 +75,6 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         match &cmd.payload().order_id {
             OrderId::Oid(0) => Err(CancelSpotOrderFsmV3Error::InvalidOid),
-            OrderId::Cloid(cloid) if cloid.trim().is_empty() => {
-                Err(CancelSpotOrderFsmV3Error::EmptyCloid)
-            }
             OrderId::Oid(_) | OrderId::Cloid(_) => Ok(()),
         }
     }
@@ -122,9 +117,9 @@ fn validate_state(
         OrderId::Oid(oid) if *oid != order.order_id => {
             return Err(CancelSpotOrderFsmV3Error::OrderLookupMismatch);
         }
-        OrderId::Cloid(cloid) => match order.cloid.as_deref() {
+        OrderId::Cloid(cloid) => match order.cloid {
             None => return Err(CancelSpotOrderFsmV3Error::OrderCloidMissing),
-            Some(loaded) if loaded != cloid => {
+            Some(loaded) if loaded != *cloid => {
                 return Err(CancelSpotOrderFsmV3Error::OrderLookupMismatch);
             }
             Some(_) => {}

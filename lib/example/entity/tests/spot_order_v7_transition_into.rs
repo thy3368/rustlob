@@ -5,7 +5,7 @@ use example_core_entity::entity::account::coin::Coin;
 use example_core_entity::entity::account::symbol::Symbol;
 use example_core_entity::entity::common::OrderBase;
 use example_core_entity::{
-    OrderGroupRelation, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7,
+    Cloid, OrderGroupRelation, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7,
     SpotOrderV7Command,
 };
 use rust_decimal::Decimal;
@@ -47,7 +47,7 @@ fn all_legal_transitions_reuse_preallocated_entity_and_event_buffers() {
             price: Decimal::from(120),
             size: Decimal::from(12),
             tif: Some(OrderTif::Ioc),
-            cloid: Some("replacement-client-order-id".to_owned()),
+            cloid: Some(Cloid::parse("0x00000000000000000000000000000002").unwrap()),
         },
         6,
     );
@@ -65,7 +65,7 @@ fn run_case(source: SpotOrderV7, payload: SpotOrderV7Command, event_type: u8) {
         3,
         99,
         123,
-        "non-empty-owner".to_owned(),
+        common_entity::PartyId::new("non-empty-owner").unwrap(),
         payload,
     );
     let mut after = source.clone();
@@ -119,7 +119,7 @@ fn base_order(status: SpotOrderStatus, tif: OrderTif) -> OrderBase {
         } else {
             Decimal::from(10)
         },
-        cloid: Some("existing-client-order-id".to_owned()),
+        cloid: Some(Cloid::parse("0x00000000000000000000000000000001").unwrap()),
         created_at: 5,
         updated_at: 6,
         lsn: 10,

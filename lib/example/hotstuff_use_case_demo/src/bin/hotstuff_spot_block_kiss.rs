@@ -35,7 +35,7 @@ use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
 const COMMITTED_RESULT_KEY: &[u8] = b"kiss:spot-block:committed";
 const COMMITTED_RESULT_VALUE: &[u8] = b"place+cancel:canceled";
 const USER_ID: &str = "buyer";
-const CLOID: &str = "kiss-order-1";
+const CLOID: &str = "0x00000000000000000000000000000003";
 
 type DemoResult<T> = Result<T, Box<dyn Error>>;
 
@@ -307,11 +307,11 @@ fn fixed_command() -> SpotBlockCmds {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some(CLOID.to_owned()),
+        cloid: Some(example_core_use_case::Cloid::parse(CLOID).expect("static cloid")),
         fee_bps: 10,
     });
     let cancel = SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd {
-        order_id: OrderId::Cloid(CLOID.to_owned()),
+        order_id: OrderId::cloid(CLOID).expect("static cloid"),
     });
     SpotBlockCmds {
         items: vec![

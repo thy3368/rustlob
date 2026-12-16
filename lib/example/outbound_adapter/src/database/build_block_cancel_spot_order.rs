@@ -67,7 +67,7 @@ impl StateSourceV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
 fn matches_order(order: &SpotOrderV7, order_id: &OrderId) -> bool {
     match order_id {
         OrderId::Oid(oid) => order.order_base().order_id == *oid,
-        OrderId::Cloid(cloid) => order.order_base().cloid.as_deref() == Some(cloid.as_str()),
+        OrderId::Cloid(cloid) => order.order_base().cloid == Some(*cloid),
     }
 }
 

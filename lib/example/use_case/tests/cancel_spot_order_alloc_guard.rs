@@ -13,7 +13,9 @@ use example_core_entity::account::symbol::Symbol;
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::entity::common::PriceType;
 use example_core_entity::entity::common::common_order::OrderBase;
-use example_core_entity::{BalanceV2, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7};
+use example_core_entity::{
+    BalanceV2, Cloid, OrderSide, OrderTif, PartyId, SpotOrderStatus, SpotOrderV7,
+};
 use example_core_use_case::{
     CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Cmd, CancelSpotOrderFsmV3State,
     CancelSpotOrderFsmV3UseCase,
@@ -41,7 +43,7 @@ fn fixture(
     let order = SpotOrderV7::from_record(OrderBase {
         owner: owner.clone(),
         order_id: 42,
-        cloid: cloid.map(str::to_owned),
+        cloid: cloid.map(|value| Cloid::parse(value).unwrap()),
         symbol: Symbol::new(1, Coin::BTC, Coin::USDT),
         side: OrderSide::Buy,
         limit_px: Decimal::from(100),
@@ -57,7 +59,7 @@ fn fixture(
     .expect("测试订单应有效");
     let balance = BalanceV2::new(owner, 7, u64::from(Coin::USDT.index()), 0, frozen, 10, 1);
     let state = CancelSpotOrderFsmV3State { order, balance };
-    let order_id = cloid.map_or(OrderId::Oid(42), |value| OrderId::Cloid(value.to_owned()));
+    let order_id = cloid.map_or(OrderId::Oid(42), |value| OrderId::cloid(value).unwrap());
     let command = LogEntrySequencer::from_metadata_with_topic(
         3,
         4,

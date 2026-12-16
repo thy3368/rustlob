@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
+    FinancialClassification, FourColorArchetype, TrackDiff,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -12,7 +11,7 @@ use crate::entity::common::PartyId;
 
 const BALANCE_LEDGER_V3_ENTITY_TYPE: u8 = 8;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 /// 余额账本记录的生命周期状态。
 pub enum BalanceLedgerV3State {
     /// 尚未记录余额变更前后快照。
@@ -21,7 +20,7 @@ pub enum BalanceLedgerV3State {
     Applied,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 /// 驱动余额账本记录状态迁移的领域事件。
 pub enum BalanceLedgerV3Event {
     /// 记录已经由余额实体完成的原子变更。
@@ -34,7 +33,7 @@ pub enum BalanceLedgerV3Event {
         lsn: u64,
     },
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 /// 余额账本迁移产生的兼容输出。
 pub enum BalanceLedgerV3Output {
     /// 已校验并记录的余额 before/after 快照对。

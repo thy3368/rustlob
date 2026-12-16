@@ -1,18 +1,18 @@
 use std::fmt::{self, Write};
 
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
+    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata, PartyId,
     ReplayFieldChange, ReplayableDomainEvent, TrackDiff,
 };
 use lob_repo_v2::lob::LobOrder;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use smallvec::SmallVec;
 
 use crate::account::coin::{CoinAmount, CoinAmountError};
 use crate::common::PriceType;
-use crate::entity::common::common_order::{Cloid, OrderBase, OrderTrigger, SpotAmountConversionError};
+use crate::entity::common::common_order::{
+    Cloid, OrderBase, OrderTrigger, SpotAmountConversionError,
+};
 use crate::entity::common::order_primitives::{
     OrderGroupRelation, OrderSide, OrderTif, OrderTriggerRole, OrderType, SpotOrderStatus,
 };
@@ -386,7 +386,7 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.tif = source.tif;
     target.trigger = source.trigger;
     target.trigger_px = source.trigger_px;
-    target.group_relation.clone_from(&source.group_relation);
+    target.group_relation = source.group_relation;
     target.is_position_tpsl = source.is_position_tpsl;
     target.reduce_only = source.reduce_only;
     target.status = source.status;
@@ -858,11 +858,11 @@ impl Entity for SpotOrderV7 {
         }
     }
 
-    fn owner_id(&self) -> String {
+    fn owner_id(&self) -> PartyId {
         todo!()
     }
 
-    fn op_id(&self) -> String {
+    fn op_id(&self) -> PartyId {
         todo!()
     }
 

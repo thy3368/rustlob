@@ -4,7 +4,8 @@ pub mod option;
 pub mod transfer;
 
 pub mod common;
-pub use common::{DecimalValueError, FundingRate, FundingRate2};
+pub use common::{DecimalValueError, FundingRate, FundingRate2, OrderId};
+pub use common_entity::{Cloid, CloidError};
 
 pub mod clearinghouse;
 pub use clearinghouse::{ScheduledCancel, ScheduledCancelError};

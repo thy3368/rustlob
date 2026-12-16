@@ -73,7 +73,9 @@ fn run(path: &Path) -> Result<RunOutcome, Box<dyn Error>> {
             size: Decimal::ONE,
             order_type: OrderType::Limit { tif: OrderTif::Gtc },
             relation: OrderGroupRelation::Standalone,
-            cloid: Some(cloid.clone()),
+            cloid: Some(
+                example_core_use_case::Cloid::parse(&cloid).map_err(std::io::Error::other)?,
+            ),
             fee_bps: TAKER_FEE_BPS,
         }),
     );

@@ -238,7 +238,7 @@ pub fn settle_user_funding_batch(
             lsn,
             settled_at,
             0,
-            before.party_id().to_string(),
+            *before.party_id(),
             UserFundingEvent::Settle { settled_at, lsn },
         );
         let mut after = before.clone();
@@ -259,7 +259,7 @@ pub fn settle_user_funding_batch(
             lsn,
             settled_at,
             0,
-            before.party_id().to_string(),
+            *before.party_id(),
             PerpPositionV3Event::FundingAmountSettled {
                 party_id: before.party_id().clone(),
                 coin: before.coin(),
@@ -300,7 +300,7 @@ pub fn settle_user_funding_batch(
             lsn,
             settled_at,
             0,
-            before.party_id().to_string(),
+            *before.party_id(),
             event,
         );
         let mut after = before.clone();
@@ -651,7 +651,7 @@ mod settle_user_funding_batch_tests {
             COMMAND_LSN,
             110,
             0,
-            before_close.party_id().to_string(),
+            *before_close.party_id(),
             BalanceV2Command::Close,
         );
         let mut closed = before_close.clone();

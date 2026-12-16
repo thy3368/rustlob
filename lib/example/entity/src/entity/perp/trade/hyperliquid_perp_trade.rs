@@ -109,7 +109,7 @@ impl HyperliquidPerpTrade {
                 trade.trade_base.version,
                 self.created_at,
                 0,
-                taker.party_id().to_string(),
+                *taker.party_id(),
                 PerpPositionV3Event::TradeFilled {
                     trade: trade.clone(),
                     logical_ts: self.created_at,
@@ -130,7 +130,7 @@ impl HyperliquidPerpTrade {
                 trade.trade_base.version,
                 self.created_at,
                 0,
-                maker.party_id().to_string(),
+                *maker.party_id(),
                 PerpPositionV3Event::TradeFilled {
                     lsn: trade.trade_base.version,
                     trade,

@@ -11,7 +11,7 @@ use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
 };
 
 pub const USER_ID: &str = "buyer";
-pub const CLOID: &str = "raft-order-1";
+pub const CLOID: &str = "0x00000000000000000000000000000001";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpotRaftRequest {
@@ -138,14 +138,14 @@ fn place_command() -> SpotBlockCommandV2 {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some(CLOID.to_owned()),
+        cloid: Some(example_core_entity::Cloid::parse(CLOID).unwrap()),
         fee_bps: 10,
     })
 }
 
 fn cancel_command(cloid: &str) -> SpotBlockCommandV2 {
     SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd {
-        order_id: OrderId::Cloid(cloid.to_owned()),
+        order_id: OrderId::cloid(cloid).unwrap(),
     })
 }
 

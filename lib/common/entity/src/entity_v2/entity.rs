@@ -1,7 +1,7 @@
 use std::fmt::{self, Debug, Write};
 
 use crate::{
-    EntityChangeType, EntityError, EntityFieldChange, LogEntryMetadata, ReplayFieldChange,
+    EntityChangeType, EntityError, EntityFieldChange, LogEntryMetadata, PartyId, ReplayFieldChange,
     ReplayableDomainEvent,
 };
 
@@ -9,7 +9,7 @@ use crate::{
 ///
 /// 该分类只表达领域建模语义，用于标注实体在业务模型里的角色。
 /// 它不参与 replay 事件编码、实体类型码分配，也不承诺持久化格式语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash)]
 pub enum FourColorArchetype {
     /// Moment-Interval：记录一次业务活动、事件或时间区间。主建模的主线
     MomentInterval,
@@ -40,7 +40,7 @@ impl FourColorArchetype {
 ///
 /// 该分类只描述实体状态如何随业务事件演进。
 /// 它独立于四色建模分类，也不参与 replay 事件编码、实体类型码分配或持久化格式语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash)]
 pub enum EntityMutationModel {
     /// 可版本化修改的当前状态实体。
     ///
@@ -76,7 +76,7 @@ impl EntityMutationModel {
 ///
 /// 该分类独立于四色建模、变更模型与聚合角色，只表达实体在账务语义里的职责。
 /// 它不参与 replay 事件编码、实体类型码分配，也不承诺持久化格式语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash)]
 pub enum FinancialClassification {
     /// 尚未分类，作为旧实体和未治理实体的默认值。
     Unclassified,
@@ -104,7 +104,7 @@ impl FinancialClassification {
 ///
 /// 该分类只表达领域建模中的聚合语义，不参与 replay 事件编码、实体类型码分配
 /// 或持久化格式语义。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash)]
 pub enum AggregateRole {
     /// 尚未分类，作为旧实体和未治理实体的默认值。
     Unclassified,
@@ -137,10 +137,10 @@ pub trait Entity: Copy + Debug + Send + Sync + 'static {
     fn entity_id(&self) -> u64;
 
     ///记录owner
-    fn owner_id(&self) -> String;
+    fn owner_id(&self) -> PartyId;
 
     ///数据修改者
-    fn op_id(&self) -> String;
+    fn op_id(&self) -> PartyId;
 
     fn lsn(&self) -> u64;
 

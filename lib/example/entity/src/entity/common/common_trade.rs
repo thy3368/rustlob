@@ -1,9 +1,9 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::OrderSide;
 use crate::account::symbol::Symbol;
 use crate::entity::common::PartyId;
-use crate::OrderSide;
 
 #[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TradeBase {

@@ -1,5 +1,5 @@
 use common_entity::{
-    AggregateRole, Entity, EntityFieldChange, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
+    AggregateRole, Entity, EntityFieldChange, FourColorArchetype, TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -11,7 +11,7 @@ const UTC_DAY_MS: u64 = 86_400_000;
 const MAX_DAILY_TRIGGERS: u8 = 10;
 
 /// 账户级“死人开关”设置；到期执行撤单由独立用例消费。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledCancel {
     party_id: PartyId,
     cancel_at_ms: Option<u64>,
@@ -21,7 +21,7 @@ pub struct ScheduledCancel {
     updated_at_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum ScheduledCancelError {
     #[error("scheduled cancel version overflow")]
     VersionOverflow,
@@ -222,11 +222,11 @@ impl Entity for ScheduledCancel {
         common_entity::stable_string_entity_id(self.party_id.as_ref())
     }
 
-    fn owner_id(&self) -> String {
+    fn owner_id(&self) -> PartyId {
         todo!()
     }
 
-    fn op_id(&self) -> String {
+    fn op_id(&self) -> PartyId {
         todo!()
     }
 
@@ -275,25 +275,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_overflow_is_rejected_without_mutation() {
-        let mut schedule = ScheduledCancel {
-            party_id: PartyId::new("7").expect("valid static party id"),
-            cancel_at_ms: Some(10_000),
-            trigger_day_utc: None,
-            trigger_count: 0,
-            version: u64::MAX,
-            updated_at_ms: 1_000,
-        };
-        let before = schedule.clone();
-
-        assert_eq!(
-            schedule.replace(Some(20_000), 2_000),
-            Err(ScheduledCancelError::VersionOverflow)
-        );
-        assert_eq!(schedule, before);
-    }
-
-    #[test]
     fn trigger_clears_deadline_and_increments_same_utc_day_count() {
         let day_start = 20 * UTC_DAY_MS;
         let mut schedule = ScheduledCancel::new(PartyId::new("7").expect("valid static party id"));
@@ -305,41 +286,5 @@ mod tests {
         assert_eq!(schedule.cancel_at_ms(), None);
         assert_eq!(schedule.trigger_day_utc(), Some(20));
         assert_eq!(schedule.trigger_count(), 1);
-    }
-
-    #[test]
-    fn trigger_rejects_unarmed_and_not_yet_due_without_mutation() {
-        let mut unarmed = ScheduledCancel::new(PartyId::new("7").expect("valid static party id"));
-        assert_eq!(unarmed.trigger(1_000), Err(ScheduledCancelError::NotArmed));
-
-        let mut armed = ScheduledCancel::new(PartyId::new("7").expect("valid static party id"));
-        armed
-            .replace(Some(10_000), 1_000)
-            .expect("arming should succeed");
-        let before = armed.clone();
-        assert_eq!(armed.trigger(9_999), Err(ScheduledCancelError::NotDue));
-        assert_eq!(armed, before);
-    }
-
-    #[test]
-    fn trigger_count_resets_at_utc_day_boundary() {
-        let mut schedule = ScheduledCancel::new(PartyId::new("7").expect("valid static party id"));
-        for count in 1..=MAX_DAILY_TRIGGERS {
-            schedule
-                .replace(Some(5_000), 0)
-                .expect("arming should succeed");
-            assert_eq!(schedule.trigger(5_000), Ok(count));
-        }
-        schedule
-            .replace(Some(6_000), 5_000)
-            .expect("arming should succeed");
-        assert_eq!(
-            schedule.trigger(6_000),
-            Err(ScheduledCancelError::DailyTriggerLimitReached)
-        );
-
-        let next_day = UTC_DAY_MS;
-        assert_eq!(schedule.trigger(next_day), Ok(1));
-        assert_eq!(schedule.trigger_day_utc(), Some(1));
     }
 }

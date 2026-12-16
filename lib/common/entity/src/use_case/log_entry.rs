@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use thiserror::Error;
 
 /// Example entity context 的业务参与方标识。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartyId {
     bytes: [u8; Self::MAX_LEN],
     len: u8,
@@ -20,7 +20,7 @@ impl Default for PartyId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum PartyIdError {
     #[error("party id is {length} bytes, exceeding the maximum of {max} bytes")]
     TooLong { length: usize, max: usize },
@@ -108,7 +108,7 @@ impl<'de> Deserialize<'de> for PartyId {
 }
 
 /// 日志路由、时序与请求上下文组成的不可变技术值对象。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LogEntryMetadata {
     topic: u8,
     partition: u8,
@@ -187,7 +187,7 @@ impl LogEntryMetadata {
 }
 
 /// 真正的时标对象，全序唯一，可回放；内存中的有序日志条目，携带完整负载。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub struct LogEntry<P> {
     metadata: LogEntryMetadata,
     payload: P,

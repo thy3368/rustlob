@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use crate::LobError;
 
 pub type OrderId = u64;
-pub trait LobOrder: Clone + std::fmt::Debug + Send + Sync + 'static {
+pub trait LobOrder: Copy + std::fmt::Debug + Send + Sync + 'static {
     type Side: Copy + Eq;
 
     fn entity_type() -> u8;

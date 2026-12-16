@@ -44,7 +44,7 @@ pub enum SpotTradeV3Command {
 }
 
 /// 现货成交状态迁移错误。
-#[derive(Debug,Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum SpotTradeStateError {
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),

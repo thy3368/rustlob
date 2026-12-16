@@ -103,7 +103,7 @@ mod tests {
             size: Decimal::ONE,
             order_type: OrderType::Limit { tif: OrderTif::Gtc },
             relation: OrderGroupRelation::Standalone,
-            cloid: Some(cloid.to_string()),
+            cloid: Some(example_core_use_case::Cloid::parse(cloid).unwrap()),
             fee_bps: 10,
         })
     }
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn enqueue_spot_block_command_pushes_place_match_to_leader_queue() {
         let queue = Arc::new(Mutex::new(Vec::new()));
-        let command = place_match_command(1, "http-cloid-1");
+        let command = place_match_command(1, "0x00000000000000000000000000000005");
 
         assert!(enqueue_spot_block_command(&queue, command.clone()).is_ok());
 

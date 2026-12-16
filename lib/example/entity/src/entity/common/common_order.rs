@@ -1,96 +1,11 @@
+pub(crate) use common_entity::Cloid;
 use rust_decimal::Decimal;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::account::symbol::Symbol;
 use crate::entity::common::PartyId;
 use crate::{OrderGroupRelation, OrderSide, OrderTif, SpotOrderStatus};
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub struct Cloid([u8; 16]);
-
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("invalid cloid: {0}")]
-pub struct CloidError(pub &'static str);
-
-impl Cloid {
-    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
-        Self(bytes)
-    }
-
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
-    }
-
-    pub fn parse(value: &str) -> Result<Self, CloidError> {
-        let value = value.strip_prefix("0x").ok_or(CloidError("missing 0x prefix"))?;
-        let bytes = value.as_bytes();
-        if bytes.len() != 32 {
-            return Err(CloidError("expected exactly 32 hexadecimal characters"));
-        }
-        let mut out = [0; 16];
-        for (index, pair) in bytes[2..].chunks_exact(2).enumerate() {
-            out[index] = (hex(pair[0])? << 4) | hex(pair[1])?;
-        }
-        Ok(Self(out))
-    }
-}
-
-fn hex(value: u8) -> Result<u8, CloidError> {
-    match value {
-        b'0'..=b'9' => Ok(value - b'0'),
-        b'a'..=b'f' => Ok(value - b'a' + 10),
-        b'A'..=b'F' => Ok(value - b'A' + 10),
-        _ => Err(CloidError("contains a non-hexadecimal character")),
-    }
-}
-
-impl std::fmt::Display for Cloid {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("0x")?;
-        for byte in self.0 { write!(f, "{byte:02x}")?; }
-        Ok(())
-    }
-}
-
-impl AsRef<[u8; 16]> for Cloid {
-    fn as_ref(&self) -> &[u8; 16] { &self.0 }
-}
-
-impl Serialize for Cloid {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer {
-        serializer.serialize_str(&self.to_string())
-    }
-}
-
-impl<'de> Deserialize<'de> for Cloid {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error> where D: Deserializer<'de> {
-        let value = String::deserialize(deserializer)?;
-        Self::parse(&value).map_err(serde::de::Error::custom)
-    }
-}
-
-#[cfg(test)]
-mod cloid_tests {
-    use super::Cloid;
-
-    #[test]
-    fn validates_and_round_trips_hyperliquid_text() {
-        let text = "0x00000000000000000000000000000001";
-        let cloid = Cloid::parse(text).unwrap();
-        assert_eq!(cloid.to_string(), text);
-        assert_eq!(serde_json::to_string(&cloid).unwrap(), format!("\"{text}\""));
-        assert_eq!(serde_json::from_str::<Cloid>(&format!("\"{text}\"")).unwrap(), cloid);
-    }
-
-    #[test]
-    fn rejects_invalid_length_prefix_and_hex() {
-        for text in ["0x01", "1x00000000000000000000000000000001", "0x0000000000000000000000000000000g"] {
-            assert!(Cloid::parse(text).is_err(), "accepted {text}");
-        }
-        assert!(serde_json::from_str::<Cloid>("\"0x01\"").is_err());
-    }
-}
 
 /// 从订单 Decimal 金额转换为整数资产最小单位时的错误。
 #[derive(Debug, Copy, PartialEq, Eq, Error)]

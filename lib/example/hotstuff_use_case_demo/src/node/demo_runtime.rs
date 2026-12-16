@@ -405,7 +405,9 @@ mod tests {
             size: Decimal::ONE,
             order_type: OrderType::Limit { tif: OrderTif::Gtc },
             relation: OrderGroupRelation::Standalone,
-            cloid: Some("chain-1".to_owned()),
+            cloid: Some(
+                example_core_use_case::Cloid::parse("0x00000000000000000000000000000001").unwrap(),
+            ),
             fee_bps: 10,
         });
         let place_block = presequence_commands(1, &[place]).unwrap();
@@ -426,7 +428,7 @@ mod tests {
         );
 
         let cancel = SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd {
-            order_id: OrderId::Cloid("chain-1".to_owned()),
+            order_id: OrderId::cloid("0x00000000000000000000000000000001").unwrap(),
         });
         let cancel_block = presequence_commands(2, &[cancel]).unwrap();
         let cancel_updates = SpotOrderApp::execute(&cancel_block, placed_bytes)

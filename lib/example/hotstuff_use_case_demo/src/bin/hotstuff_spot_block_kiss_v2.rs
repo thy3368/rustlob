@@ -42,7 +42,7 @@ const REPLICA_COUNT: usize = 3;
 const CANONICAL_STATE_KEY: &[u8] = b"kiss:v2:canonical-state";
 const RESULT_KEY_PREFIX: &[u8] = b"kiss:v2:result:";
 const USER_ID: &str = "buyer";
-const CLOID: &str = "kiss-v2-order-1";
+const CLOID: &str = "0x00000000000000000000000000000002";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 type DemoResult<T> = Result<T, Box<dyn Error>>;
@@ -720,14 +720,14 @@ fn place_command() -> SpotBlockCommandV2 {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some(CLOID.to_owned()),
+        cloid: Some(example_core_use_case::Cloid::parse(CLOID).expect("static cloid")),
         fee_bps: 10,
     })
 }
 
 fn cancel_command(cloid: &str) -> SpotBlockCommandV2 {
     SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd {
-        order_id: OrderId::Cloid(cloid.to_owned()),
+        order_id: OrderId::cloid(cloid).expect("static cloid"),
     })
 }
 

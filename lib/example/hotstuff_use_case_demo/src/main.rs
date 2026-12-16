@@ -108,11 +108,13 @@ fn main() -> DemoResult<()> {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some("demo-place-1".to_string()),
+        cloid: Some(example_core_entity::Cloid::parse(
+            "0x00000000000000000000000000000001",
+        )?),
         fee_bps: 10,
     };
     let cancel_command = CancelSpotOrderFsmV3Cmd {
-        order_id: OrderId::Cloid("demo-place-1".to_string()),
+        order_id: OrderId::cloid("0x00000000000000000000000000000001")?,
     };
     request_queues
         .first()

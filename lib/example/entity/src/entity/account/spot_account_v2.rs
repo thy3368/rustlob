@@ -1,7 +1,6 @@
-use common_entity::fsm_v2::Fsm;
 use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
+    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype, PartyId
+    , TrackDiff,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -40,7 +39,7 @@ pub enum SpotAccountEvent {
 }
 
 /// 账户生命周期迁移错误。
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Copy, PartialEq, Eq, Error)]
 pub enum SpotAccountError {
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),
@@ -73,12 +72,12 @@ pub enum SpotAccountError {
 /// 交易账户主档。
 ///
 /// 这是 `Party/Place/Thing + AggregateRoot + VersionedMutable`，不承载币种余额。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, PartialEq, Eq)]
 pub struct SpotAccount {
     account_id: u64,
-    party_id: crate::entity::common::PartyId,
+    party_id: PartyId,
     status: AccountStatus,
-    operator_id: String,
+    operator_id: PartyId,
     lsn: u64,
     command_index: u32,
     created_at: u64,
@@ -91,12 +90,12 @@ impl SpotAccount {
     /// 初始操作者等于 owner，command index 为 `0`，更新时间等于创建时间。
     pub fn new(
         account_id: u64,
-        party_id: crate::entity::common::PartyId,
+        party_id: PartyId,
         status: AccountStatus,
         lsn: u64,
         created_at: u64,
     ) -> Self {
-        let operator_id = party_id.to_string();
+        let operator_id = party_id;
         Self {
             account_id,
             party_id,
@@ -198,7 +197,7 @@ impl TrackDiff for SpotAccount {
             EntityFieldChange::new("account_id", "", self.account_id.to_string()),
             EntityFieldChange::new("party_id", "", self.party_id.to_string()),
             EntityFieldChange::new("status", "", self.status.as_str()),
-            EntityFieldChange::new("operator_id", "", self.operator_id.clone()),
+            EntityFieldChange::new("operator_id", "", self.operator_id()),
             EntityFieldChange::new("created_at", "", self.created_at.to_string()),
             EntityFieldChange::new("updated_at", "", self.updated_at.to_string()),
         ]
@@ -216,8 +215,8 @@ impl TrackDiff for SpotAccount {
         if self.operator_id != other.operator_id {
             changes.push(EntityFieldChange::new(
                 "operator_id",
-                self.operator_id.clone(),
-                other.operator_id.clone(),
+                self.operator_id,
+                other.operator_id,
             ));
         }
         if self.updated_at != other.updated_at {

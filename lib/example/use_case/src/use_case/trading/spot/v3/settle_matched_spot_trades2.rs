@@ -158,7 +158,7 @@ pub struct CancelByCloidAction {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct CancelByCloidTarget {
     pub a: u32,
-    pub cloid: String,
+    pub cloid: example_core_entity::Cloid,
 }
 
 // ============ 其他 Action（骨架） ============
