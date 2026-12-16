@@ -160,3 +160,128 @@ pub enum LiquidationError {
         source: PlaceHyperliquidPerpOrderError,
     },
 }
+
+#[cfg(all(test, feature = "allocation-contract"))]
+mod allocation_contract_tests {
+    use std::collections::BTreeMap;
+    use std::hint::black_box;
+
+    use common_entity::fsm_v2::FsmKernel;
+    use common_entity::harness::alloc_guard;
+    use common_entity::{LogEntrySequencer, UseCaseV3Kernel};
+    use example_core_entity::account::coin::Coin;
+    use example_core_entity::clearinghouse::perp_clearinghouse_state_v3::{
+        CrossPositionInput, PerpClearinghouseStateV3,
+    };
+    use example_core_entity::entity::perp::trade::position_v4::{
+        FillSource, Leverage, MarginMode, PositionEvent, PositionFill, PositionV4,
+    };
+    use example_core_entity::{BalanceV2, PartyId};
+    use rust_decimal::Decimal;
+
+    use super::*;
+
+    #[test]
+    fn healthy_account_liquidation_returns_no_action_without_allocating() {
+        let owner = PartyId::from("alice");
+        let balance = BalanceV2::new(
+            owner.clone(),
+            7,
+            u64::from(Coin::USDC.index()),
+            100_000,
+            0,
+            10,
+            1,
+        );
+        let empty_position = PositionV4::new(
+            1,
+            7,
+            Coin::BTC,
+            Leverage {
+                leverage_type: MarginMode::Cross,
+                value: 5,
+                raw_usd: None,
+            },
+            1,
+        )
+        .expect("position fixture");
+        let fill = LogEntrySequencer::from_metadata_with_topic_at(
+            1,
+            1,
+            0,
+            0,
+            2,
+            0,
+            "alice".to_owned(),
+            PositionEvent::TradeFilled {
+                fill: PositionFill {
+                    signed_quantity: Decimal::ONE,
+                    price: Decimal::from(100),
+                    source: FillSource::Regular,
+                },
+                logical_ts: 0,
+                lsn: 0,
+            },
+        );
+        let mut position = empty_position.clone();
+        empty_position
+            .derive_transition_into_unchecked(
+                fill.metadata(),
+                fill.payload().clone(),
+                &mut position,
+            )
+            .expect("open position fixture");
+        let state = LiquidationState {
+            clearinghouse_state: PerpClearinghouseStateV3::build(
+                balance,
+                vec![CrossPositionInput {
+                    position,
+                    mark_price: Decimal::from(100),
+                    maintenance_margin_rate: Decimal::new(5, 2),
+                }],
+                100,
+            )
+            .expect("clearinghouse fixture"),
+            order_states: BTreeMap::new(),
+        };
+        let command = LogEntrySequencer::from_metadata_with_topic_at(
+            1,
+            2,
+            100,
+            0,
+            200,
+            0,
+            "alice".to_owned(),
+            LiquidationCmd {
+                liquidation_id: "liq-1".to_owned(),
+                mark_prices: BTreeMap::from([("BTC".to_owned(), Decimal::from(100))]),
+                maintenance_margin_rate: Decimal::new(5, 2),
+            },
+        );
+        let mut changed = PlaceOnlySpotOrderV3AfterChanges::NoAction;
+
+        alloc_guard::reset();
+        alloc_guard::enable();
+        let result = PerpLiquidation.compute_state_changed_only_into_unchecked(
+            black_box(&command),
+            black_box(&state),
+            black_box(&mut changed),
+        );
+        let (allocations, bytes) = alloc_guard::snapshot();
+        alloc_guard::disable();
+
+        assert_eq!(
+            allocations, 0,
+            "PerpLiquidation: {allocations} 次分配，新增 {bytes} 字节"
+        );
+        assert_eq!(
+            bytes, 0,
+            "PerpLiquidation: {allocations} 次分配，新增 {bytes} 字节"
+        );
+        result.expect("健康账户不应生成强平错误");
+        assert!(matches!(
+            changed,
+            PlaceOnlySpotOrderV3AfterChanges::NoAction
+        ));
+    }
+}

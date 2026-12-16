@@ -112,6 +112,29 @@ impl<E> UpdatedEntityEvents<E> {
 }
 
 impl<E: Fsm> UpdatedEntityEvents<E> {
+    /// 使用已有日志元数据与预分配 event slot 原地完成一次 FSM 迁移。
+    pub fn transition_from_metadata(
+        &mut self,
+        before: &E,
+        metadata: &LogEntryMetadata,
+        command: E::Command,
+    ) -> Result<(), E::Error> {
+        let event = self
+            .events
+            .get_mut(self.active_event_count)
+            .ok_or_else(|| E::Error::from(EntityError::BufferExhausted))?;
+        let event_type = E::event_type(&command);
+        before.derive_transition_into(metadata, command, &mut self.after)?;
+        self.after
+            .track_update_event_from_into(before, metadata, event)?;
+        event.domain_event_type = event_type;
+        self.active_event_count = self
+            .active_event_count
+            .checked_add(1)
+            .ok_or_else(|| E::Error::from(EntityError::CapacityOverflow))?;
+        Ok(())
+    }
+
     /// 使用下一个预分配 event slot 原地完成一次 FSM 迁移。
     pub fn transition_from(
         &mut self,

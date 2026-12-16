@@ -194,4 +194,35 @@ mod allocation_contract_tests {
         assert_eq!(changed.balance.events()[0].lsn, command.lsn());
         assert_eq!(changed.balance.events()[0].logical_ts, command.logical_ts());
     }
+
+    #[test]
+    fn unfreeze_order_kernel_reports_zero_allocations() {
+        let (use_case, command, state, mut changed) = fixture();
+        use_case.check_command(&command).expect("command 应有效");
+        use_case
+            .validate_state_given(&command, &state)
+            .expect("state 应有效");
+
+        alloc_guard::reset();
+        alloc_guard::enable();
+        let result = common_entity::UseCaseV3Kernel::compute_state_changed_only_into_unchecked(
+            &use_case,
+            black_box(&command),
+            black_box(&state),
+            black_box(&mut changed),
+        );
+        let (allocations, bytes) = alloc_guard::snapshot();
+        alloc_guard::disable();
+
+        assert_eq!(
+            allocations, 0,
+            "UnFreezeSpotOrderV2UseCase: {allocations} 次分配，新增 {bytes} 字节"
+        );
+        assert_eq!(
+            bytes, 0,
+            "UnFreezeSpotOrderV2UseCase: {allocations} 次分配，新增 {bytes} 字节"
+        );
+        result.expect("有效 Pending 订单的 unfreeze 应成功");
+        assert_eq!(changed.balance.after().available(), Decimal::from(50));
+    }
 }

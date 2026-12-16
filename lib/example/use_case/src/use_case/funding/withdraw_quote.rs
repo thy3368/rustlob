@@ -1,6 +1,4 @@
-use common_entity::{
-    LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
-};
+use common_entity::{LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -86,20 +84,15 @@ impl common_entity::UseCaseV3Kernel for WithdrawQuoteUseCase {
         state_changed
             .updated_quote_balance
             .reset_from(&state.quote_balance);
-        let command = LogEntrySequencer::from_metadata_with_topic(
-            0,
-            state.quote_balance.partition(),
-            cmd.lsn(),
-            cmd.logical_ts(),
-            cmd.request_id(),
-            String::new(),
-            BalanceV2Command::DebitAvailable {
-                amount: cmd.amount.into(),
-            },
-        );
         state_changed
             .updated_quote_balance
-            .transition_from(&state.quote_balance, command)
+            .transition_from_metadata(
+                &state.quote_balance,
+                cmd.metadata(),
+                BalanceV2Command::DebitAvailable {
+                    amount: cmd.amount.into(),
+                },
+            )
             .map_err(map_balance_error)
     }
 }
