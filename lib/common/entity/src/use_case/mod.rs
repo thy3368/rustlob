@@ -6,7 +6,6 @@ pub mod request_2_command;
 pub mod log_entry;
 pub mod log_entry_repo;
 pub mod rewal_log_entry_repo;
-pub mod support;
 pub mod use_case_v3;
 
 pub mod function;

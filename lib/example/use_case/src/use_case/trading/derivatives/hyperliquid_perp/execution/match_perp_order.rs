@@ -1,6 +1,5 @@
 use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -55,37 +54,14 @@ pub struct MatchHyperliquidPerpOrderUseCase;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchHyperliquidPerpOrderChanges {
     pub created_trades: Vec<PerpTradeV3>,
-    pub updated_maker_orders: Vec<UpdatedEntityPair<PerpOrderV3>>,
-    pub updated_taker_order: UpdatedEntityPair<PerpOrderV3>,
+    pub updated_maker_orders: Vec<UpdatedEntityEvents<PerpOrderV3>>,
+    pub updated_taker_order: UpdatedEntityEvents<PerpOrderV3>,
     pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
-    }
-}
-
-impl ReplayableChanges for MatchHyperliquidPerpOrderChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = Vec::with_capacity(self.created_trades.len() * 2 + 1);
-        for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.push(trade.track_create_event(metadata)?);
-            events.push(
-                maker
-                    .after
-                    .track_update_event_from(&maker.before, metadata)?,
-            );
-        }
-        events.push(
-            self.updated_taker_order
-                .after
-                .track_update_event_from(&self.updated_taker_order.before, metadata)?,
-        );
-        Ok(events)
     }
 }
 
@@ -150,22 +126,26 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                 .iter()
                 .zip(maker_orders_after)
                 .filter(|(before, after)| *before != after)
-                .map(|(before, after)| UpdatedEntityPair {
-                    before: before.clone(),
-                    after,
+                .map(|(before, after)| {
+                    let event = after.track_update_event_from(before, cmd.metadata())?;
+                    Ok(UpdatedEntityEvents::new(after, vec![event]))
                 })
-                .collect();
+                .collect::<Result<Vec<_>, EntityError>>()?;
+            let taker_event = taker_after.track_update_event_from(&taker_before, cmd.metadata())?;
+            let updated_taker_order = UpdatedEntityEvents::new(taker_after, vec![taker_event]);
+            let mut events = Vec::with_capacity(created_trades.len() * 2 + 1);
+            for (trade, maker) in created_trades.iter().zip(&updated_maker_orders) {
+                events.push(trade.track_create_event(cmd.metadata())?);
+                events.extend(maker.events().iter().cloned());
+            }
+            events.extend(updated_taker_order.events().iter().cloned());
             Ok(MatchHyperliquidPerpOrderChanges {
                 created_trades,
                 updated_maker_orders,
-                updated_taker_order: UpdatedEntityPair {
-                    before: taker_before,
-                    after: taker_after,
-                },
-                events: Vec::new(),
+                updated_taker_order,
+                events,
             })
         })()?;
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

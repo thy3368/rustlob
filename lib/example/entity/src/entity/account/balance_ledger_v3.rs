@@ -2,7 +2,6 @@ use common_entity::fsm_v2::Fsm;
 use common_entity::{
     AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
     FinancialClassification, FourColorArchetype, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -29,7 +28,8 @@ pub enum BalanceLedgerV3Event {
     ///
     /// `applied_at` 和 `lsn` 为兼容字段；执行迁移时以外层 [`LogEntry`] 的元数据为准。
     BalanceApplied {
-        balance_update: UpdatedEntityPair<BalanceV2>,
+        balance_before: BalanceV2,
+        balance_after: BalanceV2,
         applied_at: u64,
         lsn: u64,
     },
@@ -39,7 +39,8 @@ pub enum BalanceLedgerV3Event {
 pub enum BalanceLedgerV3Output {
     /// 已校验并记录的余额 before/after 快照对。
     Applied {
-        balance_update: UpdatedEntityPair<BalanceV2>,
+        balance_before: BalanceV2,
+        balance_after: BalanceV2,
     },
 }
 
@@ -154,7 +155,11 @@ impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
     ) -> Result<(), Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        let BalanceLedgerV3Event::BalanceApplied { balance_update, .. } = command;
+        let BalanceLedgerV3Event::BalanceApplied {
+            balance_before,
+            balance_after,
+            ..
+        } = command;
 
         if self.state()? == BalanceLedgerV3State::Applied {
             return Err(BalanceLedgerV3Error::AlreadyApplied);
@@ -169,12 +174,12 @@ impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
             });
         }
 
-        let before = &balance_update.before;
-        let balance_after = &balance_update.after;
-        if !self.matches_balance_identity(before) || !self.matches_balance_identity(balance_after) {
+        if !self.matches_balance_identity(&balance_before)
+            || !self.matches_balance_identity(&balance_after)
+        {
             return Err(BalanceLedgerV3Error::BalanceIdentityMismatch);
         }
-        if before.position().0 > lsn || balance_after.position().0 != lsn {
+        if balance_before.position().0 > lsn || balance_after.position().0 != lsn {
             return Err(BalanceLedgerV3Error::BalanceVersionMismatch);
         }
         if logical_ts < self.created_at || balance_after.updated_at() != logical_ts {
@@ -182,8 +187,8 @@ impl common_entity::fsm_v2::FsmKernel for BalanceLedgerV3 {
         }
 
         after.clone_from(self);
-        after.before_available = Some(before.available());
-        after.before_frozen = Some(before.frozen());
+        after.before_available = Some(balance_before.available());
+        after.before_frozen = Some(balance_before.frozen());
         after.after_available = Some(balance_after.available());
         after.after_frozen = Some(balance_after.frozen());
         after.version = lsn;

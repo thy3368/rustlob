@@ -1,5 +1,5 @@
 use crate::fsm_v2::Fsm;
-use crate::{EntityError, LogEntry, ReplayableDomainEvent};
+use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, TrackDiff};
 
 /// 调用方在受检窗口外准备、窗口内仅推进有效长度的通用 slot 容器。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +67,10 @@ impl<E> CreatedEntityEvent<E> {
         &self.after
     }
 
+    pub fn after_mut(&mut self) -> &mut E {
+        &mut self.after
+    }
+
     pub fn event(&self) -> &ReplayableDomainEvent {
         &self.event
     }
@@ -118,6 +122,10 @@ impl<E> UpdatedEntityEvents<E> {
         &self.after
     }
 
+    pub fn after_mut(&mut self) -> &mut E {
+        &mut self.after
+    }
+
     pub fn events(&self) -> &[ReplayableDomainEvent] {
         self.events.get(..self.active_event_count).unwrap_or(&[])
     }
@@ -125,6 +133,37 @@ impl<E> UpdatedEntityEvents<E> {
     /// 重置本次计算的提交位置，保留所有事件 slot 及字段容量。
     pub fn reset_events(&mut self) {
         self.active_event_count = 0;
+    }
+
+    /// 复用 after 与事件 slots 开始一次新的计算。
+    pub fn reset_from(&mut self, before: &E)
+    where
+        E: Clone,
+    {
+        self.after.clone_from(before);
+        self.reset_events();
+    }
+
+    /// 将当前 after 相对显式 before 的变化投影到下一个预分配 slot。
+    ///
+    /// 只有投影成功后才提交 active length；失败时该 slot 可被后续计算覆盖复用。
+    pub fn project_update_from(
+        &mut self,
+        before: &E,
+        metadata: &LogEntryMetadata,
+    ) -> Result<(), EntityError>
+    where
+        E: TrackDiff,
+    {
+        let index = self.active_event_count;
+        let event = self
+            .events
+            .get_mut(index)
+            .ok_or(EntityError::BufferExhausted)?;
+        self.after
+            .track_update_event_from_into(before, metadata, event)?;
+        self.active_event_count = index.checked_add(1).ok_or(EntityError::CapacityOverflow)?;
+        Ok(())
     }
 }
 
@@ -150,32 +189,28 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
 
 /// `StateChanged` 按确定业务顺序暴露本次 use case 的全部事件。
 pub trait ReplayableEntityChanged {
-    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
         for event in self.replayable_events() {
             visit(event);
         }
     }
 
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent>;
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+        let mut events = Vec::with_capacity(0);
+        self.for_each_replayable_event(&mut |event| events.push(event));
+        events
+    }
 }
 
 impl<E> ReplayableEntityChanged for CreatedEntityEvent<E> {
-    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
         visit(&self.event);
-    }
-
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        vec![&self.event]
     }
 }
 
 impl<E> ReplayableEntityChanged for UpdatedEntityEvents<E> {
-    fn for_each_replayable_event(&self, visit: &mut dyn FnMut(&ReplayableDomainEvent)) {
+    fn for_each_replayable_event<'a>(&'a self, visit: &mut dyn FnMut(&'a ReplayableDomainEvent)) {
         self.events().iter().for_each(visit);
-    }
-
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.events().iter().collect()
     }
 }
 
@@ -305,5 +340,52 @@ mod tests {
         changes.reset_events();
         assert!(changes.events().is_empty());
         assert_eq!(changes.events[0].field_changes.capacity(), capacity);
+    }
+
+    #[test]
+    fn reset_from_reuses_after_and_event_slots() {
+        let before = TestEntity {
+            value: 5,
+            lsn: 10,
+            command_index: 0,
+        };
+        let mut changes = UpdatedEntityEvents::preallocated(before.clone(), 1, 1);
+        changes
+            .transition_from(
+                &before,
+                LogEntrySequencer::from_metadata_at(20, 1, 30, 0, "owner".into(), 2),
+            )
+            .unwrap();
+        let event_capacity = changes.events[0].field_changes.capacity();
+
+        changes.reset_from(&before);
+
+        assert_eq!(changes.after(), &before);
+        assert!(changes.events().is_empty());
+        assert_eq!(changes.events[0].field_changes.capacity(), event_capacity);
+    }
+
+    #[test]
+    fn failed_projection_does_not_advance_active_length() {
+        let before = TestEntity {
+            value: 5,
+            lsn: 10,
+            command_index: 0,
+        };
+        let after = TestEntity {
+            value: 7,
+            lsn: 20,
+            command_index: 1,
+        };
+        let metadata = LogEntrySequencer::from_metadata_at(20, 1, 30, 0, "owner".into(), 0_u8)
+            .metadata()
+            .clone();
+        let mut changes = UpdatedEntityEvents::preallocated(after, 0, 1);
+
+        assert_eq!(
+            changes.project_update_from(&before, &metadata),
+            Err(EntityError::BufferExhausted)
+        );
+        assert!(changes.events().is_empty());
     }
 }

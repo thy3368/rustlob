@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use common_entity::fsm_v2::Fsm as FsmV2;
 use common_entity::{
-    LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, stable_string_entity_id,
+    LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
+    stable_string_entity_id,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -93,12 +94,12 @@ pub fn settle_hour(
         .collect())
 }
 
-/// 一批资金费结算形成的唯一 before/after 业务真相。
+/// 一批资金费结算形成的最终状态与 authoritative events。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleUserFundingBatchOutput {
-    pub changed_fundings: Vec<UpdatedEntityPair<UserFunding>>,
-    pub changed_positions: Vec<UpdatedEntityPair<PerpPositionV3>>,
-    pub changed_balances: Vec<UpdatedEntityPair<BalanceV2>>,
+    pub changed_fundings: Vec<UpdatedEntityEvents<UserFunding>>,
+    pub changed_positions: Vec<UpdatedEntityEvents<PerpPositionV3>>,
+    pub changed_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
 }
 
 /// 批量资金费结算失败的明确领域原因。
@@ -246,7 +247,7 @@ pub fn settle_user_funding_batch(
         before
             .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
-        changed_fundings.push(UpdatedEntityPair::new(before, after));
+        changed_fundings.push(UpdatedEntityEvents::new(after, vec![event]));
     }
 
     let mut changed_positions = Vec::with_capacity(fundings.len().min(positions.len()));
@@ -275,7 +276,7 @@ pub fn settle_user_funding_batch(
         before
             .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
-        changed_positions.push(UpdatedEntityPair::new(before.clone(), after));
+        changed_positions.push(UpdatedEntityEvents::new(after, vec![event]));
     }
 
     let mut changed_balances = Vec::with_capacity(balances.len());
@@ -310,7 +311,7 @@ pub fn settle_user_funding_batch(
         before
             .transition_into(command, &mut after, &mut replay_event)
             .map_err(|error| map_balance_error(error, before.account_id()))?;
-        changed_balances.push(UpdatedEntityPair::new(before.clone(), after));
+        changed_balances.push(UpdatedEntityEvents::new(after, vec![replay_event]));
     }
 
     Ok(SettleUserFundingBatchOutput {
@@ -469,7 +470,7 @@ mod settle_user_funding_batch_tests {
             output
                 .changed_fundings
                 .iter()
-                .map(|pair| pair.before.funding_id())
+                .map(|change| change.after().funding_id())
                 .collect::<Vec<_>>(),
             vec![20, 10]
         );
@@ -477,20 +478,20 @@ mod settle_user_funding_batch_tests {
             output
                 .changed_fundings
                 .iter()
-                .all(|pair| pair.after.state() == UserFundingState::Settled)
+                .all(|change| change.after().state() == UserFundingState::Settled)
         );
         assert_eq!(output.changed_positions.len(), 1);
         assert_eq!(
-            output.changed_positions[0].after.cum_funding().all_time,
+            output.changed_positions[0].after().cum_funding().all_time,
             Decimal::from(2)
         );
-        assert_eq!(output.changed_positions[0].after.version(), COMMAND_LSN);
+        assert_eq!(output.changed_positions[0].after().version(), COMMAND_LSN);
         assert_eq!(output.changed_balances.len(), 1);
         assert_eq!(
-            output.changed_balances[0].after.available(),
+            output.changed_balances[0].after().available(),
             Decimal::from(12)
         );
-        assert_eq!(output.changed_balances[0].after.version(), COMMAND_LSN);
+        assert_eq!(output.changed_balances[0].after().version(), COMMAND_LSN);
     }
 
     #[test]

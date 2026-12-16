@@ -38,7 +38,6 @@ pub use use_case::log_entry::{LogEntry, LogEntryMetadata};
 pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
-pub use use_case::support::{ReplayableChanges, UpdatedEntityPair};
 pub use use_case::use_case_v3::{UseCaseV3, UseCaseV3Kernel};
 
 /// Error raised while tracking entity state into replayable events.

@@ -221,7 +221,7 @@ impl StateSinkV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancel
         let events = changed.replayable_events();
         let mut state = self.lock()?;
         let mut next = state.clone();
-        let after = &changed.changed_schedule.after;
+        let after = changed.changed_schedule.after();
         next.schedules
             .insert(after.party_id().clone(), after.clone());
         next.persisted_events
@@ -239,20 +239,20 @@ impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInM
         let events = changed.replayable_events();
         let mut state = self.lock()?;
         let mut next = state.clone();
-        let schedule = &changed.changed_schedule.after;
+        let schedule = changed.changed_schedule.after();
         next.schedules
             .insert(schedule.party_id().clone(), schedule.clone());
         for pair in &changed.canceled_spot_orders {
             next.spot_orders
-                .insert(pair.after.entity_id(), pair.after.clone());
+                .insert(pair.after().entity_id(), pair.after().clone());
         }
         for pair in &changed.changed_spot_balances {
             next.balances
-                .insert(pair.after.entity_id(), pair.after.clone());
+                .insert(pair.after().entity_id(), pair.after().clone());
         }
         for pair in &changed.canceled_perp_orders {
             next.perp_orders
-                .insert(pair.after.entity_id(), pair.after.clone());
+                .insert(pair.after().entity_id(), pair.after().clone());
         }
         next.persisted_events
             .extend(events.iter().map(|event| (*event).clone()));

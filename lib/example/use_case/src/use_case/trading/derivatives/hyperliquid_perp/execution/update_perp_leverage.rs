@@ -1,6 +1,5 @@
 use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -44,38 +43,24 @@ pub struct UpdateHyperliquidPerpLeverageUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateHyperliquidPerpLeverageChanges {
-    pub changed_position: UpdatedEntityPair<PerpPositionV3>,
-    pub events: Vec<ReplayableDomainEvent>,
+    pub changed_position: UpdatedEntityEvents<PerpPositionV3>,
 }
 
 impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.events.iter().collect()
+        self.changed_position.events().iter().collect()
     }
 }
 
 impl UpdateHyperliquidPerpLeverageChanges {
     pub fn preallocated(position: PerpPositionV3) -> Self {
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event
-            .field_changes
-            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
         Self {
-            changed_position: UpdatedEntityPair::new(position.clone(), position),
-            events: vec![event],
+            changed_position: UpdatedEntityEvents::preallocated(
+                position,
+                1,
+                PerpPositionV3::MAX_FIELD_CHANGES,
+            ),
         }
-    }
-}
-
-impl ReplayableChanges for UpdateHyperliquidPerpLeverageChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        Ok(vec![self.changed_position.after.track_update_event_from(
-            &self.changed_position.before,
-            metadata,
-        )?])
     }
 }
 
@@ -115,27 +100,23 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
+        state_changed.changed_position.reset_from(&state.position);
         state_changed
             .changed_position
-            .before
-            .clone_from(&state.position);
-        state_changed.events[0].field_changes.clear();
-        crate::support::transition_fsm_with_event(
-            &state.position,
-            LogEntrySequencer::derive_at(
-                cmd,
-                0,
-                PerpPositionV3Event::LeverageUpdated {
-                    leverage: cmd.leverage,
-                    margin_mode: cmd.margin_mode,
-                    logical_ts: cmd.logical_ts(),
-                    lsn: cmd.lsn(),
-                },
-            ),
-            &mut state_changed.changed_position.after,
-            &mut state_changed.events[0],
-        )
-        .map_err(map_position_error)
+            .transition_from(
+                &state.position,
+                LogEntrySequencer::derive_at(
+                    cmd,
+                    0,
+                    PerpPositionV3Event::LeverageUpdated {
+                        leverage: cmd.leverage,
+                        margin_mode: cmd.margin_mode,
+                        logical_ts: cmd.logical_ts(),
+                        lsn: cmd.lsn(),
+                    },
+                ),
+            )
+            .map_err(map_position_error)
     }
 }
 

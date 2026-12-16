@@ -176,7 +176,7 @@ impl StateSinkV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn replay(&mut self, changed: &DepositQuoteChanges) -> Result<(), Self::Error> {
-        let events = changed.events.as_slice();
+        let events = changed.updated_quote_balance.events();
         self.persist_events(events)?;
         self.replay_events(events)?;
         self.publish_events()

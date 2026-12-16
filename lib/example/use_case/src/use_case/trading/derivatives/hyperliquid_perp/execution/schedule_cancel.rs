@@ -1,7 +1,4 @@
-use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCaseV3,
-};
+use common_entity::{EntityError, LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
 use example_core_entity::{PartyId, ScheduledCancel, ScheduledCancelError};
 use thiserror::Error;
 
@@ -23,40 +20,26 @@ pub struct ScheduleHyperliquidCancelState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduleHyperliquidCancelChanges {
-    pub changed_schedule: UpdatedEntityPair<ScheduledCancel>,
+    pub changed_schedule: UpdatedEntityEvents<ScheduledCancel>,
     pub replaced_cancel_at_ms: Option<u64>,
-    events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.events.iter().collect()
+        self.changed_schedule.events().iter().collect()
     }
 }
 
 impl ScheduleHyperliquidCancelChanges {
     pub fn preallocated(schedule: ScheduledCancel) -> Self {
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event
-            .field_changes
-            .reserve(ScheduledCancel::MAX_FIELD_CHANGES);
         Self {
-            changed_schedule: UpdatedEntityPair::new(schedule.clone(), schedule),
+            changed_schedule: UpdatedEntityEvents::preallocated(
+                schedule,
+                1,
+                ScheduledCancel::MAX_FIELD_CHANGES,
+            ),
             replaced_cancel_at_ms: None,
-            events: vec![event],
         }
-    }
-}
-
-impl ReplayableChanges for ScheduleHyperliquidCancelChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        Ok(vec![self.changed_schedule.after.track_update_event_from(
-            &self.changed_schedule.before,
-            metadata,
-        )?])
     }
 }
 
@@ -122,25 +105,15 @@ impl common_entity::UseCaseV3Kernel for ScheduleHyperliquidCancelUseCase {
     ) -> Result<(), Self::Error> {
         state_changed
             .changed_schedule
-            .before
-            .clone_from(&state.scheduled_cancel);
-        state_changed
-            .changed_schedule
-            .after
-            .clone_from(&state.scheduled_cancel);
+            .reset_from(&state.scheduled_cancel);
+        let before = state_changed.changed_schedule.after().clone();
         state_changed.replaced_cancel_at_ms = state_changed
             .changed_schedule
-            .after
+            .after_mut()
             .replace(cmd.cancel_at_ms, cmd.now_ms)?;
-        state_changed.events[0].field_changes.clear();
         state_changed
             .changed_schedule
-            .after
-            .track_update_event_from_into(
-                &state_changed.changed_schedule.before,
-                cmd.metadata(),
-                &mut state_changed.events[0],
-            )?;
+            .project_update_from(&before, cmd.metadata())?;
         Ok(())
     }
 }

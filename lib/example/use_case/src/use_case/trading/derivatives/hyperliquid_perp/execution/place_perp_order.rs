@@ -1,7 +1,4 @@
-use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCaseV3,
-};
+use common_entity::{EntityError, LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -85,30 +82,13 @@ pub struct PlaceHyperliquidPerpOrderUseCase;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceHyperliquidPerpOrderChanges {
     pub created_order: PerpOrderV3,
-    pub updated_margin_balance: Option<UpdatedEntityPair<BalanceV2>>,
+    pub updated_margin_balance: Option<UpdatedEntityEvents<BalanceV2>>,
     pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
-    }
-}
-
-impl ReplayableChanges for PlaceHyperliquidPerpOrderChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = vec![self.created_order.track_create_event(metadata)?];
-        if let Some(balance) = &self.updated_margin_balance {
-            events.push(
-                balance
-                    .after
-                    .track_update_event_from(&balance.before, metadata)?,
-            );
-        }
-        Ok(events)
     }
 }
 
@@ -170,14 +150,19 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
             BalanceV2Command::Freeze { amount },
         )
         .map_err(map_balance_error)?;
-        Some(UpdatedEntityPair { before, after })
+        let event = after.track_update_event_from(&before, cmd.metadata())?;
+        Some(UpdatedEntityEvents::new(after, vec![event]))
     } else {
         None
     };
+    let mut events = vec![created_order.track_create_event(cmd.metadata())?];
+    if let Some(balance) = &updated_margin_balance {
+        events.extend(balance.events().iter().cloned());
+    }
     Ok(PlaceHyperliquidPerpOrderChanges {
         created_order,
         updated_margin_balance,
-        events: Vec::new(),
+        events,
     })
 }
 
@@ -236,9 +221,7 @@ impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let mut changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
-        *state_changed = changed;
+        *state_changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
         Ok(())
     }
 }

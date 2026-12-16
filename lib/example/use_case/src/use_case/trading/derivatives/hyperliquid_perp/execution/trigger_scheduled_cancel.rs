@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
 use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{
@@ -37,10 +36,10 @@ pub trait DueScheduledCancelSource {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerScheduledCancelChanges {
-    pub changed_schedule: UpdatedEntityPair<ScheduledCancel>,
-    pub canceled_spot_orders: Vec<UpdatedEntityPair<SpotOrderV7>>,
-    pub changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>>,
-    pub canceled_perp_orders: Vec<UpdatedEntityPair<PerpOrderV3>>,
+    pub changed_schedule: UpdatedEntityEvents<ScheduledCancel>,
+    pub canceled_spot_orders: Vec<UpdatedEntityEvents<SpotOrderV7>>,
+    pub changed_spot_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
+    pub canceled_perp_orders: Vec<UpdatedEntityEvents<PerpOrderV3>>,
     pub trigger_count_today: u8,
     events: Vec<ReplayableDomainEvent>,
 }
@@ -48,30 +47,6 @@ pub struct TriggerScheduledCancelChanges {
 impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
-    }
-}
-
-impl ReplayableChanges for TriggerScheduledCancelChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = Vec::with_capacity(
-            1 + self.canceled_spot_orders.len()
-                + self.changed_spot_balances.len()
-                + self.canceled_perp_orders.len(),
-        );
-        events.push(self.changed_schedule.to_replayable_event(metadata)?);
-        for pair in &self.canceled_spot_orders {
-            events.push(pair.to_replayable_event(metadata)?);
-        }
-        for pair in &self.changed_spot_balances {
-            events.push(pair.to_replayable_event(metadata)?);
-        }
-        for pair in &self.canceled_perp_orders {
-            events.push(pair.to_replayable_event(metadata)?);
-        }
-        Ok(events)
     }
 }
 
@@ -187,17 +162,21 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                         payment_amount: Decimal::ZERO,
                     },
                 )?;
-                canceled_spot_orders.push(UpdatedEntityPair::new(before.clone(), after));
+                let event = after.track_update_event_from(before, cmd.metadata())?;
+                canceled_spot_orders.push(UpdatedEntityEvents::new(after, vec![event]));
             }
 
-            let changed_spot_balances: Vec<UpdatedEntityPair<BalanceV2>> = state
+            let changed_spot_balances: Vec<UpdatedEntityEvents<BalanceV2>> = state
                 .spot_balances
                 .iter()
                 .cloned()
                 .zip(balances_after)
                 .filter(|(before, after)| before != after)
-                .map(|(before, after)| UpdatedEntityPair::new(before, after))
-                .collect();
+                .map(|(before, after)| {
+                    let event = after.track_update_event_from(&before, cmd.metadata())?;
+                    Ok(UpdatedEntityEvents::new(after, vec![event]))
+                })
+                .collect::<Result<_, EntityError>>()?;
 
             let mut canceled_perp_orders = Vec::with_capacity(state.perp_orders.len());
             for before in &state.perp_orders {
@@ -216,22 +195,36 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                     },
                 );
                 let after = crate::support::transition_fsm(before, command)?;
-                canceled_perp_orders.push(UpdatedEntityPair::new(before.clone(), after));
+                let event = after.track_update_event_from(before, cmd.metadata())?;
+                canceled_perp_orders.push(UpdatedEntityEvents::new(after, vec![event]));
             }
 
-            let mut changed = TriggerScheduledCancelChanges {
-                changed_schedule: UpdatedEntityPair::new(schedule_before, schedule_after),
+            let schedule_event =
+                schedule_after.track_update_event_from(&schedule_before, cmd.metadata())?;
+            let mut events = vec![schedule_event.clone()];
+            for change in &canceled_spot_orders {
+                events.extend(change.events().iter().cloned());
+            }
+            for change in &changed_spot_balances {
+                events.extend(change.events().iter().cloned());
+            }
+            for change in &canceled_perp_orders {
+                events.extend(change.events().iter().cloned());
+            }
+            for (index, event) in events.iter_mut().enumerate() {
+                event.command_index = u32::try_from(index)
+                    .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
+            }
+            let changed_schedule =
+                UpdatedEntityEvents::new(schedule_after, vec![events[0].clone()]);
+            let changed = TriggerScheduledCancelChanges {
+                changed_schedule,
                 canceled_spot_orders,
                 changed_spot_balances,
                 canceled_perp_orders,
                 trigger_count_today,
-                events: Vec::new(),
+                events,
             };
-            changed.events = changed.to_replayable_events(cmd.metadata())?;
-            for (index, event) in changed.events.iter_mut().enumerate() {
-                event.command_index = u32::try_from(index)
-                    .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
-            }
             Ok(changed)
         })()?;
         *state_changed = changed;

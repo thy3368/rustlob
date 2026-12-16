@@ -1,9 +1,6 @@
 use std::collections::HashSet;
 
-use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, ReplayableChanges, ReplayableDomainEvent, TrackDiff,
-    UpdatedEntityPair, UseCaseV3,
-};
+use common_entity::{EntityError, LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -64,37 +61,14 @@ pub struct SettleHyperliquidPerpFundingUseCase;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleHyperliquidPerpFundingChanges {
     pub created_fundings: Vec<UserFunding>,
-    pub changed_positions: Vec<UpdatedEntityPair<PerpPositionV3>>,
-    pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
+    pub changed_positions: Vec<UpdatedEntityEvents<PerpPositionV3>>,
+    pub changed_margin_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
     pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
-    }
-}
-
-impl ReplayableChanges for SettleHyperliquidPerpFundingChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = Vec::with_capacity(
-            self.created_fundings.len()
-                + self.changed_positions.len()
-                + self.changed_margin_balances.len(),
-        );
-        for funding in &self.created_fundings {
-            events.push(funding.track_create_event(metadata)?);
-        }
-        for pair in &self.changed_positions {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
-        }
-        for pair in &self.changed_margin_balances {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
-        }
-        Ok(events)
     }
 }
 
@@ -172,18 +146,32 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
                 cmd.settled_at,
                 cmd.lsn(),
             )?;
+            let created_fundings: Vec<_> = output
+                .changed_fundings
+                .iter()
+                .map(|change| change.after().clone())
+                .collect();
+            let mut events = Vec::with_capacity(
+                output.changed_fundings.len()
+                    + output.changed_positions.len()
+                    + output.changed_balances.len(),
+            );
+            for funding in &created_fundings {
+                events.push(funding.track_create_event(cmd.metadata())?);
+            }
+            for change in &output.changed_positions {
+                events.extend(change.events().iter().cloned());
+            }
+            for change in &output.changed_balances {
+                events.extend(change.events().iter().cloned());
+            }
             Ok(SettleHyperliquidPerpFundingChanges {
-                created_fundings: output
-                    .changed_fundings
-                    .into_iter()
-                    .map(|pair| pair.after)
-                    .collect(),
+                created_fundings,
                 changed_positions: output.changed_positions,
                 changed_margin_balances: output.changed_balances,
-                events: Vec::new(),
+                events,
             })
         })()?;
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
         *state_changed = changed;
         Ok(())
     }

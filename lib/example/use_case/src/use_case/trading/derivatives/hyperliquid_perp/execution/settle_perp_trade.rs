@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
 use common_entity::{
-    EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -56,42 +55,15 @@ pub struct SettleHyperliquidPerpTradeUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleHyperliquidPerpTradeChanges {
-    pub changed_positions: Vec<UpdatedEntityPair<PerpPositionV3>>,
-    pub changed_margin_balances: Vec<UpdatedEntityPair<BalanceV2>>,
-    pub changed_trades: Vec<UpdatedEntityPair<PerpTradeV3>>,
+    pub changed_positions: Vec<UpdatedEntityEvents<PerpPositionV3>>,
+    pub changed_margin_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
+    pub changed_trades: Vec<UpdatedEntityEvents<PerpTradeV3>>,
     pub events: Vec<ReplayableDomainEvent>,
 }
 
 impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpTradeChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
         self.events.iter().collect()
-    }
-}
-
-impl ReplayableChanges for SettleHyperliquidPerpTradeChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        let mut events = Vec::with_capacity(
-            self.changed_positions.len()
-                + self.changed_margin_balances.len()
-                + self.changed_trades.len(),
-        );
-        for pair in &self.changed_positions {
-            if pair.before.version() == 0 && pair.before.is_flat() {
-                events.push(pair.after.track_create_event(metadata)?);
-            } else {
-                events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
-            }
-        }
-        for pair in &self.changed_margin_balances {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
-        }
-        for pair in &self.changed_trades {
-            events.push(pair.after.track_update_event_from(&pair.before, metadata)?);
-        }
-        Ok(events)
     }
 }
 
@@ -141,10 +113,7 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpTradeUseCase {
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged,
     ) -> Result<(), Self::Error> {
-        let mut changed =
-            (|| -> Result<Self::StateChanged, Self::Error> { derive_changes(cmd, state) })()?;
-        changed.events = changed.to_replayable_events(cmd.metadata())?;
-        *state_changed = changed;
+        *state_changed = derive_changes(cmd, state)?;
         Ok(())
     }
 }
@@ -206,7 +175,12 @@ fn derive_changes(
             let closed_pnl = after.realized_pnl() - pnl_before;
             closed_pnls[index] = closed_pnl;
             positions.insert(key, after.clone());
-            changed_positions.push(UpdatedEntityPair { before, after });
+            let event = if before.version() == 0 && before.is_flat() {
+                after.track_create_event(cmd.metadata())?
+            } else {
+                after.track_update_event_from(&before, cmd.metadata())?
+            };
+            changed_positions.push(UpdatedEntityEvents::new(after, vec![event]));
 
             let delta = closed_pnl
                 .checked_sub(fee)
@@ -232,7 +206,8 @@ fn derive_changes(
             },
         );
         let after = crate::support::transition_fsm(&before, command).map_err(map_trade_error)?;
-        changed_trades.push(UpdatedEntityPair { before, after });
+        let event = after.track_update_event_from(&before, cmd.metadata())?;
+        changed_trades.push(UpdatedEntityEvents::new(after, vec![event]));
     }
 
     let mut changed_margin_balances = Vec::with_capacity(balance_deltas.len());
@@ -255,14 +230,27 @@ fn derive_changes(
         };
         let after = transition_balance(&before, cmd.lsn(), cmd.logical_ts(), event)
             .map_err(map_balance_error)?;
-        changed_margin_balances.push(UpdatedEntityPair { before, after });
+        let replay_event = after.track_update_event_from(&before, cmd.metadata())?;
+        changed_margin_balances.push(UpdatedEntityEvents::new(after, vec![replay_event]));
     }
 
+    let mut events = Vec::with_capacity(
+        changed_positions.len() + changed_margin_balances.len() + changed_trades.len(),
+    );
+    for change in &changed_positions {
+        events.extend(change.events().iter().cloned());
+    }
+    for change in &changed_margin_balances {
+        events.extend(change.events().iter().cloned());
+    }
+    for change in &changed_trades {
+        events.extend(change.events().iter().cloned());
+    }
     Ok(SettleHyperliquidPerpTradeChanges {
         changed_positions,
         changed_margin_balances,
         changed_trades,
-        events: Vec::new(),
+        events,
     })
 }
 

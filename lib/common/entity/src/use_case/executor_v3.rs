@@ -1,6 +1,4 @@
-use crate::{
-    LogEntry, LogEntryMetadata, ReplayableDomainEvent, ReplayableEntityChanged, UseCaseV3,
-};
+use crate::{LogEntry, LogEntryMetadata, ReplayableEntityChanged, UseCaseV3};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UseCaseContractError {
@@ -69,8 +67,7 @@ where
     use_case
         .compute_state_changed_only_into(command, &state_given, state_changed)
         .map_err(ExecutionErrorV3::Business)?;
-    let events = state_changed.replayable_events();
-    validate_events(command.metadata(), &events).map_err(ExecutionErrorV3::Contract)?;
+    validate_events(command.metadata(), state_changed).map_err(ExecutionErrorV3::Contract)?;
     sink.replay(state_changed)
         .map_err(ExecutionErrorV3::Replay)?;
     Ok(())
@@ -78,26 +75,38 @@ where
 
 fn validate_events(
     metadata: &LogEntryMetadata,
-    events: &[&ReplayableDomainEvent],
+    state_changed: &impl ReplayableEntityChanged,
 ) -> Result<(), UseCaseContractError> {
-    if events.is_empty() {
-        return Err(UseCaseContractError::EmptyEvents);
-    }
+    let mut event_count = 0usize;
     let mut previous_command_index = None;
-    for (event_index, event) in events.iter().enumerate() {
+    let mut error = None;
+    state_changed.for_each_replayable_event(&mut |event| {
+        if error.is_some() {
+            return;
+        }
+        let event_index = event_count;
+        event_count = event_count.saturating_add(1);
         if event.lsn != metadata.lsn() || event.logical_ts != metadata.logical_ts() {
-            return Err(UseCaseContractError::EventMetadataMismatch {
+            error = Some(UseCaseContractError::EventMetadataMismatch {
                 event_index,
                 expected_lsn: metadata.lsn(),
                 actual_lsn: event.lsn,
                 expected_logical_ts: metadata.logical_ts(),
                 actual_logical_ts: event.logical_ts,
             });
+            return;
         }
         if previous_command_index.is_some_and(|previous| event.command_index <= previous) {
-            return Err(UseCaseContractError::EventPositionOutOfOrder { event_index });
+            error = Some(UseCaseContractError::EventPositionOutOfOrder { event_index });
+            return;
         }
         previous_command_index = Some(event.command_index);
+    });
+    if let Some(error) = error {
+        return Err(error);
+    }
+    if event_count == 0 {
+        return Err(UseCaseContractError::EmptyEvents);
     }
     Ok(())
 }
@@ -105,7 +114,7 @@ fn validate_events(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LogEntrySequencer, ReplayableEntityChanged};
+    use crate::{LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     struct Command {
@@ -118,8 +127,11 @@ mod tests {
     }
 
     impl ReplayableEntityChanged for Changed {
-        fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-            self.events.iter().collect()
+        fn for_each_replayable_event<'a>(
+            &'a self,
+            visit: &mut dyn FnMut(&'a ReplayableDomainEvent),
+        ) {
+            self.events.iter().for_each(visit);
         }
     }
 

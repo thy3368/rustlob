@@ -28,7 +28,7 @@
 //!   - `given_state`: 本批次涉及的 `positions`、对应保证金币种 `margin_balances`、
 //!     `margin_asset_id`、已结算去重集合 `settled_position_ids`、`margin_mode`
 //!   - `changes`: 新建 `HyperliquidPerpFundingSettlement` 列表，并产出受影响 `BalanceV2` 的
-//!     `UpdatedEntityPair`
+//!     `UpdatedEntityEvents`
 //!   - `entity`: `HyperliquidPerpFundingSettlement`、`HyperliquidPerpPosition`、`BalanceV2`
 //!
 //! ## Candidate Future Use Cases

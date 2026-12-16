@@ -1,6 +1,5 @@
 use common_entity::{
-    Entity, EntityError, LogEntry, LogEntryMetadata, LogEntrySequencer, ReplayableChanges,
-    ReplayableDomainEvent, TrackDiff, UpdatedEntityPair, UseCaseV3,
+    LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -28,36 +27,23 @@ pub enum DepositQuoteError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DepositQuoteChanges {
-    pub updated_quote_balance: UpdatedEntityPair<BalanceV2>,
-    pub events: Vec<ReplayableDomainEvent>,
-}
-
-impl ReplayableChanges for DepositQuoteChanges {
-    fn to_replayable_events(
-        &self,
-        metadata: &LogEntryMetadata,
-    ) -> Result<Vec<ReplayableDomainEvent>, EntityError> {
-        Ok(vec![
-            self.updated_quote_balance
-                .after
-                .track_update_event_from(&self.updated_quote_balance.before, metadata)?,
-        ])
-    }
+    pub updated_quote_balance: UpdatedEntityEvents<BalanceV2>,
 }
 
 impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
-        self.events.iter().collect()
+        self.updated_quote_balance.replayable_events()
     }
 }
 
 impl DepositQuoteChanges {
     pub fn preallocated(balance: BalanceV2) -> Self {
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
         Self {
-            updated_quote_balance: UpdatedEntityPair::new(balance.clone(), balance),
-            events: vec![event],
+            updated_quote_balance: UpdatedEntityEvents::preallocated(
+                balance,
+                1,
+                BalanceV2::MAX_FIELD_CHANGES,
+            ),
         }
     }
 }
@@ -95,8 +81,7 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
     ) -> Result<(), Self::Error> {
         state_changed
             .updated_quote_balance
-            .before
-            .clone_from(&state.quote_balance);
+            .reset_from(&state.quote_balance);
         let command = LogEntrySequencer::from_metadata_with_topic(
             0,
             state.quote_balance.partition(),
@@ -108,14 +93,10 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
                 amount: cmd.amount.into(),
             },
         );
-        state_changed.events[0].field_changes.clear();
-        crate::support::transition_fsm_with_event(
-            &state.quote_balance,
-            command,
-            &mut state_changed.updated_quote_balance.after,
-            &mut state_changed.events[0],
-        )
-        .map_err(map_balance_error)
+        state_changed
+            .updated_quote_balance
+            .transition_from(&state.quote_balance, command)
+            .map_err(map_balance_error)
     }
 }
 
