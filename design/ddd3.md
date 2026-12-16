@@ -13,10 +13,10 @@
 - `command_inbound` 和 `event_inbound` 是两类入口，不是业务规则承载层。
 - `event_handler` 是事件入口后的翻译与分发层，不是 use case。
 - IO 被放在 executor/outbound：load、persist、replay、publish。
-- 数据变化必须显性声明：`GivenState`、`Changes`、`UpdatedEntityPair`、`ReplayableChanges` 都是设计本体。
+- 数据变化必须显性声明：`GivenState`、`Changes`、`UpdatedEntityEvents` 与 authoritative events 都是设计本体。
 - 通过 use case 原子计算，避免同一个业务操作被拆成跨节点分布式事务。
 
-本文只讨论 `lib/common/entity` 暴露的 MI use case 路径：`StateMachineV2Unchecked`、`StateMachineOwnedV2Diff`、`StateMachineExecutor`、`StateSource`、`StateSink`、`ReplayableChanges`。
+本文只讨论 `lib/common/entity` 暴露的 use case 路径：`UseCaseV3`、`UpdatedEntityEvents`、`StateSourceV3` 与 `StateSinkV3`。
 
 ## 1. DDD 3.0：从领域建模到原子计算核心
 
@@ -98,7 +98,7 @@ command_inbound -> executor -> outbound.load_given_state
 - `StateDiff`：本次业务动作产生的显式 changes。
 - `compute_state_diff_with_context`：按固定顺序执行 validate、compute after、diff。
 
-`ReplayableChanges` 再要求 changes 能投影成可持久化、可回放事件：
+`StateChanged` 在状态迁移时同步生成可持久化、可回放事件：
 
 ```text
 Command + GivenState
@@ -106,7 +106,7 @@ Command + GivenState
   -> validate_state_given
   -> compute_state_changed_unchecked
   -> StateDiff / Changes
-  -> to_replayable_events
+  -> UpdatedEntityEvents / authoritative events
 ```
 
 原子计算不包含：
@@ -163,7 +163,7 @@ event_inbound -> event_handler -> projection/entity helper -> outbound.publish/u
 check_command
 -> load_given_state
 -> compute_state_diff_with_context
--> to_replayable_events
+-> validate authoritative events
 -> persist
 -> replay
 -> publish
@@ -185,7 +185,7 @@ use case 内允许：
 - `validate_state_given`
 - `compute_state_changed_unchecked`
 - `do_compute_state_diff`
-- `to_replayable_events`
+- 在实体迁移或 use case 计算时生成事件
 - 调用 entity 的业务行为方法
 
 use case 内不允许：
@@ -236,8 +236,8 @@ RustLOB example 里的 use case 不是只返回 `Ok(())`，也不是直接把变
 - `StateGiven` 显性声明 use case 依赖的业务状态。
 - `StateChanged` 显性声明 after truth。
 - `StateDiff` / `Changes` 显性声明本次业务动作产生的数据变化。
-- `UpdatedEntityPair<T>` 显性声明 before/after。
-- `ReplayableChanges` 显性声明 changes 如何投影为事件。
+- `UpdatedEntityEvents<T>` 显性声明最终 after truth 与有序事件。
+- 前态作为计算参数存在，不保存在通用 changes 容器中。
 
 review use case 时可以直接问：
 
@@ -278,7 +278,7 @@ pub type PlaceOnlySpotOrderV2State = ();
 - `PlaceOnlySpotOrderV2AfterChanges`：after truth。
 - `PlaceOnlySpotOrderV2Changes`：最终 diff。
 
-它的 replayable events 来自 `ReplayableChanges`：
+它的 replayable events 在 changes 计算时生成：
 
 ```text
 Single -> created_order.track_create_event()
@@ -337,7 +337,7 @@ NormalTpsl -> parent create event + children create events
 - 如需冻结保证金，生成冻结流水并应用到 margin balance。
 - 返回订单、流水、余额 before/after。
 
-最后 `ReplayableChanges` 把 changes 投影成事件：
+最后 changes 直接携带已经投影完成的事件：
 
 - 订单 create event。
 - 可选余额流水 create event。
@@ -481,7 +481,7 @@ CQRS：
 
 Event Sourcing：
 
-- changes 通过 `to_replayable_events` 显性投影。
+- changes 在状态迁移时同步生成并显式携带事件。
 - outbound 负责 persist/replay/publish。
 - event handler 可以消费 replayable event 做投影或触发后续 use case。
 

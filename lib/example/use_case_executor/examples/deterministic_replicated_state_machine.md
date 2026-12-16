@@ -12,7 +12,7 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
     -> use case 的校验与计算
     -> Changes（业务决定）
     -> 从 command 读取 LogEntryMetadata
-    -> to_replayable_events(metadata)（领域事实投影）
+    -> StateChanged 中已完成投影的有序事件
     -> persist / replay / publish
 ```
 
@@ -26,21 +26,21 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 - `Command` 描述一次业务意图，同时携带 `lsn`、`logical_ts`、请求标识等日志元数据；它是复制和决策的输入，不是执行结果。
 - `GivenState` 是 use case 决策所依赖的 authoritative 前置状态。它由 `StateSource` 装载，可能包含多个实体和上下文，不能用执行器本地缓存的偶然状态替代。
-- `UseCase`（在本框架中由 `StateMachineOwnedV2Diff` 约束）完成命令校验、基于 `GivenState` 的业务校验，并计算本次 case 的结果。
-- `Changes` 是一次业务 case 的领域真相，描述状态从 before 到 after 的变化；`ReplayableChanges` 负责把它稳定投影为事件，不描述数据库写入或消息发送等基础设施副作用。
+- `UseCase`（在本框架中由 `StateMachineOw nedV2Diff` 约束）完成命令校验、基于 `GivenState` 的业务校验，并计算本次 case 的结果。
+- `Changes` 是一次业务 case 的领域真相，直接携带最终 after truth 与已完成投影的有序事件，不描述数据库写入或消息发送等基础设施副作用。
 - `Entity` 维护订单等领域对象的状态、版本和行为，并生成自己的字段变化投影。它决定实体如何演进，不负责选择存储或发布方式。
 - `EntityReplayableEvent` 是 changes 的可重放领域事件，带有实体坐标、`previous_lsn`、字段变化以及稍后绑定的 command 元数据。
 
 边界可以概括为：core 持有业务规则、实体行为以及 changes/event 投影；adapter 将外部请求转换为 command，并通过 `StateSource` / `StateSink` 提供状态加载和副作用端口；infra 实现具体存储、事件重放和发布。`StateMachineExecutor` 是编排器，不是领域规则容器，它固定执行 `check -> load -> compute -> project -> persist -> replay -> publish`：规则在 use case、状态行为在 entity，执行器只负责顺序、元数据绑定和错误阶段映射。
 
-因此，一条业务链可以读作：`Command + GivenState -> UseCase/StateMachineOwnedV2Diff -> Changes/ReplayableChanges -> EntityReplayableEvent -> StateSink`。这条链解释了为什么复制输入是 command，而持久化、重放和发布使用的是由各节点从相同输入独立推导出的领域事实。
+因此，一条业务链可以读作：`Command + GivenState -> UseCase -> StateChanged/UpdatedEntityEvents -> EntityReplayableEvent -> StateSink`。这条链解释了为什么复制输入是 command，而持久化、重放和发布使用的是由各节点从相同输入独立推导出的领域事实。
 
 ## 与低延时架构演进的呼应
 
 本文与同目录的[低延时架构的演进与启示](https://mp.weixin.qq.com/s/Fk0NDOj2cq8wNVaEYnHESQ)在三个层面呼应，但这里讨论的是领域框架及其可选择的部署方式，不是已经测得的延迟收益：
 
 - **关注点分离**：日志接收与定序、领域计算、事件落地各有职责。`StateMachineExecutor` 只编排状态加载、use case/entity 计算及 `StateSink` 的输出顺序；业务规则留在 core 的 use case 和 entity，adapter/infra 承接输入与持久化、重放、发布。
-- **确定性复制**：全序的 `LogEntry<Command>` 固定输入顺序和逻辑时间。若前置状态、规则版本与执行环境也一致，各节点就能本地推导相同的 `Changes`，经 `ReplayableChanges` 投影并绑定日志元数据后得到相同的 `EntityReplayableEvent`。这对应文章所说的“以计算换一致性”，其成立条件见下文。
+- **确定性复制**：全序的 `LogEntry<Command>` 固定输入顺序和逻辑时间。若前置状态、规则版本与执行环境也一致，各节点就能在状态迁移时生成相同的 `Changes` 与 `EntityReplayableEvent`。这对应文章所说的“以计算换一致性”，其成立条件见下文。
 - **通信路径折叠**：`StateSource` / `StateSink` 保留状态加载和输出的逻辑边界。如果部署在同一进程或执行线程，adapter/infra 的实现可以用本地函数调用或内存传递缩短通信路径；这是运行时部署优化，不改变 `StateMachineOwnedV2Diff` 的领域契约，也不自动保证低延迟。
 
 定序器架构的对应关系是：定序器只为原始 command 分配顺序与 `logical_ts`，不执行业务规则；业务状态机在定序之后消费有序日志，独立推进状态并产生输出。概念流程是 `sequencer -> ordered command -> deterministic use case/entity -> changes -> replayable events -> local/persistent/published outputs`。当前示例用 `LogEntrySequencer` 和执行器展示元数据分配与执行顺序；它没有实现独立的共识定序集群、检查点追赶、Active-Active fastest-wins 或故障恢复，也没有集成 Aeron。
@@ -49,11 +49,11 @@ command 表示“下单”等业务意图；有序日志为它分配 `lsn`，所
 
 [`place_only_spot_order_v2.rs`](place_only_spot_order_v2.rs) 构造 `PlaceOnlySpotOrderV2Cmd::Single`，其中订单 ID、价格、数量、方向等均来自 command。`LogEntrySequencer` 在进入执行器前分配 `lsn` 和 `logical_ts`。`check_command` 校验输入，`compute_state_diff` 在给定状态上完成校验与计算；其内部构造待处理订单时，把 `command.lsn()` 传给 `SpotOrderV2.version`，把 `command.logical_ts()` 传给 `created_at` 和 `updated_at`，最后得到 `PlaceOnlySpotOrderV2Changes::Single`。
 
-`changes.to_replayable_events(command.metadata())` 对该订单调用 `track_create_event(metadata)`，直接生成携带 command 路由、LSN、command index 与逻辑时间的 `SpotOrderV2` 创建事件。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
+状态迁移对该订单调用 `track_create_event(metadata)`，直接生成携带 command 路由、LSN、command index 与逻辑时间的 `SpotOrderV2` 创建事件。因此，两个节点收到相同日志条目且使用相同规则时，订单 ID、状态、`version`、字段变化及最终事件元数据一致。示例断言了一个订单、一个创建事件，以及 event 与 command 的 `lsn`、`logical_ts` 相等。此创建事件的 `previous_lsn` 为 `0`，表示没有该实体的前一版本。
 
 ## Normal TPSL：一个 command，多个有序事实
 
-`PlaceOnlySpotOrderV2Cmd::NormalTpsl` 携带父订单和有序的 `children: Vec<_>`。规则先创建父订单，再按输入顺序创建子订单；每个子订单记录 `NormalTpslChild { parent_order_id }`，父订单记录 `NormalTpslParent`。`to_replayable_events(metadata)` 先投影父订单，再依次投影子订单。因此，包含两个子订单的同一 command 产生 **父、子 1、子 2** 三个创建事件；它们共享该 command 的完整 replay metadata，由 `(lsn, entity_type, entity_id)` 区分。执行器检查这组三元组在本次结果中不重复。
+`PlaceOnlySpotOrderV2Cmd::NormalTpsl` 携带父订单和有序的 `children: Vec<_>`。规则先创建父订单，再按输入顺序创建子订单；每个子订单记录 `NormalTpslChild { parent_order_id }`，父订单记录 `NormalTpslParent`。状态迁移按父订单、子订单的顺序同步投影事件。因此，包含两个子订单的同一 command 产生 **父、子 1、子 2** 三个创建事件；它们共享该 command 的完整 replay metadata，由 `(lsn, entity_type, entity_id)` 区分。执行器检查这组三元组在本次结果中不重复。
 
 这里的事件顺序来自 `Vec` 的输入顺序和显式的父先子后投影规则，不能依赖无序集合的迭代顺序。用例测试验证了三个创建事件、父子关系及父事件位于首位。
 
