@@ -1,5 +1,7 @@
 use base_types_v2::Symbol;
-use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3};
+use common_entity::{
+    Entity, EntityVersion, LogEntry, ReplayableDomainEvent, StateSinkV3, StateSourceV3,
+};
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::{OrderSide, SpotOrderV7};
 use example_core_use_case::CancelSpotOrderFsmV3Changes;
@@ -93,6 +95,13 @@ pub enum CancelSpotOrderBuildBlockSinkError {
     Lob(String),
 }
 
+fn previous_order_version(event: &ReplayableDomainEvent) -> EntityVersion {
+    EntityVersion {
+        lsn: event.previous_lsn,
+        command_index: event.previous_command_index,
+    }
+}
+
 impl StateSinkV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
     type Error = CancelSpotOrderBuildBlockSinkError;
 
@@ -133,9 +142,7 @@ impl StateSinkV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
         if found.next().is_some() {
             return Err(CancelSpotOrderBuildBlockSinkError::AmbiguousOrder);
         }
-        if (Entity::lsn(order), Entity::command_index(order))
-            != (order_event.previous_lsn, order_event.previous_command_index)
-        {
+        if order.version() != previous_order_version(order_event) {
             return Err(CancelSpotOrderBuildBlockSinkError::StaleOrderProjection);
         }
 
@@ -162,9 +169,7 @@ impl State4BuildBlock {
             .events()
             .last()
             .ok_or(CancelSpotOrderBuildBlockSinkError::UnexpectedChangeShape)?;
-        if (Entity::lsn(current), Entity::command_index(current))
-            != (order_event.previous_lsn, order_event.previous_command_index)
-        {
+        if current.version() != previous_order_version(order_event) {
             return Err(CancelSpotOrderBuildBlockSinkError::StaleOrderProjection);
         }
 
@@ -213,5 +218,72 @@ impl State4BuildBlock {
             };
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use common_entity::{LogEntryMetadata, TrackDiff, UpdatedEntityEvents};
+    use example_core_entity::account::coin::Coin;
+    use example_core_entity::entity::common::common_order::OrderBase;
+    use example_core_entity::{PartyId, SpotOrderStatus};
+    use lob_repo_v2::imp::lob_btree::LocalLobBtree;
+    use rust_decimal::Decimal;
+
+    use super::*;
+
+    #[test]
+    fn cancel_replay_requires_exact_previous_command() {
+        let owner = PartyId::new("alice").unwrap();
+        let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
+        let key = (owner, symbol);
+        let record = OrderBase {
+            owner,
+            symbol,
+            order_id: 42,
+            lsn: 10,
+            limit_px: Decimal::from(100),
+            size: Decimal::ONE,
+            orig_size: Decimal::ONE,
+            status: SpotOrderStatus::Pending,
+            ..OrderBase::default()
+        };
+        let before = SpotOrderV7::from_record_at(record, 2).unwrap();
+        let after = SpotOrderV7::from_record(OrderBase {
+            status: SpotOrderStatus::Canceled,
+            lsn: 11,
+            ..record
+        })
+        .unwrap();
+        let mut lob = LocalLobBtree::new(symbol);
+        lob.insert_order(before).unwrap();
+        let mut state = State4BuildBlock {
+            next_trade_id: 1,
+            maker_fee_bps: 0,
+            taker_fee_bps: 0,
+            spot_symbol_lob: [(symbol, lob)].into(),
+            user_symbol_orders: [(key, vec![before])].into(),
+            user_symbol_quote_balance: Default::default(),
+            user_symbol_base_balance: Default::default(),
+            user_symbol_trades: Default::default(),
+        };
+        let metadata = LogEntryMetadata::new_at(0, 0, 11, 0, 30, 1, owner);
+        let mut event = after.track_update_event_from(&before, &metadata).unwrap();
+        event.domain_event_type = 7;
+        let changes = |event| CancelSpotOrderFsmV3Changes {
+            order: UpdatedEntityEvents::new(after, vec![event]),
+            balance: None,
+        };
+        let mut stale = event.clone();
+        stale.previous_command_index = 1;
+        let original = state.clone();
+        assert_eq!(
+            StateSinkV3::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(stale)),
+            Err(CancelSpotOrderBuildBlockSinkError::StaleOrderProjection)
+        );
+        assert_eq!(state, original);
+        StateSinkV3::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(event)).unwrap();
+        assert_eq!(state.user_symbol_orders[&key], [after]);
+        assert_eq!(state.spot_symbol_lob[&symbol].order(42), Some(&after));
     }
 }

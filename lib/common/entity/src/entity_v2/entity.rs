@@ -132,6 +132,13 @@ impl AggregateRole {
     }
 }
 
+/// 实体的日志位置。派生排序依次比较日志序号和日志内的命令索引。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EntityVersion {
+    pub lsn: u64,
+    pub command_index: u32,
+}
+
 /// Enhanced entity contract for generating compact replayable entity events.
 pub trait Entity: Copy + Debug + Send + Sync + 'static {
     fn entity_id(&self) -> u64;
@@ -146,6 +153,15 @@ pub trait Entity: Copy + Debug + Send + Sync + 'static {
 
     fn command_index(&self) -> u32 {
         0
+    }
+
+    /// 返回实体最近一次变更的日志位置。
+    #[inline]
+    fn version(&self) -> EntityVersion {
+        EntityVersion {
+            lsn: self.lsn(),
+            command_index: self.command_index(),
+        }
     }
 
     fn created_at(&self) -> u64;
@@ -172,13 +188,9 @@ pub trait Entity: Copy + Debug + Send + Sync + 'static {
 
     /// 返回实体状态随业务事件演进的变更模型。
     ///
-    /// 默认值是 [`EntityMutationModel::VersionedMutable`]，因为当前 [`Entity`] trait
-    /// 内建了 `entity_version`、`diff`、`track_update_event` 和 `track_delete_event`，
-    /// 语义上更接近“同一个实体通过版本递增发生状态变化”。
-    ///
-    /// 该元数据只用于领域模型治理，不改变 `track_create_event`、`track_update_event`
-    /// 或 `track_delete_event` 的运行行为。若实体是成交、流水、审计记录等创建后不应原地修改的
-    /// 业务事实或时点截面，应 override 为 [`EntityMutationModel::AppendOnlyRecord`]。
+    /// 默认值为 [`EntityMutationModel::VersionedMutable`]。成交、流水等创建后不应
+    /// 原地修改的业务事实可声明为 [`EntityMutationModel::AppendOnlyRecord`]。
+    /// 该标记目前仅描述领域语义，不限制 [`TrackDiff`] 提供的创建、更新和删除事件投影。
     /// 实体是否由其他事实派生，由 [`Entity::is_derived`] 独立表达，不属于变更模型。
     #[inline]
     fn mutation_model() -> EntityMutationModel
@@ -264,8 +276,10 @@ pub trait TrackDiff: Entity {
         Ok(build_event::<Self>(
             self,
             metadata,
-            0,
-            0,
+            EntityVersion {
+                lsn: 0,
+                command_index: 0,
+            },
             EntityChangeType::Created,
             self.created_field_changes(),
         ))
@@ -288,8 +302,7 @@ pub trait TrackDiff: Entity {
         Ok(build_event::<Self>(
             self,
             metadata,
-            old_state.lsn(),
-            old_state.command_index(),
+            old_state.version(),
             EntityChangeType::Updated,
             changes,
         ))
@@ -306,8 +319,7 @@ pub trait TrackDiff: Entity {
         Ok(build_event::<Self>(
             self,
             metadata,
-            self.lsn(),
-            self.command_index(),
+            self.version(),
             EntityChangeType::Deleted,
             Vec::new(),
         ))
@@ -329,8 +341,9 @@ pub fn prepare_update_event<T: Entity>(
     event.command_index = metadata.command_index();
     event.entity_id = entity.entity_id();
     event.entity_type = T::entity_type();
-    event.previous_lsn = old_state.lsn();
-    event.previous_command_index = old_state.command_index();
+    let previous = old_state.version();
+    event.previous_lsn = previous.lsn;
+    event.previous_command_index = previous.command_index;
     event.logical_ts = metadata.logical_ts();
     event.change_type = EntityChangeType::Updated.as_tag();
     event.field_changes.clear();
@@ -450,8 +463,7 @@ impl Write for TruncatedValue {
 fn build_event<T: TrackDiff>(
     entity: &T,
     metadata: &LogEntryMetadata,
-    previous_lsn: u64,
-    previous_command_index: u32,
+    previous: EntityVersion,
     change_type: EntityChangeType,
     changes: Vec<EntityFieldChange>,
 ) -> ReplayableDomainEvent {
@@ -459,8 +471,8 @@ fn build_event<T: TrackDiff>(
         metadata.topic(),
         metadata.partition(),
         metadata.logical_ts(),
-        previous_lsn,
-        previous_command_index,
+        previous.lsn,
+        previous.command_index,
         metadata.lsn(),
         metadata.command_index(),
         entity.entity_id(),

@@ -174,3 +174,19 @@ fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
     assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
     assert_eq!(event.logical_ts, 30);
 }
+
+#[test]
+fn projection_preserves_previous_command_within_one_log_entry() {
+    let before = TestEntity { value: 1 };
+    let after = TestEntity { value: 2 };
+    let metadata = LogEntryMetadata::new_at(4, 5, 10, 3, 30, 1, before.owner_id());
+    let mut slot = before.track_create_event(&metadata).unwrap();
+    assert_eq!((slot.previous_lsn, slot.previous_command_index), (0, 0));
+    entity::prepare_update_event(&after, &before, &metadata, &mut slot).unwrap();
+    let update = after.track_update_event_from(&before, &metadata).unwrap();
+    let delete = before.track_delete_event(&metadata).unwrap();
+    for event in [slot, update, delete] {
+        assert_eq!((event.previous_lsn, event.previous_command_index), (10, 2));
+        assert_eq!((event.lsn, event.command_index), (10, 3));
+    }
+}

@@ -25,7 +25,7 @@ pub mod harness;
 
 pub use entity_v2::entity::{
     finish_update_event, prepare_update_event, project_update_event_from_diff, push_replay_debug_change, push_replay_display_change,
-    AggregateRole, Entity, EntityMutationModel, FinancialClassification,
+    AggregateRole, Entity, EntityMutationModel, EntityVersion, FinancialClassification,
     FourColorArchetype, TrackDiff,
 };
 pub use entity_v2::entity_replayable_event::{
