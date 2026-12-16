@@ -196,7 +196,7 @@ impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
         if state.market_symbol != cmd.symbol
             || state.position.party_id() != &cmd.party_id
             || state.position.coin() != cmd.symbol.base
-            || state.margin_balance.party_id() != &cmd.party_id
+            || state.margin_balance.party_id() != cmd.party_id.as_ref()
             || state.margin_balance.coin_idx() != u64::from(cmd.symbol.quote.index())
         {
             return Err(PlaceHyperliquidPerpOrderError::StateMismatch);

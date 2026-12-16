@@ -237,7 +237,7 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
             (&given_state.seller_quote_balance, seller_party, quote_asset),
         ];
         for (balance, party, asset) in balances {
-            if balance.party_id() != party || balance.coin_idx() != asset {
+            if balance.party_id() != party.as_ref() || balance.coin_idx() != asset {
                 return Err(UnFreezeSpotOrderV2Error::BalanceIdentityMismatch);
             }
         }

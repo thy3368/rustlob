@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum StoreError {
     #[error("store unavailable")]
     StoreUnavailable,
+    #[error("invalid persisted balance: {0}")]
+    InvalidBalance(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

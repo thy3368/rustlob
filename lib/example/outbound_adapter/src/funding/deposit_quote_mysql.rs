@@ -7,9 +7,9 @@ use example_core_use_case::{
 use mysql::prelude::Queryable;
 
 use crate::shared::{
-    ACCOUNT_TABLE, DepositQuoteOutboundError, EVENT_TABLE, MySqlStore, event_string_field_mysql,
-    event_u64_field_mysql, map_mysql_error, named_params, optional_string_param,
-    optional_u64_param,
+    ACCOUNT_TABLE, DepositQuoteOutboundError, EVENT_TABLE, MySqlStore, StoreError,
+    event_string_field_mysql, event_u64_field_mysql, map_mysql_error, named_params,
+    optional_string_param, optional_u64_param,
 };
 
 #[derive(Debug, Clone)]
@@ -47,14 +47,15 @@ impl StateSourceV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
 
         Ok(DepositQuoteState {
             quote_balance: BalanceV2::new(
-                account_id.as_str().into(),
+                account_id.as_str(),
                 stable_string_entity_id(account_id.as_str()),
                 stable_string_entity_id("USDT"),
                 available_quote,
                 0,
                 version,
                 0,
-            ),
+            )
+            .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
         })
     }
 }

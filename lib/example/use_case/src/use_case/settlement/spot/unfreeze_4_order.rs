@@ -76,7 +76,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         if given_state.order.status() != SpotOrderStatus::Pending {
             return Err(FreezeSpotOrderV2Error::OrderNotPending);
         }
-        if given_state.balance.party_id() != &order.owner {
+        if given_state.balance.party_id() != order.owner.as_ref() {
             return Err(FreezeSpotOrderV2Error::PartyMismatch);
         }
         let requirement = given_state.order.taker_freeze_amount()?;

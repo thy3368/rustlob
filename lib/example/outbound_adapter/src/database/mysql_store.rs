@@ -188,26 +188,28 @@ impl MySqlStore {
             balances.insert(
                 balance_key(account_numeric_id, stable_string_entity_id("BTC")),
                 BalanceV2::new(
-                    account_id.as_str().into(),
+                    account_id.as_str(),
                     account_numeric_id,
                     stable_string_entity_id("BTC"),
                     available_base,
                     frozen_base,
                     version,
                     0,
-                ),
+                )
+                .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
             );
             balances.insert(
                 balance_key(account_numeric_id, stable_string_entity_id("USDT")),
                 BalanceV2::new(
-                    account_id.as_str().into(),
+                    account_id.as_str(),
                     account_numeric_id,
                     stable_string_entity_id("USDT"),
                     available_quote,
                     frozen_quote,
                     version,
                     0,
-                ),
+                )
+                .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
             );
         }
 

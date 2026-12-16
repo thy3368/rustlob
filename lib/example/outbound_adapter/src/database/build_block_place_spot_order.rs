@@ -531,7 +531,9 @@ fn find_key_for_party(
     let mut keys = state
         .user_symbol_base_balance
         .iter()
-        .filter(|((_, candidate), balance)| *candidate == symbol && balance.party_id() == party)
+        .filter(|((_, candidate), balance)| {
+            *candidate == symbol && balance.party_id() == party.as_ref()
+        })
         .map(|(key, _)| key.clone());
     let key = keys
         .next()

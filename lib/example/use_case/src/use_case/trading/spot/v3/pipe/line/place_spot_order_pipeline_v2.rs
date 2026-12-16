@@ -408,8 +408,8 @@ fn validate_balance_binding(
     let quote = quote_balances
         .get(party_id)
         .ok_or_else(|| invalid(format!("missing quote balance for order {order_id}")))?;
-    if base.party_id() != party_id
-        || quote.party_id() != party_id
+    if base.party_id() != party_id.as_ref()
+        || quote.party_id() != party_id.as_ref()
         || base.coin_idx() != u64::from(symbol.base.index())
         || quote.coin_idx() != u64::from(symbol.quote.index())
         || base.entity_id() == quote.entity_id()

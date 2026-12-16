@@ -1,16 +1,73 @@
 use common_entity::fsm_v2::Fsm;
 use common_entity::{Entity, EntityError, EntityFieldChange, ReplayableDomainEvent, TrackDiff};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use thiserror::Error;
 
-use crate::entity::common::PartyId;
 use crate::support::concat3;
 
 const BALANCE_V2_ENTITY_TYPE: u8 = 12;
+const MAX_PARTY_ID_LEN: usize = 42;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InlinePartyId {
+    bytes: [u8; MAX_PARTY_ID_LEN],
+    len: u8,
+}
+
+impl InlinePartyId {
+    fn new(value: &str) -> Result<Self, BalanceV2Error> {
+        let len = value.len();
+        if len > MAX_PARTY_ID_LEN {
+            return Err(BalanceV2Error::PartyIdTooLong {
+                length: len,
+                max: MAX_PARTY_ID_LEN,
+            });
+        }
+
+        let mut bytes = [0; MAX_PARTY_ID_LEN];
+        bytes[..len].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            len: len as u8,
+        })
+    }
+
+    fn as_str(&self) -> &str {
+        // 仅能通过已验证 UTF-8 的 `str` 构造，且后续不暴露可变字节视图。
+        unsafe { std::str::from_utf8_unchecked(&self.bytes[..usize::from(self.len)]) }
+    }
+}
+
+impl std::fmt::Display for InlinePartyId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for InlinePartyId {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for InlinePartyId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Self::new(&value).map_err(de::Error::custom)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum BalanceV2Error {
+    #[error("party id is {length} bytes, exceeding the maximum of {max} bytes")]
+    PartyIdTooLong { length: usize, max: usize },
     #[error("replay projection failed: {0}")]
     Replay(#[from] EntityError),
     #[error("balance amount must be greater than zero")]
@@ -70,7 +127,7 @@ pub enum BalanceV2Command {
 /// 可变余额实体，同时承载稳定身份、生命周期和 replay 字段。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BalanceV2 {
-    party_id: PartyId,
+    party_id: InlinePartyId,
     account_id: u64,
     coin_idx: u64,
     available: Decimal,
@@ -104,8 +161,8 @@ impl BalanceV2 {
     pub fn total(&self) -> Option<Decimal> {
         self.available.checked_add(self.frozen)
     }
-    pub fn party_id(&self) -> &PartyId {
-        &self.party_id
+    pub fn party_id(&self) -> &str {
+        self.party_id.as_str()
     }
     pub fn account_id(&self) -> u64 {
         self.account_id
@@ -137,21 +194,22 @@ impl BalanceV2 {
 }
 
 impl BalanceV2 {
-    pub fn new<A, F>(
-        party_id: PartyId,
+    pub fn new<P, A, F>(
+        party_id: P,
         account_id: u64,
         coin_idx: u64,
         available: A,
         frozen: F,
         lsn: u64,
         created_at: u64,
-    ) -> Self
+    ) -> Result<Self, BalanceV2Error>
     where
+        P: AsRef<str>,
         A: Into<Decimal>,
         F: Into<Decimal>,
     {
-        Self {
-            party_id,
+        Ok(Self {
+            party_id: InlinePartyId::new(party_id.as_ref())?,
             account_id,
             coin_idx,
             available: available.into(),
@@ -161,7 +219,7 @@ impl BalanceV2 {
             command_index: 0,
             created_at,
             updated_at: created_at,
-        }
+        })
     }
 }
 
@@ -253,9 +311,7 @@ impl common_entity::fsm_v2::FsmKernel for BalanceV2 {
                 (self.available(), self.frozen(), BalanceV2Status::Closed)
             }
         };
-        if after.party_id != self.party_id {
-            after.party_id.clone_from(&self.party_id);
-        }
+        after.party_id = self.party_id;
         after.account_id = self.account_id;
         after.coin_idx = self.coin_idx;
         after.available = available;
@@ -462,5 +518,66 @@ impl Entity for BalanceV2 {
             "available" | "frozen" => 1,
             _ => 0,
         }
+    }
+}
+
+const _: () = assert!(!std::mem::needs_drop::<BalanceV2>());
+
+#[cfg(test)]
+mod inline_party_id_tests {
+    use super::*;
+
+    fn balance(party_id: &str) -> Result<BalanceV2, BalanceV2Error> {
+        BalanceV2::new(party_id, 7, 1, 100, 0, 1, 0)
+    }
+
+    #[test]
+    fn accepts_regular_party_id() {
+        let balance = balance("alice").unwrap();
+        assert_eq!(balance.party_id(), "alice");
+    }
+
+    #[test]
+    fn accepts_42_byte_party_id() {
+        let party_id = "0x0123456789012345678901234567890123456789";
+        let balance = balance(party_id).unwrap();
+        assert_eq!(balance.party_id(), party_id);
+    }
+
+    #[test]
+    fn rejects_party_id_longer_than_42_bytes() {
+        assert_eq!(
+            balance(&"a".repeat(43)).unwrap_err(),
+            BalanceV2Error::PartyIdTooLong {
+                length: 43,
+                max: MAX_PARTY_ID_LEN,
+            }
+        );
+    }
+
+    #[test]
+    fn serde_keeps_party_id_as_string() {
+        let balance = balance("alice").unwrap();
+        let json = serde_json::to_value(&balance).unwrap();
+        assert_eq!(json["party_id"], "alice");
+        assert_eq!(serde_json::from_value::<BalanceV2>(json).unwrap(), balance);
+    }
+
+    #[test]
+    fn serde_rejects_overlong_party_id() {
+        let balance = balance("alice").unwrap();
+        let mut json = serde_json::to_value(balance).unwrap();
+        json["party_id"] = serde_json::Value::String("a".repeat(43));
+        let error = serde_json::from_value::<BalanceV2>(json).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("exceeding the maximum of 42 bytes")
+        );
+    }
+
+    #[test]
+    fn balance_v2_does_not_need_drop() {
+        assert!(!std::mem::needs_drop::<BalanceV2>());
     }
 }

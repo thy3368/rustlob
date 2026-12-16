@@ -242,7 +242,7 @@ fn select_held_balance<'a>(
     };
     let balance = balance
         .ok_or_else(|| error(format!("missing held balance for order {}", facts.order_id)))?;
-    if balance.party_id() != &facts.owner || balance.coin_idx() != expected_coin {
+    if balance.party_id() != facts.owner.as_ref() || balance.coin_idx() != expected_coin {
         return Err(error(format!(
             "held balance owner or coin mismatch for order {}",
             facts.order_id

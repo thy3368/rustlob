@@ -191,7 +191,7 @@ impl StateSourceV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelI
             spot_balances: state
                 .balances
                 .values()
-                .filter(|balance| balance.party_id() == &cmd.party_id)
+                .filter(|balance| balance.party_id() == cmd.party_id.as_ref())
                 .cloned()
                 .collect(),
             perp_orders: state

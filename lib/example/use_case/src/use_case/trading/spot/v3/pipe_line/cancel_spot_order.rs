@@ -140,7 +140,7 @@ fn validate_state(
     if cmd.lsn() <= order.lsn {
         return Err(CancelSpotOrderFsmV3Error::StaleOrder);
     }
-    if state.balance.party_id() != &order.owner {
+    if state.balance.party_id() != order.owner.as_ref() {
         return Err(CancelSpotOrderFsmV3Error::PartyMismatch);
     }
     let held_coin = match order.side {

@@ -172,7 +172,7 @@ pub fn settle_user_funding_batch(
         }
     }
     for (index, balance) in balances.iter().enumerate() {
-        let key = (balance.party_id().clone(), balance.coin_idx());
+        let key = (PartyId::from(balance.party_id()), balance.coin_idx());
         if balance_by_business_key.insert(key.clone(), index).is_some() {
             duplicate_balance_keys.insert(key);
         }
@@ -370,6 +370,7 @@ fn map_balance_error(error: BalanceV2Error, account_id: u64) -> SettleUserFundin
         }
         BalanceV2Error::BalanceClosed => SettleUserFundingBatchError::BalanceClosed { account_id },
         BalanceV2Error::Replay(_)
+        | BalanceV2Error::PartyIdTooLong { .. }
         | BalanceV2Error::InvalidAmount
         | BalanceV2Error::InsufficientFrozenBalance
         | BalanceV2Error::ArithmeticOverflow
@@ -449,6 +450,7 @@ mod settle_user_funding_batch_tests {
             version,
             CREATED_AT,
         )
+        .expect("test party id must fit inline storage")
     }
 
     #[test]
