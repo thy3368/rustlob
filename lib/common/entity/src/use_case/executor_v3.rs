@@ -220,7 +220,7 @@ mod tests {
             3,
             20,
             30,
-            "party".into(),
+            crate::PartyId::new("party").unwrap(),
             Command { fail },
         )
     }

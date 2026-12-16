@@ -1,5 +1,8 @@
 pub use entity_derive::{ActionType, ObjectType, action_type, function};
 
+mod cloid;
+pub use cloid::{Cloid, CloidError};
+
 /// 在编译期拒绝带有 drop glue 的类型。
 #[macro_export]
 macro_rules! assert_no_drop {
@@ -44,7 +47,7 @@ pub use use_case::executor_v3::{
 pub use use_case::function::{
     ComputeView, Function, FunctionExecutor, QueryExecutionError, ReadModelSource,
 };
-pub use use_case::log_entry::{LogEntry, LogEntryMetadata};
+pub use use_case::log_entry::{LogEntry, LogEntryMetadata, PartyId, PartyIdError};
 pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};

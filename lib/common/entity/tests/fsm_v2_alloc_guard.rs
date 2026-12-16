@@ -137,7 +137,7 @@ fn one_hundred_transitions_reuse_arena_and_buffers_without_allocating() {
                 6,
                 30,
                 40,
-                "owner".into(),
+                entity::PartyId::new("owner").unwrap(),
                 Change,
             )
         })

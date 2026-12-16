@@ -52,7 +52,7 @@ mod tests {
             7,
             11,
             17,
-            crate::SYSTEM_USER_ID.to_owned(),
+            crate::PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
             String::from("non-copy payload"),
         );
 

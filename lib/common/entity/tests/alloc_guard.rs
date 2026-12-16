@@ -22,7 +22,7 @@ fn zero_allocation_assertion_preserves_results_and_detects_allocations() {
         11,
         12,
         0,
-        "account-7".into(),
+        entity::PartyId::new("account-7").unwrap(),
         ReserveBalanceCommand {
             account_id: 7,
             amount: 40,

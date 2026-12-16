@@ -123,7 +123,15 @@ mod tests {
 
     #[test]
     fn checked_use_case_hook_rejects_heap_allocation() {
-        let command = LogEntrySequencer::from_metadata_with_topic(0, 0, 1, 0, 0, String::new(), ());
+        let command = LogEntrySequencer::from_metadata_with_topic(
+            0,
+            0,
+            1,
+            0,
+            0,
+            crate::PartyId::default(),
+            (),
+        );
         let mut changed = Changed;
         crate::harness::alloc_guard::reset();
         crate::harness::alloc_guard::enable();

@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use super::log_entry::LogEntry;
 use super::log_entry_repo::LogEntryRepo;
-use crate::LogEntrySequencer;
+use crate::{LogEntrySequencer, PartyId, PartyIdError};
 
 const RECORD_VERSION: u8 = 5;
 const FRAME_HEADER_LEN: usize = 24;
@@ -35,6 +35,8 @@ pub enum RewalLogEntryRepoError {
     Sync(rewal::Error),
     #[error("repository requires reopening after an uncertain write")]
     UncertainWrite,
+    #[error(transparent)]
+    InvalidPartyId(#[from] PartyIdError),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -169,13 +171,14 @@ impl<P: Serialize + DeserializeOwned> LogEntryRepo<P> for RewalLogEntryRepo<P> {
         while result.len() < limit {
             let Some(event) = iterator.next()? else { break };
             let record: StoredRecord<P> = decode_record(&event.payload)?;
+            let party_id = PartyId::new(&record.party_id)?;
             result.push(LogEntrySequencer::from_metadata_with_topic(
                 record.t,
                 record.p,
                 record.lsn,
                 record.logical_ts,
                 record.request_id,
-                record.party_id,
+                party_id,
                 record.payload,
             ));
         }
@@ -258,7 +261,7 @@ mod tests {
             lsn,
             lsn + 100,
             lsn,
-            crate::SYSTEM_USER_ID.to_owned(),
+            PartyId::new(crate::SYSTEM_USER_ID).unwrap(),
             payload.to_owned(),
         )
     }

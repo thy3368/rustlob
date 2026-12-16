@@ -1,6 +1,6 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{LogEntry, LogEntryMetadata};
+use crate::{LogEntry, LogEntryMetadata, PartyId};
 
 pub const SYSTEM_USER_ID: &str = "system";
 
@@ -58,7 +58,7 @@ impl LogEntrySequencer {
         lsn: u64,
         logical_ts: u64,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> LogEntry<P> {
         Self::from_entry_metadata(
@@ -74,7 +74,7 @@ impl LogEntrySequencer {
         command_index: u32,
         logical_ts: u64,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> LogEntry<P> {
         Self::from_entry_metadata(
@@ -90,7 +90,7 @@ impl LogEntrySequencer {
         lsn: u64,
         logical_ts: u64,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> LogEntry<P> {
         Self::from_entry_metadata(
@@ -108,7 +108,7 @@ impl LogEntrySequencer {
         command_index: u32,
         logical_ts: u64,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> LogEntry<P> {
         Self::from_entry_metadata(
@@ -124,7 +124,7 @@ impl LogEntrySequencer {
 
     /// 为子命令复用父日志的元数据，不分配新的序号。
     pub fn derive<P, Q>(parent: &LogEntry<P>, payload: Q) -> LogEntry<Q> {
-        Self::from_entry_metadata(parent.metadata().clone(), payload)
+        Self::from_entry_metadata(*parent.metadata(), payload)
     }
 
     /// 为流水线子命令复用父日志元数据，并显式设置同一 LSN 内序号。
@@ -137,7 +137,7 @@ impl LogEntrySequencer {
                 command_index,
                 parent.logical_ts(),
                 parent.request_id(),
-                parent.party_id().to_owned(),
+                parent.metadata().party_id_value(),
             ),
             payload,
         )
@@ -177,7 +177,7 @@ impl LogEntrySequencer {
     pub fn sequence<P>(
         &mut self,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> Result<LogEntry<P>, LogEntrySequenceError> {
         self.sequence_at(SystemTime::now(), request_id, party_id, payload)
@@ -187,7 +187,7 @@ impl LogEntrySequencer {
         &mut self,
         now: SystemTime,
         request_id: u64,
-        party_id: String,
+        party_id: PartyId,
         payload: P,
     ) -> Result<LogEntry<P>, LogEntrySequenceError> {
         let unix_nanos = now
@@ -224,13 +224,19 @@ mod tests {
         UNIX_EPOCH + Duration::from_nanos(nanos)
     }
 
+    fn party_id(value: &str) -> PartyId {
+        PartyId::new(value).unwrap()
+    }
+
     #[test]
     fn first_and_continuous_allocations_are_ordered() {
         let mut sequencer = LogEntrySequencer::new(None);
         let first = sequencer
-            .sequence_at(at(10), 2, "alice".into(), "a")
+            .sequence_at(at(10), 2, party_id("alice"), "a")
             .unwrap();
-        let second = sequencer.sequence_at(at(10), 4, "bob".into(), "b").unwrap();
+        let second = sequencer
+            .sequence_at(at(10), 4, party_id("bob"), "b")
+            .unwrap();
         assert_eq!((first.lsn(), first.logical_ts()), (1, 10));
         assert_eq!((second.lsn(), second.logical_ts()), (2, 11));
     }
@@ -240,14 +246,14 @@ mod tests {
         let mut sequencer = LogEntrySequencer::new(None);
         assert_eq!(
             sequencer
-                .sequence_at(at(100), 0, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(100), 0, party_id(SYSTEM_USER_ID), ())
                 .unwrap()
                 .logical_ts(),
             100
         );
         assert_eq!(
             sequencer
-                .sequence_at(at(90), 1, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(90), 1, party_id(SYSTEM_USER_ID), ())
                 .unwrap()
                 .logical_ts(),
             101
@@ -258,7 +264,7 @@ mod tests {
     fn recovers_from_last_committed_entry() {
         let mut sequencer = LogEntrySequencer::new(Some((41, 900)));
         let entry = sequencer
-            .sequence_at(at(800), 1, SYSTEM_USER_ID.into(), ())
+            .sequence_at(at(800), 1, party_id(SYSTEM_USER_ID), ())
             .unwrap();
         assert_eq!((entry.lsn(), entry.logical_ts()), (42, 901));
     }
@@ -270,14 +276,14 @@ mod tests {
             sequencer.sequence_at(
                 UNIX_EPOCH - Duration::from_nanos(1),
                 0,
-                SYSTEM_USER_ID.into(),
+                party_id(SYSTEM_USER_ID),
                 ()
             ),
             Err(LogEntrySequenceError::ClockBeforeUnixEpoch)
         );
         assert_eq!(
             sequencer
-                .sequence_at(at(21), 0, SYSTEM_USER_ID.into(), ())
+                .sequence_at(at(21), 0, party_id(SYSTEM_USER_ID), ())
                 .unwrap()
                 .lsn(),
             8
@@ -288,12 +294,12 @@ mod tests {
     fn detects_timestamp_and_lsn_overflow() {
         let mut timestamp = LogEntrySequencer::new(Some((1, u64::MAX)));
         assert_eq!(
-            timestamp.sequence_at(at(0), 0, SYSTEM_USER_ID.into(), ()),
+            timestamp.sequence_at(at(0), 0, party_id(SYSTEM_USER_ID), ()),
             Err(LogEntrySequenceError::LogicalTimestampOverflow)
         );
         let mut lsn = LogEntrySequencer::new(Some((u64::MAX, 0)));
         assert_eq!(
-            lsn.sequence_at(at(0), 0, SYSTEM_USER_ID.into(), ()),
+            lsn.sequence_at(at(0), 0, party_id(SYSTEM_USER_ID), ()),
             Err(LogEntrySequenceError::LsnOverflow)
         );
     }
@@ -301,7 +307,7 @@ mod tests {
     #[test]
     fn existing_metadata_and_derived_entries_do_not_advance_checkpoint() {
         let sequencer = LogEntrySequencer::new(Some((7, 20)));
-        let parent = LogEntrySequencer::from_metadata(42, 123, 4, "alice".into(), "parent");
+        let parent = LogEntrySequencer::from_metadata(42, 123, 4, party_id("alice"), "parent");
         let child = LogEntrySequencer::derive(&parent, String::from("child"));
         assert_eq!(
             (child.lsn(), child.logical_ts(), child.request_id()),
@@ -321,7 +327,7 @@ mod tests {
             3,
             123,
             5,
-            "alice".into(),
+            party_id("alice"),
             "parent",
         );
         let child = LogEntrySequencer::derive_at(&parent, 9, "child");
@@ -334,8 +340,8 @@ mod tests {
 
     #[test]
     fn complete_metadata_constructor_and_into_parts_preserve_context() {
-        let metadata = LogEntryMetadata::new_at(8, 6, 42, 3, 123, 5, "alice".into());
-        let entry = LogEntrySequencer::from_entry_metadata(metadata.clone(), String::from("x"));
+        let metadata = LogEntryMetadata::new_at(8, 6, 42, 3, 123, 5, party_id("alice"));
+        let entry = LogEntrySequencer::from_entry_metadata(metadata, String::from("x"));
 
         assert_eq!(entry.metadata(), &metadata);
         assert_eq!(entry.payload(), "x");
@@ -358,7 +364,7 @@ mod tests {
             7,
             4,
             6,
-            "alice".into(),
+            party_id("alice"),
             "x".to_owned(),
         );
         let round_trip: LogEntry<String> =
