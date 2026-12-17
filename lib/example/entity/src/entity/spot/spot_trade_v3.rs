@@ -180,8 +180,9 @@ impl SpotTradeV3 {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for SpotTradeV3 {
+impl common_entity::fsm_v4::FsmKernelV4 for SpotTradeV3 {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    const MAX_PAYLOAD_BYTES: usize = 0;
     fn write_changes(
         &self,
         after: &Self,
@@ -198,12 +199,11 @@ impl common_entity::fsm_v3::FsmKernel for SpotTradeV3 {
     }
 
     /// 使用 envelope 中的权威位置与逻辑时间纯计算结算后的成交事实。
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let position = (metadata.lsn(), metadata.command_index());
         let logical_ts = metadata.logical_ts();
         match (self.settlement_status, command) {
@@ -214,13 +214,13 @@ impl common_entity::fsm_v3::FsmKernel for SpotTradeV3 {
                         current_lsn: self.lsn,
                     });
                 }
-                after.clone_from(self);
+                let mut after = *self;
                 after.settlement_status = SpotTradeSettlementStatus::Settled;
                 after.comon_trade.version = position.0;
                 after.comon_trade.updated_at = logical_ts;
                 after.lsn = position.0;
                 after.command_index = position.1;
-                Ok(())
+                Ok(after)
             }
             (SpotTradeSettlementStatus::Settled, SpotTradeV3Command::Settle) => {
                 Err(SpotTradeStateError::AlreadySettled)

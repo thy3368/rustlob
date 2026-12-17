@@ -1,3 +1,4 @@
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{LogEntry, LogEntrySequencer, UpdatedEntityEvents};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
@@ -88,7 +89,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
@@ -105,11 +106,9 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
                 amount: requirement.amount(),
             },
         );
-        state_changed.balance.reset_events();
-        state_changed
-            .balance
-            .transition_from(&given_state.balance, command)
-            .map_err(Into::into)
+        let (after, event) = given_state.balance.transition(command, arena)?;
+        state_changed.balance = UpdatedEntityEvents::new(after, [event]);
+        Ok(())
     }
 }
 
@@ -118,7 +117,7 @@ mod allocation_contract_tests {
     use std::hint::black_box;
 
     use common_entity::harness::alloc_guard;
-    use common_entity::{EntityEventV7, ReplayableEntityChanged, UseCaseV3};
+    use common_entity::{ReplayableEntityChanged, UseCaseV3};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;
@@ -129,7 +128,7 @@ mod allocation_contract_tests {
     use super::*;
 
     fn fixture(
-        arena: &common_entity::Bump,
+        _arena: &common_entity::Bump,
     ) -> (
         Freeze4SpotOrderV2UseCase,
         LogEntry<UnFreezeSpotOrderV2Cmd>,
@@ -163,16 +162,15 @@ mod allocation_contract_tests {
             owner,
             UnFreezeSpotOrderV2Cmd { order_id: 42 },
         );
-        let event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         let changed = UnFreezeSpotOrderV2AfterChanges {
-            balance: UpdatedEntityEvents::from_event_slots(state.balance.clone(), [event]),
+            balance: UpdatedEntityEvents::empty(state.balance),
         };
         (Freeze4SpotOrderV2UseCase, command, state, changed)
     }
 
     #[test]
     fn preallocated_state_changed_is_reusable_and_zero_allocation() {
-        let arena = &common_entity::Bump::new();
+        let arena = &common_entity::Bump::with_capacity(8192);
         let (use_case, command, state, mut changed) = fixture(arena);
         use_case.check_command(&command).expect("command 应有效");
         use_case
@@ -201,7 +199,7 @@ mod allocation_contract_tests {
 
     #[test]
     fn unfreeze_order_kernel_reports_zero_allocations() {
-        let arena = &common_entity::Bump::new();
+        let arena = &common_entity::Bump::with_capacity(8192);
         let (use_case, command, state, mut changed) = fixture(arena);
         use_case.check_command(&command).expect("command 应有效");
         use_case

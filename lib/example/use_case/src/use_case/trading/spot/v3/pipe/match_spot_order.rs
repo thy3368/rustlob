@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, EntityEventV7, LogEntryMetadata, LogEntrySequencer,
     ReplayableDomainEventV7, ReplayableEntityChanged, UpdatedEntityEvents,
@@ -309,9 +310,7 @@ fn transition_order<'a>(
         common_entity::PartyId::default(),
         command,
     );
-    let mut after = before.clone();
-    let mut event = common_entity::ReplayableDomainEventV7::slot(arena, SpotOrderV7::FIELD_COUNT);
-    crate::support::transition_fsm_with_event(before, command, &mut after, &mut event)?;
+    let (after, event) = before.transition(command, arena)?;
     Ok(UpdatedEntityEvents::new(after, [event]))
 }
 

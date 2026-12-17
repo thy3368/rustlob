@@ -174,8 +174,10 @@ impl BalanceV2 {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for BalanceV2 {
+impl common_entity::fsm_v4::FsmKernelV4 for BalanceV2 {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    // 可用和冻结余额。V7 的 u128 以 16 字节载荷编码。
+    const MAX_PAYLOAD_BYTES: usize = 4 * size_of::<u128>();
     fn write_changes(
         &self,
         after: &Self,
@@ -187,12 +189,11 @@ impl common_entity::fsm_v3::FsmKernel for BalanceV2 {
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
 
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let position = (metadata.lsn(), metadata.command_index());
         let logical_ts = metadata.logical_ts();
         if self.status() == BalanceV2Status::Closed {
@@ -271,17 +272,14 @@ impl common_entity::fsm_v3::FsmKernel for BalanceV2 {
                 (self.available(), self.frozen(), BalanceV2Status::Closed)
             }
         };
-        after.party_id = self.party_id;
-        after.account_id = self.account_id;
-        after.coin_idx = self.coin_idx;
+        let mut after = *self;
         after.available = available;
         after.frozen = frozen;
         after.status = status;
         after.lsn = position.0;
         after.command_index = position.1;
-        after.created_at = self.created_at;
         after.updated_at = logical_ts;
-        Ok(())
+        Ok(after)
     }
 
     fn event_type(command: &Self::Command) -> u8 {

@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    Entity, EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
+    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
@@ -219,10 +220,8 @@ fn transition_trades<'a>(
             trade.comon_trade.taker_party,
             SpotTradeV3Command::Settle,
         );
-        let mut after = trade.clone();
-        let mut event =
-            common_entity::ReplayableDomainEventV7::slot(arena, SpotTradeV3::FIELD_COUNT);
-        crate::support::transition_fsm_with_event(trade, command, &mut after, &mut event)
+        let (after, event) = trade
+            .transition(command, arena)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(
             after,
@@ -258,9 +257,8 @@ fn transition_balances<'a>(
             *balance.party_id(),
             command,
         );
-        let mut after = balance.clone();
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        crate::support::transition_fsm_with_event(&balance, command, &mut after, &mut event)
+        let (after, event) = balance
+            .transition(command, arena)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after, [event]));
     }

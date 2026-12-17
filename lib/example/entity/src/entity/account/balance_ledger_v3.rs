@@ -147,8 +147,10 @@ impl BalanceLedgerV3 {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for BalanceLedgerV3 {
+impl common_entity::fsm_v4::FsmKernelV4 for BalanceLedgerV3 {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    // 四个未记账的空值只写入新金额。V7 的 u128 以 16 字节载荷编码。
+    const MAX_PAYLOAD_BYTES: usize = 4 * size_of::<u128>();
     fn write_changes(
         &self,
         after: &Self,
@@ -164,12 +166,11 @@ impl common_entity::fsm_v3::FsmKernel for BalanceLedgerV3 {
     ///
     /// 仅允许 `Pending -> Applied`。所有校验均在 clone 上一次性提交前完成，失败不会改变原实体；
     /// ledger 只记录余额事实，不负责把变更应用到余额实体。
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         command: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
         let BalanceLedgerV3Event::BalanceApplied {
@@ -203,14 +204,14 @@ impl common_entity::fsm_v3::FsmKernel for BalanceLedgerV3 {
             return Err(BalanceLedgerV3Error::TimeWentBackwards);
         }
 
-        after.clone_from(self);
+        let mut after = *self;
         after.before_available = Some(balance_before.available());
         after.before_frozen = Some(balance_before.frozen());
         after.after_available = Some(balance_after.available());
         after.after_frozen = Some(balance_after.frozen());
         after.version = lsn;
         after.updated_at = logical_ts;
-        Ok(())
+        Ok(after)
     }
 
     fn event_type(_: &Self::Command) -> u8 {

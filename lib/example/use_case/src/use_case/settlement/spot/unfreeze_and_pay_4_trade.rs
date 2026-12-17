@@ -1,4 +1,5 @@
-use common_entity::{EntityEventV7, LogEntry, LogEntrySequencer, UpdatedEntityEvents};
+use common_entity::fsm_v4::FsmV4;
+use common_entity::{LogEntry, LogEntrySequencer, UpdatedEntityEvents};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -124,35 +125,13 @@ impl<'a> common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChan
 }
 
 impl<'a> UnFreezeSpotOrderV2AfterChanges<'a> {
-    pub fn preallocated(arena: &'a common_entity::Bump, state: &UnFreezeSpotOrderV2State) -> Self {
-        let trade_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, SpotTradeV3::FIELD_COUNT);
-        let buyer_base_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        let buyer_quote_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        let seller_base_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        let seller_quote_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
+    pub fn preallocated(_arena: &'a common_entity::Bump, state: &UnFreezeSpotOrderV2State) -> Self {
         Self {
-            trade: UpdatedEntityEvents::from_event_slots(state.trade.clone(), [trade_event]),
-            buyer_base_balance: UpdatedEntityEvents::from_event_slots(
-                state.buyer_base_balance.clone(),
-                [buyer_base_event],
-            ),
-            buyer_quote_balance: UpdatedEntityEvents::from_event_slots(
-                state.buyer_quote_balance.clone(),
-                [buyer_quote_event],
-            ),
-            seller_base_balance: UpdatedEntityEvents::from_event_slots(
-                state.seller_base_balance.clone(),
-                [seller_base_event],
-            ),
-            seller_quote_balance: UpdatedEntityEvents::from_event_slots(
-                state.seller_quote_balance.clone(),
-                [seller_quote_event],
-            ),
+            trade: UpdatedEntityEvents::empty(state.trade),
+            buyer_base_balance: UpdatedEntityEvents::empty(state.buyer_base_balance),
+            buyer_quote_balance: UpdatedEntityEvents::empty(state.buyer_quote_balance),
+            seller_base_balance: UpdatedEntityEvents::empty(state.seller_base_balance),
+            seller_quote_balance: UpdatedEntityEvents::empty(state.seller_quote_balance),
         }
     }
 }
@@ -253,34 +232,27 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         let amounts = given_state.trade.settlement_amounts()?;
-        state_changed.trade.reset_events();
-        state_changed.buyer_base_balance.reset_events();
-        state_changed.buyer_quote_balance.reset_events();
-        state_changed.seller_base_balance.reset_events();
-        state_changed.seller_quote_balance.reset_events();
-
-        state_changed
+        let command = LogEntrySequencer::from_metadata_at(
+            cmd.lsn(),
+            0,
+            cmd.logical_ts(),
+            cmd.request_id(),
+            common_entity::PartyId::default(),
+            SpotTradeV3Command::Settle,
+        );
+        let (after, event) = given_state
             .trade
-            .transition_from(
-                &given_state.trade,
-                LogEntrySequencer::from_metadata_at(
-                    cmd.lsn(),
-                    0,
-                    cmd.logical_ts(),
-                    cmd.request_id(),
-                    common_entity::PartyId::default(),
-                    SpotTradeV3Command::Settle,
-                ),
-            )
+            .transition(command, arena)
             .map_err(|_| UnFreezeSpotOrderV2Error::DuplicateSettlement)?;
-        transition_balance_into(
-            &mut state_changed.buyer_base_balance,
+        let trade = UpdatedEntityEvents::new(after, [event]);
+        let buyer_base_balance = settle_balance(
+            arena,
             &given_state.buyer_base_balance,
             cmd,
             1,
@@ -288,8 +260,8 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                 amount: amounts.base_amount,
             },
         )?;
-        transition_balance_into(
-            &mut state_changed.buyer_quote_balance,
+        let buyer_quote_balance = settle_balance(
+            arena,
             &given_state.buyer_quote_balance,
             cmd,
             2,
@@ -297,8 +269,8 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                 amount: amounts.buyer_quote_payment,
             },
         )?;
-        transition_balance_into(
-            &mut state_changed.seller_base_balance,
+        let seller_base_balance = settle_balance(
+            arena,
             &given_state.seller_base_balance,
             cmd,
             3,
@@ -306,8 +278,8 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                 amount: amounts.base_amount,
             },
         )?;
-        transition_balance_into(
-            &mut state_changed.seller_quote_balance,
+        let seller_quote_balance = settle_balance(
+            arena,
             &given_state.seller_quote_balance,
             cmd,
             4,
@@ -315,28 +287,32 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                 amount: amounts.seller_quote_receipt,
             },
         )?;
+        *state_changed = UnFreezeSpotOrderV2AfterChanges {
+            trade,
+            buyer_base_balance,
+            buyer_quote_balance,
+            seller_base_balance,
+            seller_quote_balance,
+        };
         Ok(())
     }
 }
 
-fn transition_balance_into(
-    target: &mut UpdatedEntityEvents<BalanceV2>,
+fn settle_balance<'a>(
+    arena: &'a common_entity::Bump,
     before: &BalanceV2,
     cmd: &LogEntry<UnFreezeSpotOrderV2Cmd>,
     command_index: u32,
     command: BalanceV2Command,
-) -> Result<(), UnFreezeSpotOrderV2Error> {
-    target
-        .transition_from(
-            before,
-            LogEntrySequencer::from_metadata_at(
-                cmd.lsn(),
-                command_index,
-                cmd.logical_ts(),
-                cmd.request_id(),
-                common_entity::PartyId::default(),
-                command,
-            ),
-        )
-        .map_err(Into::into)
+) -> Result<UpdatedEntityEvents<'a, BalanceV2>, UnFreezeSpotOrderV2Error> {
+    let command = LogEntrySequencer::from_metadata_at(
+        cmd.lsn(),
+        command_index,
+        cmd.logical_ts(),
+        cmd.request_id(),
+        common_entity::PartyId::default(),
+        command,
+    );
+    let (after, event) = before.transition(command, arena)?;
+    Ok(UpdatedEntityEvents::new(after, [event]))
 }

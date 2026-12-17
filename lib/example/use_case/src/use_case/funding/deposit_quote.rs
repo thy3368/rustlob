@@ -1,4 +1,5 @@
-use common_entity::{EntityEventV7, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
+use common_entity::fsm_v4::FsmV4;
+use common_entity::{LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -35,10 +36,9 @@ impl<'a> common_entity::ReplayableEntityChanged for DepositQuoteChanges<'a> {
 }
 
 impl<'a> DepositQuoteChanges<'a> {
-    pub fn preallocated(arena: &'a common_entity::Bump, balance: BalanceV2) -> Self {
-        let event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
+    pub fn preallocated(_arena: &'a common_entity::Bump, balance: BalanceV2) -> Self {
         Self {
-            updated_quote_balance: UpdatedEntityEvents::from_event_slots(balance, [event]),
+            updated_quote_balance: UpdatedEntityEvents::empty(balance),
         }
     }
 }
@@ -70,24 +70,23 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        state_changed
-            .updated_quote_balance
-            .reset_from(&state.quote_balance);
-        state_changed
-            .updated_quote_balance
-            .transition_from_metadata(
-                &state.quote_balance,
-                cmd.metadata(),
-                BalanceV2Command::CreditAvailable {
-                    amount: cmd.amount.into(),
-                },
-            )
-            .map_err(map_balance_error)
+        let command = common_entity::LogEntrySequencer::derive(
+            cmd,
+            BalanceV2Command::CreditAvailable {
+                amount: cmd.amount.into(),
+            },
+        );
+        let (after, event) = state
+            .quote_balance
+            .transition(command, arena)
+            .map_err(map_balance_error)?;
+        state_changed.updated_quote_balance = UpdatedEntityEvents::new(after, [event]);
+        Ok(())
     }
 }
 

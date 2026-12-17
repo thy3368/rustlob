@@ -144,8 +144,9 @@ impl SpotAccount {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for SpotAccount {
+impl common_entity::fsm_v4::FsmKernelV4 for SpotAccount {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    const MAX_PAYLOAD_BYTES: usize = 2 * common_entity::PartyId::MAX_LEN;
     fn write_changes(
         &self,
         after: &Self,
@@ -157,12 +158,11 @@ impl common_entity::fsm_v3::FsmKernel for SpotAccount {
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let next_status = match (self.status, event) {
             (AccountStatus::Active, SpotAccountEvent::FreezeForRisk) => AccountStatus::Frozen,
             (AccountStatus::Frozen, SpotAccountEvent::UnfreezeFromRisk) => AccountStatus::Active,
@@ -189,13 +189,13 @@ impl common_entity::fsm_v3::FsmKernel for SpotAccount {
             });
         }
 
-        after.clone_from(self);
+        let mut after = *self;
         after.status = next_status;
         after.operator_id = metadata.party_id_value();
         after.lsn = incoming_position.0;
         after.command_index = incoming_position.1;
         after.updated_at = timestamp;
-        Ok(())
+        Ok(after)
     }
 
     fn event_type(command: &Self::Command) -> u8 {

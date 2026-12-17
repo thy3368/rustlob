@@ -1,4 +1,4 @@
-use common_entity::fsm_v3::Fsm;
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{LogEntry, LogEntrySequencer};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
@@ -21,14 +21,14 @@ pub struct FreezeSpotOrderV2State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreezeSpotOrderV2AfterChanges<'a> {
     pub balance_after: BalanceV2,
-    pub event: common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+    pub event: Option<common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for FreezeSpotOrderV2AfterChanges<'a> {
     fn replayable_events(
         &self,
     ) -> Vec<&common_entity::ReplayableDomainEventV7<&common_entity::Bump>> {
-        vec![&self.event]
+        self.event.iter().collect()
     }
 }
 
@@ -92,13 +92,12 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
-        state_changed.event.clear_fields();
         let balance_command = LogEntrySequencer::from_metadata_with_topic(
             0,
             given_state.balance.partition(),
@@ -110,13 +109,11 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
                 amount: requirement.amount(),
             },
         );
-        given_state
-            .balance
-            .transition_into(
-                balance_command,
-                &mut state_changed.balance_after,
-                &mut state_changed.event,
-            )
-            .map_err(Into::into)
+        let (balance_after, event) = given_state.balance.transition(balance_command, arena)?;
+        *state_changed = FreezeSpotOrderV2AfterChanges {
+            balance_after,
+            event: Some(event),
+        };
+        Ok(())
     }
 }

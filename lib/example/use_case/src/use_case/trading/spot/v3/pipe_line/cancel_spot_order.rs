@@ -1,6 +1,7 @@
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    EntityError, EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
-    ReplayableEntityChanged, UpdatedEntityEvents,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
+    UpdatedEntityEvents,
 };
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::{
@@ -27,37 +28,19 @@ pub struct CancelSpotOrderFsmV3State {
 pub struct CancelSpotOrderFsmV3Changes<'a> {
     pub order: UpdatedEntityEvents<'a, SpotOrderV7>,
     pub balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
-    spare_balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
 }
 impl<'a> CancelSpotOrderFsmV3Changes<'a> {
     pub fn order_only(order: UpdatedEntityEvents<'a, SpotOrderV7>) -> Self {
         Self {
             order,
             balance: None,
-            spare_balance: None,
         }
     }
-    pub fn preallocated(arena: &'a common_entity::Bump, state: &CancelSpotOrderFsmV3State) -> Self {
-        Self {
-            order: UpdatedEntityEvents::from_event_slots(
-                state.order,
-                [ReplayableDomainEventV7::slot(
-                    arena,
-                    SpotOrderV7::FIELD_COUNT,
-                )],
-            ),
-            balance: None,
-            spare_balance: Some(Self::balance_slot(arena, state.balance)),
-        }
-    }
-    fn balance_slot(
-        arena: &'a common_entity::Bump,
-        balance: BalanceV2,
-    ) -> UpdatedEntityEvents<'a, BalanceV2> {
-        UpdatedEntityEvents::from_event_slots(
-            balance,
-            [ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT)],
-        )
+    pub fn preallocated(
+        _arena: &'a common_entity::Bump,
+        state: &CancelSpotOrderFsmV3State,
+    ) -> Self {
+        Self::order_only(UpdatedEntityEvents::empty(state.order))
     }
 }
 
@@ -128,12 +111,6 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
     ) -> Result<(), Self::Error> {
         let order = &state.order;
         let balance = &state.balance;
-        let order_changes = &mut out.order;
-        order_changes.reset_from(order);
-        if let Some(mut slot) = out.balance.take() {
-            slot.reset_from(balance);
-            out.spare_balance = Some(slot);
-        }
         let order_command = LogEntrySequencer::from_metadata_with_topic_at(
             cmd.topic(),
             cmd.partition(),
@@ -144,11 +121,12 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
             common_entity::PartyId::default(),
             SpotOrderV7Command::Cancel,
         );
-        order_changes
-            .transition_from(order, order_command)
+        let (order_after, event) = order
+            .transition(order_command, arena)
             .map_err(CancelSpotOrderFsmV3Error::from)?;
-        let release_requirement = order_changes
-            .after()
+        let mut changes =
+            CancelSpotOrderFsmV3Changes::order_only(UpdatedEntityEvents::new(order_after, [event]));
+        let release_requirement = order_after
             .terminal_unfreeze_delta(order)
             .map_err(|error| {
                 CancelSpotOrderFsmV3Error::Entity(EntityError::Custom(error.to_string()))
@@ -174,14 +152,12 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
                     payment_amount: Decimal::ZERO,
                 },
             );
-            let slot = out
-                .spare_balance
-                .get_or_insert_with(|| CancelSpotOrderFsmV3Changes::balance_slot(arena, *balance));
-            slot.reset_from(balance);
-            slot.transition_from(balance, balance_command)
+            let (after, event) = balance
+                .transition(balance_command, arena)
                 .map_err(map_balance_error)?;
-            out.balance = out.spare_balance.take();
+            changes.balance = Some(UpdatedEntityEvents::new(after, [event]));
         }
+        *out = changes;
         Ok(())
     }
 }

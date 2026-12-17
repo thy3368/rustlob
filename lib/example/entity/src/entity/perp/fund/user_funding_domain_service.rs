@@ -1,9 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use common_entity::fsm_v3::Fsm as FsmV3;
-use common_entity::{
-    EntityEventV7, LogEntrySequencer, UpdatedEntityEvents, stable_string_entity_id,
-};
+use common_entity::fsm_v4::FsmV4;
+use common_entity::{LogEntrySequencer, UpdatedEntityEvents, stable_string_entity_id};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -241,11 +239,8 @@ pub fn settle_user_funding_batch<'a>(
             *before.party_id(),
             UserFundingEvent::Settle { settled_at, lsn },
         );
-        let mut after = before.clone();
-        let mut event =
-            common_entity::ReplayableDomainEventV7::slot(arena, UserFunding::FIELD_COUNT);
-        before
-            .transition_into(command, &mut after, &mut event)
+        let (after, event) = before
+            .transition(command, arena)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
         changed_fundings.push(UpdatedEntityEvents::new(after, [event]));
     }
@@ -268,11 +263,8 @@ pub fn settle_user_funding_batch<'a>(
                 lsn,
             },
         );
-        let mut after = before.clone();
-        let mut event =
-            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
-        before
-            .transition_into(command, &mut after, &mut event)
+        let (after, event) = before
+            .transition(command, arena)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
         changed_positions.push(UpdatedEntityEvents::new(after, [event]));
     }
@@ -301,11 +293,8 @@ pub fn settle_user_funding_batch<'a>(
             *before.party_id(),
             event,
         );
-        let mut after = before.clone();
-        let mut replay_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        before
-            .transition_into(command, &mut after, &mut replay_event)
+        let (after, replay_event) = before
+            .transition(command, arena)
             .map_err(|error| map_balance_error(error, before.account_id()))?;
         changed_balances.push(UpdatedEntityEvents::new(after, [replay_event]));
     }
@@ -679,11 +668,7 @@ mod settle_user_funding_batch_tests {
             *before_close.party_id(),
             BalanceV2Command::Close,
         );
-        let mut closed = before_close.clone();
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        before_close
-            .transition_into(command, &mut closed, &mut event)
-            .unwrap();
+        let (closed, _) = before_close.transition(command, arena).unwrap();
         assert_eq!(
             settle_user_funding_batch(
                 arena,

@@ -266,8 +266,10 @@ impl PerpOrderV3 {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for PerpOrderV3 {
+impl common_entity::fsm_v4::FsmKernelV4 for PerpOrderV3 {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    // 价格、原始数量和剩余数量。V7 的 u128 以 16 字节载荷编码。
+    const MAX_PAYLOAD_BYTES: usize = 6 * size_of::<u128>();
     fn write_changes(
         &self,
         after: &Self,
@@ -279,17 +281,16 @@ impl common_entity::fsm_v3::FsmKernel for PerpOrderV3 {
     type Command = PerpOrderV3Event;
     type Error = PerpOrderV3Error;
 
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
-        after.clone_from(self);
+        let mut after = *self;
         after.transition_working(lsn, logical_ts, event)?;
-        Ok(())
+        Ok(after)
     }
 
     fn event_type(command: &Self::Command) -> u8 {

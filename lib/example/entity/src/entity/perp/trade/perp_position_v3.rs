@@ -503,8 +503,10 @@ impl PerpPositionV3 {
     }
 }
 
-impl common_entity::fsm_v3::FsmKernel for PerpPositionV3 {
+impl common_entity::fsm_v4::FsmKernelV4 for PerpPositionV3 {
     const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    // 成交可能改变数量、开仓价、盈亏、费用及两项资金费累计。V7 的 u128 以 16 字节载荷编码。
+    const MAX_PAYLOAD_BYTES: usize = 12 * size_of::<u128>();
     fn write_changes(
         &self,
         after: &Self,
@@ -516,12 +518,11 @@ impl common_entity::fsm_v3::FsmKernel for PerpPositionV3 {
     type Command = PerpPositionV3Event;
     type Error = PerpPositionV3Error;
 
-    fn derive_transition_into_unchecked(
+    fn derive_transition_unchecked(
         &self,
         metadata: &common_entity::LogEntryMetadata,
         event: Self::Command,
-        after: &mut Self,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let lsn = metadata.lsn();
         let logical_ts = metadata.logical_ts();
         use PerpPositionV3Error::*;
@@ -566,8 +567,7 @@ impl common_entity::fsm_v3::FsmKernel for PerpPositionV3 {
         }
         next.updated_at = logical_ts;
         next.lsn = lsn;
-        *after = next;
-        Ok(())
+        Ok(next)
     }
 
     fn event_type(command: &Self::Command) -> u8 {

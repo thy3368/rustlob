@@ -1,6 +1,6 @@
-//! 新增 FsmKernel 实体或命令时，在此补充成功与业务拒绝用例。
+//! 新增 FsmKernelV4 实体或命令时，在此补充成功与业务拒绝用例。
 use common_entity::LogEntrySequencer;
-use common_entity::fsm_v3::Fsm;
+use common_entity::fsm_v4::FsmV4;
 use common_entity::harness::alloc_guard::Guard;
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::spot_account_v2::*;
@@ -30,16 +30,11 @@ fn symbol() -> Symbol {
 }
 
 #[track_caller]
-fn transition<E: Fsm>(before: &E, command: E::Command) -> Result<E, E::Error> {
+fn transition<E: FsmV4>(before: &E, command: E::Command) -> Result<E, E::Error> {
     let command = LogEntrySequencer::from_metadata(11, 99, 0, party(), command);
-    let arena = common_entity::Bump::new();
-    let mut event =
-        common_entity::ReplayableDomainEventV7::slot(&arena, E::MAX_FIELD_CHANGES as u16);
-    let mut after = *before;
-    let result = common_entity::assert_zero_alloc!({
-        before.transition_into(command, &mut after, &mut event)
-    });
-    result.map(|_| after)
+    let arena = common_entity::Bump::with_capacity(8192);
+    common_entity::assert_zero_alloc!({ before.transition(command, &arena) })
+        .map(|(after, _)| after)
 }
 
 mod balances {
@@ -722,4 +717,50 @@ fn perp_match_counts_validation_and_execution_visits() {
         work.check_max_iterations(visits).unwrap();
         assert!(work.check_max_iterations(visits - 1).is_err());
     }
+}
+
+#[test]
+fn maximum_operator_and_cloid_payloads() {
+    use common_entity::{Bump, Cloid};
+    let arena = Bump::with_capacity(8192);
+    let old = PartyId::new(&"a".repeat(PartyId::MAX_LEN)).unwrap();
+    let new = PartyId::new(&"b".repeat(PartyId::MAX_LEN)).unwrap();
+    let account = SpotAccount::new(1, old, AccountStatus::Active, 1, 1);
+    let cmd = LogEntrySequencer::from_metadata(11, 99, 0, new, SpotAccountEvent::FreezeForRisk);
+    let (_, event) =
+        common_entity::assert_zero_alloc!({ account.transition(cmd, &arena) }).unwrap();
+    assert_eq!(event.payload_capacity(), 84);
+    assert_eq!(event.payload().len(), 84);
+    assert_eq!(
+        event.field(4).unwrap().str_values().unwrap(),
+        (Some(old.as_str()), Some(new.as_str()))
+    );
+
+    let pending = SpotOrderV7::single(OrderBase {
+        buy_quote_fee_reserve_bps: 100,
+        cloid: Some(Cloid::from_bytes([1; 16])),
+        ..order()
+    });
+    let open = transition(&pending, SpotOrderV7Command::Freeze).unwrap();
+    let cmd = LogEntrySequencer::from_metadata(
+        12,
+        100,
+        0,
+        party(),
+        SpotOrderV7Command::Modify {
+            price: dec!(120),
+            size: dec!(12),
+            tif: None,
+            cloid: Some(Cloid::from_bytes([2; 16])),
+        },
+    );
+    let (after, event) =
+        common_entity::assert_zero_alloc!({ open.transition(cmd, &arena) }).unwrap();
+    assert_eq!(event.payload_capacity(), 192);
+    assert_eq!(event.payload().len(), 192);
+    assert_eq!(
+        event.field(26).unwrap().bytes_values().unwrap(),
+        (Some([1; 16].as_slice()), Some([2; 16].as_slice()))
+    );
+    assert_eq!(after.order_base().cloid, Some(Cloid::from_bytes([2; 16])));
 }

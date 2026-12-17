@@ -268,13 +268,32 @@ impl SpotOrderV7 {
         }
         Ok(())
     }
+}
 
-    fn compute_transition_into(
+impl common_entity::fsm_v4::FsmKernelV4 for SpotOrderV7 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    // 改单最多改变价格、两项数量、两项冻结或解冻计数及客户订单号。V7 的 u128 以 16 字节载荷编码。
+    const MAX_PAYLOAD_BYTES: usize = 10 * size_of::<u128>() + 2 * size_of::<common_entity::Cloid>();
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
+    type Command = SpotOrderV7Command;
+    type Error = EntityError;
+
+    fn event_type(command: &SpotOrderV7Command) -> u8 {
+        command.event_type()
+    }
+
+    fn derive_transition_unchecked(
         &self,
         metadata: &LogEntryMetadata,
         payload: SpotOrderV7Command,
-        after: &mut Self,
-    ) -> Result<(), EntityError> {
+    ) -> Result<Self, EntityError> {
         let position = (metadata.lsn(), metadata.command_index());
         let timestamp = metadata.logical_ts();
         if position < (self.order_base.lsn, self.command_index) {
@@ -286,7 +305,7 @@ impl SpotOrderV7 {
         ) {
             return Err(err("order is terminal"));
         }
-        copy_order_base_into(&self.order_base, &mut after.order_base);
+        let mut after = *self;
         after.command_index = position.1;
         let next = &mut after.order_base;
         match payload {
@@ -314,7 +333,7 @@ impl SpotOrderV7 {
                 next.updated_at = timestamp;
                 next.lsn = position.0;
                 let _ = freeze_amount;
-                Ok(())
+                Ok(after)
             }
             SpotOrderV7Command::MatchedAsTaker {
                 filled_size,
@@ -331,7 +350,8 @@ impl SpotOrderV7 {
                     position.0,
                     timestamp,
                     MatchRole::Taker,
-                )
+                )?;
+                Ok(after)
             }
             SpotOrderV7Command::MatchedAsMaker {
                 filled_size,
@@ -348,7 +368,8 @@ impl SpotOrderV7 {
                     position.0,
                     timestamp,
                     MatchRole::Maker,
-                )
+                )?;
+                Ok(after)
             }
             SpotOrderV7Command::RejectedAsTaker => {
                 self.validate_matchable_as_taker()?;
@@ -359,7 +380,7 @@ impl SpotOrderV7 {
                 settle_terminal_unfreeze(next)?;
                 next.updated_at = timestamp;
                 next.lsn = position.0;
-                Ok(())
+                Ok(after)
             }
             SpotOrderV7Command::Modify {
                 price,
@@ -382,7 +403,7 @@ impl SpotOrderV7 {
                 }
                 apply_buy_modify_counters(&self.order_base, next)?;
                 apply_sell_modify_counters(&self.order_base, next)?;
-                Ok(())
+                Ok(after)
             }
             SpotOrderV7Command::Cancel => {
                 let was_pending = self.status() == SpotOrderStatus::Pending;
@@ -394,68 +415,9 @@ impl SpotOrderV7 {
                 } else {
                     settle_terminal_unfreeze(next)?;
                 }
-                Ok(())
+                Ok(after)
             }
         }
-    }
-}
-
-fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
-    target.owner = source.owner;
-    target.order_id = source.order_id;
-    target.symbol = source.symbol;
-    target.side = source.side;
-    target.limit_px = source.limit_px;
-    target.size = source.size;
-    target.orig_size = source.orig_size;
-    target.execution = source.execution;
-    target.tif = source.tif;
-    target.trigger = source.trigger;
-    target.trigger_px = source.trigger_px;
-    target.group_relation = source.group_relation;
-    target.is_position_tpsl = source.is_position_tpsl;
-    target.reduce_only = source.reduce_only;
-    target.status = source.status;
-    target.buy_quote_principal_frozen = source.buy_quote_principal_frozen;
-    target.buy_quote_fee_reserve_bps = source.buy_quote_fee_reserve_bps;
-    target.buy_quote_fee_reserve_frozen = source.buy_quote_fee_reserve_frozen;
-    target.buy_quote_principal_paid = source.buy_quote_principal_paid;
-    target.buy_quote_fee_reserve_paid = source.buy_quote_fee_reserve_paid;
-    target.buy_quote_principal_unfrozen = source.buy_quote_principal_unfrozen;
-    target.buy_quote_fee_reserve_unfrozen = source.buy_quote_fee_reserve_unfrozen;
-    target.sell_quote_fee_paid = source.sell_quote_fee_paid;
-    target.sell_base_principal_frozen = source.sell_base_principal_frozen;
-    target.sell_base_principal_unfrozen = source.sell_base_principal_unfrozen;
-    target.cloid = source.cloid;
-    target.created_at = source.created_at;
-    target.updated_at = source.updated_at;
-    target.lsn = source.lsn;
-}
-
-impl common_entity::fsm_v3::FsmKernel for SpotOrderV7 {
-    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
-    fn write_changes(
-        &self,
-        after: &Self,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        after.write_fields(Some(self), event)
-    }
-
-    type Command = SpotOrderV7Command;
-    type Error = EntityError;
-
-    fn event_type(command: &SpotOrderV7Command) -> u8 {
-        command.event_type()
-    }
-
-    fn derive_transition_into_unchecked(
-        &self,
-        metadata: &LogEntryMetadata,
-        command: SpotOrderV7Command,
-        after: &mut Self,
-    ) -> Result<(), EntityError> {
-        self.compute_transition_into(metadata, command, after)
     }
 }
 

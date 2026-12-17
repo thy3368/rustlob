@@ -33,11 +33,9 @@ impl<'a> common_entity::ReplayableEntityChanged for ScheduleHyperliquidCancelCha
 }
 
 impl<'a> ScheduleHyperliquidCancelChanges<'a> {
-    pub fn preallocated(arena: &'a common_entity::Bump, schedule: ScheduledCancel) -> Self {
-        let event =
-            common_entity::ReplayableDomainEventV7::slot(arena, ScheduledCancel::FIELD_COUNT);
+    pub fn preallocated(_arena: &'a common_entity::Bump, schedule: ScheduledCancel) -> Self {
         Self {
-            changed_schedule: UpdatedEntityEvents::from_event_slots(schedule, [event]),
+            changed_schedule: UpdatedEntityEvents::empty(schedule),
             replaced_cancel_at_ms: None,
         }
     }
@@ -99,24 +97,16 @@ impl common_entity::UseCaseV3Kernel for ScheduleHyperliquidCancelUseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        state_changed
-            .changed_schedule
-            .reset_from(&state.scheduled_cancel);
-        let before = state_changed.changed_schedule.after().clone();
-        state_changed.replaced_cancel_at_ms = state_changed
-            .changed_schedule
-            .after_mut()
-            .replace(cmd.cancel_at_ms, cmd.now_ms)?;
-        state_changed.changed_schedule.project_update_from(
-            &before,
-            cmd.metadata(),
-            ScheduledCancel::write_update,
-        )?;
+        let mut after = state.scheduled_cancel;
+        let replaced = after.replace(cmd.cancel_at_ms, cmd.now_ms)?;
+        let event = after.update_event(arena, &state.scheduled_cancel, cmd.metadata())?;
+        state_changed.changed_schedule = UpdatedEntityEvents::new(after, [event]);
+        state_changed.replaced_cancel_at_ms = replaced;
         Ok(())
     }
 }

@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    Entity, EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
+    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -280,15 +281,10 @@ fn transition_balances<'a>(
                 payment_amount: Decimal::ZERO,
             },
         );
-        let mut after = release.balance.clone();
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        crate::support::transition_fsm_with_event(
-            &release.balance,
-            command,
-            &mut after,
-            &mut event,
-        )
-        .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
+        let (after, event) = release
+            .balance
+            .transition(command, arena)
+            .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(after, [event]));
     }
     Ok(output)
@@ -302,9 +298,8 @@ fn error(message: impl Into<String>) -> UnfreezeMatchedSpotOrdersError {
 mod tests {
     use std::collections::BTreeMap;
 
-    use common_entity::{
-        Entity, EntityEventV7, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents,
-    };
+    use common_entity::fsm_v4::FsmV4;
+    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;
@@ -383,10 +378,7 @@ mod tests {
                 payment_amount: Decimal::ZERO,
             },
         );
-        let mut after = before.clone();
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-        crate::support::transition_fsm_with_event(&before, command, &mut after, &mut event)
-            .expect("余额解冻应成功");
+        let (after, event) = before.transition(command, arena).expect("余额解冻应成功");
         UpdatedEntityEvents::new(after, [event])
     }
 

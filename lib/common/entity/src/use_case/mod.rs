@@ -9,5 +9,5 @@ pub mod rewal_log_entry_repo;
 pub mod use_case_v3;
 pub mod use_case_v4;
 
+pub mod entity_changes_v4;
 pub mod function;
-mod entity_changes_v4;

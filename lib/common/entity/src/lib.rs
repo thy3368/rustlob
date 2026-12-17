@@ -16,7 +16,7 @@ macro_rules! assert_no_drop {
 }
 
 mod entity_v2;
-pub use entity_v2::{fsm_v3, fsm_v4};
+pub use entity_v2::fsm_v4;
 mod stable_id;
 pub use stable_id::{stable_formatted_entity_id, stable_string_entity_id};
 
@@ -35,7 +35,7 @@ pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
 pub use sequence::log_entry_sequencer_repo::LogEntrySequencerRepo;
 pub use sequence::single_thread_sequencer::{SequenceExhausted, SingleThreadSequencer};
-pub use use_case::entity_changes_v3::{
+pub use use_case::entity_changes_v4::{
     CreatedEntityEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;

@@ -168,7 +168,7 @@ mod allocation_contract_tests {
     use std::collections::BTreeMap;
     use std::hint::black_box;
 
-    use common_entity::fsm_v3::FsmKernel;
+    use common_entity::fsm_v4::FsmV4;
     use common_entity::harness::alloc_guard;
     use common_entity::{LogEntrySequencer, UseCaseV3Kernel};
     use example_core_entity::account::coin::Coin;
@@ -226,13 +226,8 @@ mod allocation_contract_tests {
                 lsn: 0,
             },
         );
-        let mut position = empty_position.clone();
-        empty_position
-            .derive_transition_into_unchecked(
-                fill.metadata(),
-                fill.payload().clone(),
-                &mut position,
-            )
+        let (position, _) = empty_position
+            .transition(fill, &common_entity::Bump::with_capacity(8192))
             .expect("open position fixture");
         let state = LiquidationState {
             clearinghouse_state: PerpClearinghouseStateV3::build(

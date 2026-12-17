@@ -1,5 +1,5 @@
-use common_entity::fsm_v3::Fsm;
-use common_entity::{Entity, EntityEventV7, LogEntrySequencer};
+use common_entity::fsm_v4::FsmV4;
+use common_entity::{Entity, LogEntrySequencer};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -112,11 +112,7 @@ impl HyperliquidPerpTrade {
         }
         let trade = self.trade(tu, mu, base, taker.signed_size(), maker.signed_size())?;
         let taker_pnl_before = taker.realized_pnl();
-        let mut ta = taker.clone();
-
-        let mut taker_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
-        taker.transition_into(
+        let (ta, _) = taker.transition(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
                 self.created_at,
@@ -128,14 +124,10 @@ impl HyperliquidPerpTrade {
                     lsn: trade.trade_base.version,
                 },
             ),
-            &mut ta,
-            &mut taker_event,
+            arena,
         )?;
         let maker_pnl_before = maker.realized_pnl();
-        let mut ma = maker.clone();
-        let mut maker_event =
-            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
-        maker.transition_into(
+        let (ma, _) = maker.transition(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
                 self.created_at,
@@ -147,8 +139,7 @@ impl HyperliquidPerpTrade {
                     logical_ts: self.created_at,
                 },
             ),
-            &mut ma,
-            &mut maker_event,
+            arena,
         )?;
         let taker_realized_pnl = ta.realized_pnl() - taker_pnl_before;
         let maker_realized_pnl = ma.realized_pnl() - maker_pnl_before;

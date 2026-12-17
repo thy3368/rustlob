@@ -59,19 +59,13 @@ pub struct MatchHyperliquidPerpOrderChanges<'a> {
 
 impl<'a> MatchHyperliquidPerpOrderChanges<'a> {
     pub fn preallocated(
-        arena: &'a common_entity::Bump,
+        _arena: &'a common_entity::Bump,
         state: &MatchHyperliquidPerpOrderState,
     ) -> Self {
         Self {
             created_trades: Vec::with_capacity(state.maker_orders.len()),
             updated_maker_orders: Vec::with_capacity(state.maker_orders.len()),
-            updated_taker_order: UpdatedEntityEvents::from_event_slots(
-                state.taker_order,
-                [common_entity::ReplayableDomainEventV7::slot(
-                    arena,
-                    PerpOrderV3::FIELD_COUNT,
-                )],
-            ),
+            updated_taker_order: UpdatedEntityEvents::empty(state.taker_order),
         }
     }
 }
@@ -128,7 +122,6 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
         created_trades.clear();
         let updated_maker_orders = &mut out.updated_maker_orders;
         updated_maker_orders.clear();
-        out.updated_taker_order.reset_from(&state.taker_order);
         let taker_before = state.taker_order;
         let input = MatchPerpOrderV3Input {
             match_id: cmd.match_id,
@@ -185,18 +178,11 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
             .and_then(|i| i.checked_mul(2))
             .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
         let metadata = LogEntrySequencer::derive_at(cmd, taker_index, ());
-        *out.updated_taker_order.after_mut() = taker_after;
-        out.updated_taker_order
-            .project_update_from(
-                &taker_before,
-                metadata.metadata(),
-                |after, before, meta, event| {
-                    after.write_update(before, meta, event)?;
-                    event.domain_event_type = PerpOrderV3::MATCH_EVENT_TYPE;
-                    Ok(())
-                },
-            )
+        let mut event = taker_after
+            .update_event(arena, &taker_before, metadata.metadata())
             .map_err(PerpOrderV3Error::from)?;
+        event.domain_event_type = PerpOrderV3::MATCH_EVENT_TYPE;
+        out.updated_taker_order = UpdatedEntityEvents::new(taker_after, [event]);
         Ok(())
     }
 }

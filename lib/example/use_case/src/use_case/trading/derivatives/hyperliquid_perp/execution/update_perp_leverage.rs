@@ -1,6 +1,6 @@
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    EntityError, EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
-    UpdatedEntityEvents,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -54,11 +54,9 @@ impl<'a> common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverag
 }
 
 impl<'a> UpdateHyperliquidPerpLeverageChanges<'a> {
-    pub fn preallocated(arena: &'a common_entity::Bump, position: PerpPositionV3) -> Self {
-        let event =
-            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
+    pub fn preallocated(_arena: &'a common_entity::Bump, position: PerpPositionV3) -> Self {
         Self {
-            changed_position: UpdatedEntityEvents::from_event_slots(position, [event]),
+            changed_position: UpdatedEntityEvents::empty(position),
         }
     }
 }
@@ -95,28 +93,27 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
 
     fn compute_state_changed_into_unchecked<'a>(
         &self,
-        _arena: &'a common_entity::Bump,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
         state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        state_changed.changed_position.reset_from(&state.position);
-        state_changed
-            .changed_position
-            .transition_from(
-                &state.position,
-                LogEntrySequencer::derive_at(
-                    cmd,
-                    0,
-                    PerpPositionV3Event::LeverageUpdated {
-                        leverage: cmd.leverage,
-                        margin_mode: cmd.margin_mode,
-                        logical_ts: cmd.logical_ts(),
-                        lsn: cmd.lsn(),
-                    },
-                ),
-            )
-            .map_err(map_position_error)
+        let command = LogEntrySequencer::derive_at(
+            cmd,
+            0,
+            PerpPositionV3Event::LeverageUpdated {
+                leverage: cmd.leverage,
+                margin_mode: cmd.margin_mode,
+                logical_ts: cmd.logical_ts(),
+                lsn: cmd.lsn(),
+            },
+        );
+        let (after, event) = state
+            .position
+            .transition(command, arena)
+            .map_err(map_position_error)?;
+        state_changed.changed_position = UpdatedEntityEvents::new(after, [event]);
+        Ok(())
     }
 }
 

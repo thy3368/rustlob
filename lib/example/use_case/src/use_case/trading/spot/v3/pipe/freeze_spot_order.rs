@@ -1,6 +1,7 @@
+use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    EntityError, EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7,
-    ReplayableEntityChanged, UpdatedEntityEvents,
+    EntityError, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
+    UpdatedEntityEvents,
 };
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotOrderV7, SpotOrderV7Command,
@@ -47,15 +48,7 @@ pub fn freeze_spot_order_from<'a>(
         common_entity::PartyId::default(),
         SpotOrderV7Command::Freeze,
     );
-    let mut order_after = order.clone();
-    let mut order_event =
-        common_entity::ReplayableDomainEventV7::slot(arena, SpotOrderV7::FIELD_COUNT);
-    crate::support::transition_fsm_with_event(
-        order,
-        order_command,
-        &mut order_after,
-        &mut order_event,
-    )?;
+    let (order_after, order_event) = order.transition(order_command, arena)?;
     let order_changes = UpdatedEntityEvents::new(order_after, [order_event]);
     let requirement = order_changes
         .after()
@@ -81,16 +74,9 @@ pub fn freeze_spot_order_from<'a>(
             amount: requirement.amount(),
         },
     );
-    let mut balance_after = balance.clone();
-    let mut balance_event =
-        common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-    crate::support::transition_fsm_with_event(
-        balance,
-        balance_command,
-        &mut balance_after,
-        &mut balance_event,
-    )
-    .map_err(map_balance_error)?;
+    let (balance_after, balance_event) = balance
+        .transition(balance_command, arena)
+        .map_err(map_balance_error)?;
     let balance_changes = UpdatedEntityEvents::new(balance_after, [balance_event]);
 
     Ok(FreezeSpotOrderPipeChanges {

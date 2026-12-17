@@ -15,7 +15,7 @@ pub trait FsmKernelV4: Entity {
     /// 单次迁移最多写入的变化字段数。
     const MAX_FIELD_CHANGES: usize;
 
-    /// 单次迁移中变长字段的旧值和新值合计最多占用的字节数。
+    /// 单次迁移中载荷区的字节上限。字符串、字节串及 V7 的 128 位数均计入旧值和新值。
     const MAX_PAYLOAD_BYTES: usize;
 
     /// 根据当前实体和命令推导新状态。
@@ -48,7 +48,7 @@ pub trait FsmV4: FsmKernelV4 {
         let before = crate::harness::alloc_guard::snapshot_if_enabled();
         let result = transition(self, command, arena);
         #[cfg(feature = "allocation-contract")]
-        crate::harness::alloc_guard::assert_unchanged("fsm_v4::Fsm::transition", before);
+        crate::harness::alloc_guard::assert_unchanged("fsm_v4::FsmV4::transition", before);
         result
     }
 }
