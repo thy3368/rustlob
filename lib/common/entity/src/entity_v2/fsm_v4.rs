@@ -7,8 +7,8 @@ use crate::{
     ReplayableDomainEventV7,
 };
 
-/// 实体负责业务迁移与字段写入，调用方通过 [`Fsm`] 执行受检迁移。
-pub trait FsmKernel: Entity {
+/// 实体负责业务迁移与字段写入，调用方通过 [`FsmV4`] 执行受检迁移。
+pub trait FsmKernelV4: Entity {
     type Command;
     type Error: From<EntityError> + From<ReplayErrorV7>;
 
@@ -37,7 +37,7 @@ pub trait FsmKernel: Entity {
 }
 
 /// 统一检查实体迁移和零分配契约。
-pub trait Fsm: FsmKernel {
+pub trait FsmV4: FsmKernelV4 {
     /// 返回新状态和仅借用 arena 的更新事件。写入失败也可能消耗 arena 空间。
     fn transition<'a>(
         &self,
@@ -53,9 +53,9 @@ pub trait Fsm: FsmKernel {
     }
 }
 
-impl<T: FsmKernel> Fsm for T {}
+impl<T: FsmKernelV4> FsmV4 for T {}
 
-fn transition<'a, T: FsmKernel>(
+fn transition<'a, T: FsmKernelV4>(
     current: &T,
     command: LogEntry<T::Command>,
     arena: &'a Bump,
