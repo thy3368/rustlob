@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
+    Entity, EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -302,7 +302,9 @@ fn error(message: impl Into<String>) -> UnfreezeMatchedSpotOrdersError {
 mod tests {
     use std::collections::BTreeMap;
 
-    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents};
+    use common_entity::{
+        Entity, EntityEventV7, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents,
+    };
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;

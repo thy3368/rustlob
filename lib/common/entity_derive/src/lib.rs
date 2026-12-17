@@ -240,7 +240,7 @@ fn validate_single_kind(
     Ok(())
 }
 
-/// 生成 V7 write_fields 方法。每个字段须声明稳定的 id 和 codec，或显式 skip。
+/// 实现 EntityEventV7。每个字段须声明稳定的 id 和 codec，或显式 skip。
 #[proc_macro_derive(Entity, attributes(v7))]
 pub fn derive_entity(input: TokenStream) -> TokenStream {
     expand_entity(parse_macro_input!(input as DeriveInput))
@@ -296,12 +296,16 @@ fn expand_entity(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             }
         }
     }
+    // ID 是互不重复的非零 u16，声明数量必定能用 u16 表示。
+    let count = writes.len() as u16;
     let writes = writes.into_values();
     let name = input.ident;
     let (imp, ty, bounds) = input.generics.split_for_impl();
     Ok(quote! {
-        impl #imp #name #ty #bounds {
-            pub fn write_fields(&self, before: ::core::option::Option<&Self>,
+        impl #imp #runtime::EntityEventV7 for #name #ty #bounds {
+            const FIELD_COUNT: u16 = #count;
+
+            fn write_fields(&self, before: ::core::option::Option<&Self>,
                 event: &mut #runtime::ReplayableDomainEventV7<&#runtime::Bump>
             ) -> ::core::result::Result<(), #runtime::ReplayErrorV7> {
                 #(#writes)*

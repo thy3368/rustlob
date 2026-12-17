@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use common_entity::fsm_v3::Fsm as FsmV3;
-use common_entity::{LogEntrySequencer, UpdatedEntityEvents, stable_string_entity_id};
+use common_entity::{
+    EntityEventV7, LogEntrySequencer, UpdatedEntityEvents, stable_string_entity_id,
+};
 use rust_decimal::Decimal;
 use thiserror::Error;
 

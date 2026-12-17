@@ -6,7 +6,62 @@ use ReplayErrorV7 as Error;
 use ReplayFieldTypeV7 as Kind;
 use rkyv::util::AlignedVec;
 
-use crate::EntityVersion;
+use crate::{Bump, Entity, EntityError, EntityVersion, LogEntryMetadata};
+
+/// V7 实体事件的创建与更新。字段布局由 Entity 派生宏生成。
+pub trait EntityEventV7: Entity {
+    /// 参与回放的字段声明数，嵌套路径分别计数，跳过的字段不计入。
+    const FIELD_COUNT: u16;
+
+    /// 创建时写入全部字段，更新时仅写入与旧值不同的字段。
+    fn write_fields(
+        &self,
+        before: Option<&Self>,
+        event: &mut ReplayableDomainEventV7<&Bump>,
+    ) -> Result<(), ReplayErrorV7>;
+
+    /// 在指定 arena 中创建完整快照。
+    fn create_event<'a>(
+        &self,
+        arena: &'a Bump,
+        metadata: &LogEntryMetadata,
+    ) -> Result<ReplayableDomainEventV7<&'a Bump>, EntityError> {
+        let mut event = ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+
+    /// 复用事件缓冲区，以旧实体版本为前驱。写入失败时不能提交该事件。
+    fn write_update(
+        &self,
+        before: &Self,
+        metadata: &LogEntryMetadata,
+        event: &mut ReplayableDomainEventV7<&Bump>,
+    ) -> Result<(), EntityError> {
+        if self.entity_id() != before.entity_id() {
+            return Err(EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+
+    /// 在指定 arena 中生成同一实体的增量事件。
+    fn update_event<'a>(
+        &self,
+        arena: &'a Bump,
+        before: &Self,
+        metadata: &LogEntryMetadata,
+    ) -> Result<ReplayableDomainEventV7<&'a Bump>, EntityError> {
+        let mut event = ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
+    }
+}
 
 const OLD: u8 = 1;
 const NEW: u8 = 2;
@@ -82,7 +137,7 @@ pub enum ReplayFieldTypeV7 {
     Str = 8,
     Bytes = 9,
 }
-type Result<T> = std::result::Result<T, Error>;
+type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize)]

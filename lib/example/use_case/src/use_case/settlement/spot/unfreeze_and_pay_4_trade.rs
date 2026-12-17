@@ -1,5 +1,6 @@
 use common_entity::{
-    LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3,
+    EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
+    UseCaseV3,
 };
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{

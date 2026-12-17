@@ -223,7 +223,7 @@ impl State4BuildBlock {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{LogEntryMetadata, UpdatedEntityEvents};
+    use common_entity::{EntityEventV7, LogEntryMetadata, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::entity::common::common_order::OrderBase;
     use example_core_entity::{PartyId, SpotOrderStatus};

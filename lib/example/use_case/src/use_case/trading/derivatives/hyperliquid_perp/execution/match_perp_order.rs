@@ -1,6 +1,6 @@
 use common_entity::{
-    CreatedEntityEvent, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
-    UpdatedEntityEvents,
+    CreatedEntityEvent, EntityError, EntityEventV7, LogEntry, LogEntrySequencer,
+    ReplayableDomainEventV7, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;

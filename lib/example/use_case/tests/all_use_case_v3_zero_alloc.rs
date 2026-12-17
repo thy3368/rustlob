@@ -5,8 +5,8 @@ use std::hint::black_box;
 
 use ::common_entity::harness::alloc_guard::Guard;
 use ::common_entity::{
-    LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3,
-    UseCaseV3Kernel,
+    EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
+    UseCaseV3, UseCaseV3Kernel,
 };
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::symbol::Symbol;

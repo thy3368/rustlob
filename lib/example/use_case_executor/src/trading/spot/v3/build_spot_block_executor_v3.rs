@@ -1,5 +1,5 @@
 use common_entity::{
-    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
+    EntityEventV7, ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
     ReplayableEntityChanged, StateSourceV3, UpdatedEntityEvents,
 };
 use example_core_entity::{BalanceV2, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};

@@ -120,7 +120,7 @@ mod allocation_contract_tests {
     use std::hint::black_box;
 
     use common_entity::harness::alloc_guard;
-    use common_entity::{ReplayableEntityChanged, UseCaseV3};
+    use common_entity::{EntityEventV7, ReplayableEntityChanged, UseCaseV3};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;

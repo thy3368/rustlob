@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
+    EntityError, EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
+    UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{

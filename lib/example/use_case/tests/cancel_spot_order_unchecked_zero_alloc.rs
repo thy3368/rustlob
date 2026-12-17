@@ -2,7 +2,7 @@
 
 use common_entity::harness::alloc_guard::Guard;
 use common_entity::{
-    LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3Kernel,
+    EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3Kernel,
 };
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::symbol::Symbol;

@@ -87,53 +87,6 @@ impl SpotKline {
     }
 }
 
-impl SpotKline {
-    pub const FIELD_COUNT: u16 = 14;
-
-    pub fn create_event<'a>(
-        &self,
-        arena: &'a common_entity::Bump,
-        metadata: &common_entity::LogEntryMetadata,
-    ) -> Result<
-        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
-        common_entity::EntityError,
-    > {
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
-        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
-        self.write_fields(None, &mut event)?;
-        Ok(event)
-    }
-    pub fn write_update(
-        &self,
-        before: &Self,
-        metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::EntityError> {
-        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
-            return Err(common_entity::EntityError::Static("entity ID mismatch"));
-        }
-        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
-        self.write_fields(Some(before), event)?;
-        if event.field_change_count() == 0 {
-            return Err(common_entity::EntityError::NoChangesDetected);
-        }
-        Ok(())
-    }
-    pub fn update_event<'a>(
-        &self,
-        arena: &'a common_entity::Bump,
-        before: &Self,
-        metadata: &common_entity::LogEntryMetadata,
-    ) -> Result<
-        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
-        common_entity::EntityError,
-    > {
-        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
-        self.write_update(before, metadata, &mut event)?;
-        Ok(event)
-    }
-}
-
 impl Entity for SpotKline {
     fn entity_id(&self) -> u64 {
         self.id
@@ -180,7 +133,7 @@ impl SpotKline {
 #[cfg(test)]
 mod tests {
     use base_types_v2::Coin;
-    use common_entity::Entity;
+    use common_entity::{Entity, EntityEventV7};
 
     use super::*;
 

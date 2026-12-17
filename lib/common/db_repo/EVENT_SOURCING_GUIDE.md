@@ -87,19 +87,7 @@ pub trait Entity {
 }
 ```
 
-**由 `entity_derive` 宏自动生成**，开发者只需标记：
-
-```rust
-#[derive(Debug, Clone, entity_derive::Entity)]
-struct TestEntity {
-    id: u64,
-    symbol: Symbol,
-    price: Price,
-    quantity: Quantity,
-    filled_quantity: Quantity,
-    side: Side,
-}
-```
+该仓储需要手动实现 `diff::Entity` 和 `diff::FromCreatedEvent`，示例见 [MySQL 更新测试](tests/mysql_db_repo_update_bdd.rs)。
 
 ### 2. ChangeLogEntry（事件）
 

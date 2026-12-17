@@ -1,145 +1,30 @@
-# Entity Derive - 自动实体追踪 Proc Macro
+# Entity 的 V7 字段写入
 
-为 Rust 实体自动生成变更追踪、Diff 和状态回放功能。
-
-## 快速开始
+`entity` 同时导出同名 trait 和派生宏。派生宏为具名结构体生成 `write_fields`，业务实体自行实现身份、状态迁移和回放。
 
 ```rust
-use entity_derive::Trackable;
-
-#[derive(Debug, Clone, PartialEq, Trackable)]
-#[entity(serde = "bincode")]
-struct Order {
+#[derive(entity::Entity)]
+struct Quote {
+    #[v7(id = 1, codec = "u64")]
     id: u64,
-    symbol: String,
-    price: f64,
+    #[v7(id = 7, codec = "i64", optional)]
+    price: Option<i64>,
+    #[v7(id = 11, codec = "u128", encode = pack)]
+    key: [u8; 16],
+    #[v7(skip)]
+    cache: usize,
 }
 
-fn main() {
-    let mut order = Order { id: 1, symbol: "BTCUSDT".into(), price: 50000.0 };
-
-    // 🎯 自动追踪创建
-    let create_log = order.track_create().unwrap();
-
-    // 🎯 自动追踪更新（方式1：闭包）
-    let update_log = order.track_update(|o| {
-        o.price = 51000.0;
-    }).unwrap();
-
-    // 🎯 自动追踪删除
-    let delete_log = order.track_delete().unwrap();
+fn pack(key: &[u8; 16]) -> u128 {
+    u128::from_be_bytes(*key)
 }
 ```
 
-## 核心功能
+创建时调用 `self.write_fields(None, event)`，写入全部已声明字段，包括空值。更新时由 `FsmKernel::write_changes` 调用 `after.write_fields(Some(self), event)`，只追加前后值不同的字段。调用方负责事件头、版本、字段容量和载荷容量。写入失败时应丢弃本次输出，复用前清空字段。
 
-### 1. 自动追踪 (Auto Track)
-
-```rust
-// 追踪创建
-let entry = order.track_create()?;
-
-// 追踪更新 - 闭包方式（自动 diff）
-let entry = order.track_update(|o| {
-    o.price = 51000.0;
-    o.quantity = 2.0;
-})?;
-
-// 追踪更新 - 比较方式
-let old_order = order.clone();
-order.price = 51000.0;
-let entry = order.track_update_from(&old_order)?;
-
-// 追踪删除
-let entry = order.track_delete()?;
-```
-
-### 2. 自动 Diff
-
-```rust
-#[derive(Diff)]
-struct Order {
-    id: u64,
-    price: f64,
-    #[diff(skip)]  // 跳过此字段
-    cache: String,
-}
-
-let changes = old_order.diff(&new_order);
-// changes: Vec<FieldChange>
-```
-
-### 3. 自动 Replay
-
-```rust
-#[derive(Replayable)]
-struct Order {
-    id: u64,
-    price: f64,
-    #[replay(skip)]  // 跳过回放
-    cache: String,
-}
-
-order.replay(&change_log_entry)?;
-```
-
-### 4. 一键派生 (Trackable)
-
-```rust
-// 自动派生 Entity + Diff + Replayable
-#[derive(Debug, Clone, Trackable)]
-#[entity(serde = "bincode")]
-struct Order {
-    id: u64,
-    symbol: String,
-    price: f64,
-}
-```
-
-## 配置属性
-
-### Entity 属性
-
-```rust
-#[entity(
-    id = "order_id",              // ID 字段名（默认: id）
-    type_name = "CustomOrder",    // 类型名（默认: 结构体名）
-    serde = "bincode"             // 序列化方式: bincode|json|custom
-)]
-```
-
-### Diff 属性
-
-```rust
-#[diff(skip)]  // 跳过字段 diff
-```
-
-### Replay 属性
-
-```rust
-#[replay(skip)]                    // 跳过字段回放
-#[replay(parse = "parse_decimal")] // 自定义解析函数
-```
-
-## 运行示例
-
-```bash
-cargo run --example order_example
-```
-
-## 性能特性
-
-- ✅ **零运行时开销** - 编译时代码生成
-- ✅ **无反射** - 直接字段访问
-- ✅ **低延迟** - bincode 序列化 < 100ns
-- ✅ **Clean Architecture** - 无外部框架依赖
-
-## 完整示例
-
-```bash
-lib/common/entity_derive/examples/order_example.rs
-```
-
-## License
-
-MIT
+- 每个 ID 必须是唯一的非零 `u16` 字面量。按 ID 升序写入，调整声明顺序不会改变事件布局。
+- 支持 `bool`、`u32`、`u64`、`u128`、`i32`、`i64`、`i128`、`str` 和 `bytes`。`enum_u32` 将无数据枚举转为稳定的数值编码。
+- `optional` 对应 `Option<T>`。自定义 `encode` 函数接收 `&T`，返回 codec 所需的值或借用。字段比较发生在编码前。
+- 聚合字段可重复标注不同 ID，用 `path = "symbol.base"` 选择嵌套字段。用 `getter = order_price` 选取无参方法的返回值。
+- 依赖重命名后，在结构体上指定 `#[v7(crate_path = common_entity)]`。
+- 完整示例见 [SpotOrderV7](../../example/entity/src/entity/spot/spot_order_v7.rs) 和 [编码测试](../entity/tests/derive_v7.rs)。

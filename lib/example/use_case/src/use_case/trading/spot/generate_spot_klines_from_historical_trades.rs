@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use common_entity::{LogEntry, ReplayableDomainEventV7};
+use common_entity::{EntityEventV7, LogEntry, ReplayableDomainEventV7};
 use example_core_entity::TradeBase;
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::spot::SpotTradeV3;

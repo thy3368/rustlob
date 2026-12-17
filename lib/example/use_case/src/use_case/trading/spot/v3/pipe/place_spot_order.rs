@@ -1,5 +1,5 @@
 use common_entity::{
-    CreatedEntityEvent, Entity, EntityError, LogEntry, ReplayableDomainEventV7,
+    CreatedEntityEvent, Entity, EntityError, EntityEventV7, LogEntry, ReplayableDomainEventV7,
     ReplayableEntityChanged,
 };
 use example_core_entity::{PlaceSpotOrderPipelineV2Cmd, SpotOrderV7, SpotOrderV7Command};

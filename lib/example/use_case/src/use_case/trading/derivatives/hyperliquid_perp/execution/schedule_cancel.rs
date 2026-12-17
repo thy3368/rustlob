@@ -1,4 +1,6 @@
-use common_entity::{EntityError, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
+use common_entity::{
+    EntityError, EntityEventV7, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents,
+};
 use example_core_entity::{PartyId, ScheduledCancel, ScheduledCancelError};
 use thiserror::Error;
 

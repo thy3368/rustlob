@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
+use common_entity::{EntityEventV7, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 

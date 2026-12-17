@@ -1,6 +1,6 @@
 use common_entity::{
-    EntityError, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
-    UpdatedEntityEvents,
+    EntityError, EntityEventV7, LogEntrySequencer, ReplayableDomainEventV7,
+    ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotOrderV7, SpotOrderV7Command,

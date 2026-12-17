@@ -112,14 +112,6 @@ let clean_symbol = if symbol.starts_with('"') && symbol.ends_with('"') {
 - `test_reconstruct_from_created_event`: 实体重构
 - `test_created_event_roundtrip`: 完整流程测试
 
-### entity_derive 测试（16 个）
-在 `/Users/hongyaotang/src/rustlob/lib/common/entity_derive/tests/entity_derive_test.rs` 中：
-- `test_reconstruct_order_from_created_event`: 从 Created 事件重构 Order
-- `test_created_event_input_output_pattern`: 演示 Input → Output 模式
-- `test_extract_fields_from_various_types`: 多种字段类型处理
-
-**所有测试已通过**：✅ 27 个测试通过，0 个失败
-
 ## 完整工作流程示例
 
 ```rust
@@ -183,40 +175,10 @@ pub use diff::diff_types::{
 - 错误处理
 - 最佳实践
 
-## FromCreatedEvent Derive 宏（推荐方案）
-
-### 自动代码生成
-从 v2.1 开始，可以使用 `#[derive(Entity)]` 宏自动生成 `FromCreatedEvent` 实现，避免手动编写重构代码：
-
-```rust
-use diff::Entity;
-
-#[derive(Entity)]
-struct Order {
-    id: u64,
-    symbol: String,
-    price: f64,
-    quantity: u64,
-}
-
-// 自动生成了 FromCreatedEvent 实现，直接使用：
-let order = Order::from_created_event(&event)?;
-```
-
-### 支持特性
-- ✅ 自动处理基础类型：u64, i64, u32, i32, f64, f32, bool, String
-- ✅ `#[created(skip)]` 属性跳过复杂字段（使用 Default::default()）
-- ✅ 完整的类型检查和错误报告
-- ✅ 零运行时开销（编译时代码生成）
-
-### 文档
-详见 `/Users/hongyaotang/src/rustlob/lib/common/diff/FROM_CREATED_EVENT_DERIVE.md`
-
 ## 关键特性
 
 ✅ **类型安全**：通过泛型和 Result 进行类型检查
 ✅ **灵活构造**：支持闭包风格的自定义构造逻辑（`reconstruct_from_created`）
-✅ **自动代码生成**：使用 derive 宏自动实现 FromCreatedEvent
 ✅ **自动类型处理**：自动处理数值、字符串等基础类型
 ✅ **完整错误处理**：明确的错误类型和信息
 ✅ **充分测试**：33+ 个测试覆盖各种场景

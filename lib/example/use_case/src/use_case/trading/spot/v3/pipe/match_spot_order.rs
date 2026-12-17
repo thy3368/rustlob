@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use common_entity::{
-    CreatedEntityEvent, Entity, EntityError, LogEntryMetadata, LogEntrySequencer,
+    CreatedEntityEvent, Entity, EntityError, EntityEventV7, LogEntryMetadata, LogEntrySequencer,
     ReplayableDomainEventV7, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::entity::common::common_trade::TradeBase;
