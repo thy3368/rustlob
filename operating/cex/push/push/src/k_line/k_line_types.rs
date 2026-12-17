@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use entity_derive::Entity;
 use serde::{Deserialize, Serialize};
 
 // 缓存行对齐类型，用于高性能无锁编程
@@ -17,8 +16,7 @@ impl<T> CacheAligned<T> {
 }
 
 // K 线数据结构
-#[derive(Debug, Clone, Copy, Entity, Default, Serialize, Deserialize)]
-#[entity(id = "timestamp", type_name = "OHLC")]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct OHLC {
     pub open: f64,      // 开盘价
     pub high: f64,      // 最高价
