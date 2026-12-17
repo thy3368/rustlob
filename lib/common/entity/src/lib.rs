@@ -35,7 +35,7 @@ pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
 pub use sequence::log_entry_sequencer_repo::LogEntrySequencerRepo;
 pub use sequence::single_thread_sequencer::{SequenceExhausted, SingleThreadSequencer};
-pub use use_case::entity_changes_v4::{
+pub use use_case::entity_changes_v3::{
     CreatedEntityEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;

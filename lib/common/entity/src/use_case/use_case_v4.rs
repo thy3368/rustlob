@@ -5,7 +5,8 @@ use std::fmt::Debug;
 
 #[cfg(feature = "allocation-contract")]
 use crate::harness::alloc_guard;
-use crate::{Bump, LogEntry, ReplayableEntityChanged};
+use crate::use_case::entity_changes_v3::ReplayableEntityChanged;
+use crate::{Bump, LogEntry};
 
 #[doc(hidden)]
 pub trait UseCaseV4Kernel: Clone + Debug {
