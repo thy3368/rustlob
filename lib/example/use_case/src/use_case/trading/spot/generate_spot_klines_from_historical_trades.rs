@@ -43,8 +43,8 @@ pub enum GenerateSpotKlinesFromHistoricalTradesError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenerateSpotKlinesFromHistoricalTradesChanges<'a> {
-    pub created_klines: Vec<SpotKline>,
-    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
+    pub created_klines: bumpalo::collections::Vec<'a, SpotKline>,
+    pub events: bumpalo::collections::Vec<'a, ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged
@@ -58,7 +58,7 @@ impl<'a> common_entity::ReplayableEntityChanged
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GenerateSpotKlinesFromHistoricalTradesUseCase;
 
-impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUseCase {
+impl common_entity::UseCaseV4Kernel for GenerateSpotKlinesFromHistoricalTradesUseCase {
     type Command = GenerateSpotKlinesFromHistoricalTradesCmd;
     type StateGiven = GenerateSpotKlinesFromHistoricalTradesState;
     type Error = GenerateSpotKlinesFromHistoricalTradesError;
@@ -109,17 +109,15 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        let created_klines = &mut out.created_klines;
-        created_klines.clear();
-        let events = &mut out.events;
-        events.clear();
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        let mut created_klines =
+            bumpalo::collections::Vec::with_capacity_in(state.trades.len(), arena);
+
         // 排序后同一时间桶连续，只需保留当前累加器。
         let trades = arena.alloc_slice_fill_iter(state.trades.iter().map(|t| &t.comon_trade));
         trades.sort_unstable_by_key(|trade| (trade.created_at, trade.trade_id));
@@ -159,7 +157,7 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
                 bucket.last_trade_id,
             ));
         }
-        events.reserve(created_klines.len());
+        let mut events = bumpalo::collections::Vec::with_capacity_in(created_klines.len(), arena);
         for kline in created_klines.iter() {
             events.push(
                 kline
@@ -171,7 +169,10 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
             event.command_index = u32::try_from(index)
                 .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
         }
-        Ok(())
+        Ok(GenerateSpotKlinesFromHistoricalTradesChanges {
+            created_klines,
+            events,
+        })
     }
 }
 

@@ -57,10 +57,10 @@ pub struct SettleHyperliquidPerpTradeUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleHyperliquidPerpTradeChanges<'a> {
-    pub changed_positions: Vec<UpdatedEntityEvents<'a, PerpPositionV3>>,
-    pub changed_margin_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
-    pub changed_trades: Vec<UpdatedEntityEvents<'a, PerpTradeV3>>,
-    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
+    pub changed_positions: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, PerpPositionV3>>,
+    pub changed_margin_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
+    pub changed_trades: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, PerpTradeV3>>,
+    pub events: bumpalo::collections::Vec<'a, ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for SettleHyperliquidPerpTradeChanges<'a> {
@@ -69,7 +69,7 @@ impl<'a> common_entity::ReplayableEntityChanged for SettleHyperliquidPerpTradeCh
     }
 }
 
-impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpTradeUseCase {
+impl common_entity::UseCaseV4Kernel for SettleHyperliquidPerpTradeUseCase {
     type Command = SettleHyperliquidPerpTradeCmd;
     type StateGiven = SettleHyperliquidPerpTradeState;
     type Error = SettleHyperliquidPerpTradeError;
@@ -109,14 +109,13 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpTradeUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        derive_changes(arena, cmd, state, out)
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        derive_changes(arena, cmd, state)
     }
 }
 
@@ -124,16 +123,15 @@ fn derive_changes<'a>(
     arena: &'a common_entity::Bump,
     cmd: &LogEntry<SettleHyperliquidPerpTradeCmd>,
     state: &SettleHyperliquidPerpTradeState,
-    out: &mut SettleHyperliquidPerpTradeChanges<'a>,
-) -> Result<(), SettleHyperliquidPerpTradeError> {
-    let changed_positions = &mut out.changed_positions;
-    changed_positions.clear();
-    let changed_trades = &mut out.changed_trades;
-    changed_trades.clear();
-    let changed_margin_balances = &mut out.changed_margin_balances;
-    changed_margin_balances.clear();
-    let events = &mut out.events;
-    events.clear();
+) -> Result<SettleHyperliquidPerpTradeChanges<'a>, SettleHyperliquidPerpTradeError> {
+    let mut changed_positions =
+        bumpalo::collections::Vec::with_capacity_in(state.trades.len() * 2, arena);
+
+    let mut changed_trades = bumpalo::collections::Vec::with_capacity_in(state.trades.len(), arena);
+
+    let mut changed_margin_balances =
+        bumpalo::collections::Vec::with_capacity_in(state.margin_balances.len(), arena);
+
     let mut positions: BTreeMap<(PartyId, u32), PerpPositionV3> = state
         .positions
         .iter()
@@ -146,8 +144,6 @@ fn derive_changes<'a>(
         })
         .collect();
     let mut balance_deltas: BTreeMap<PartyId, Decimal> = BTreeMap::new();
-    changed_positions.reserve(state.trades.len() * 2);
-    changed_trades.reserve(state.trades.len());
 
     for trade in &state.trades {
         let mut start_positions = [Decimal::ZERO; 2];
@@ -247,7 +243,10 @@ fn derive_changes<'a>(
         changed_margin_balances.push(UpdatedEntityEvents::new(after, [event]));
     }
 
-    events.reserve(changed_positions.len() + changed_margin_balances.len() + changed_trades.len());
+    let mut events = bumpalo::collections::Vec::with_capacity_in(
+        changed_positions.len() + changed_margin_balances.len() + changed_trades.len(),
+        arena,
+    );
     for change in changed_positions.iter() {
         events.extend(change.events().iter().cloned());
     }
@@ -257,7 +256,12 @@ fn derive_changes<'a>(
     for change in changed_trades.iter() {
         events.extend(change.events().iter().cloned());
     }
-    Ok(())
+    Ok(SettleHyperliquidPerpTradeChanges {
+        changed_positions,
+        changed_trades,
+        changed_margin_balances,
+        events,
+    })
 }
 
 fn map_position_error(_: PerpPositionV3Error) -> SettleHyperliquidPerpTradeError {

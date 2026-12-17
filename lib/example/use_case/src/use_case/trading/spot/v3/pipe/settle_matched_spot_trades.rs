@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use common_entity::fsm_v4::FsmV4;
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
-    UpdatedEntityEvents,
+    CreatedEntityEvent, Entity, LogEntrySequencer, ReplayableDomainEventV7,
+    ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
 use example_core_entity::{BalanceV2, BalanceV2Command, OrderSide, PartyId};
@@ -21,8 +21,8 @@ pub struct SettleMatchedSpotTradesInput {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleTradesPipeChanges<'a> {
-    pub settled_trades: Vec<UpdatedEntityEvents<'a, SpotTradeV3, 2>>,
-    pub updated_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
+    pub settled_trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3, 2>>,
+    pub updated_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
 impl<'a> ReplayableEntityChanged for SettleTradesPipeChanges<'a> {
@@ -55,14 +55,14 @@ pub(crate) fn settle_matched_spot_trades_from<'a>(
 ) -> Result<SettleTradesPipeChanges<'a>, SettleMatchedSpotTradesError> {
     let trades = match matched {
         MatchSpotOrderPipeChanges::Resting | MatchSpotOrderPipeChanges::Rejected { .. } => {
-            return Ok(empty_changes());
+            return Ok(empty_changes(arena));
         }
         MatchSpotOrderPipeChanges::PartiallyFilled { trades, .. }
         | MatchSpotOrderPipeChanges::Filled { trades, .. }
         | MatchSpotOrderPipeChanges::CanceledAfterPartialFill { trades, .. } => trades.as_slice(),
     };
     if trades.is_empty() {
-        return Ok(empty_changes());
+        return Ok(empty_changes(arena));
     }
 
     let mut balance_changes = BTreeMap::<u64, (BalanceV2, BalanceV2Command)>::new();
@@ -136,10 +136,10 @@ pub(crate) fn settle_matched_spot_trades_from<'a>(
     })
 }
 
-fn empty_changes<'a>() -> SettleTradesPipeChanges<'a> {
+fn empty_changes<'a>(arena: &'a common_entity::Bump) -> SettleTradesPipeChanges<'a> {
     SettleTradesPipeChanges {
-        settled_trades: Vec::new(),
-        updated_balances: Vec::new(),
+        settled_trades: bumpalo::collections::Vec::new_in(arena),
+        updated_balances: bumpalo::collections::Vec::new_in(arena),
     }
 }
 
@@ -199,11 +199,14 @@ fn aggregate(
 
 fn transition_trades<'a>(
     arena: &'a common_entity::Bump,
-    trades: &[common_entity::CreatedEntityEvent<'a, SpotTradeV3>],
+    trades: &[CreatedEntityEvent<'a, SpotTradeV3>],
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
-) -> Result<Vec<UpdatedEntityEvents<'a, SpotTradeV3, 2>>, SettleMatchedSpotTradesError> {
-    let mut output = Vec::with_capacity(trades.len());
+) -> Result<
+    bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3, 2>>,
+    SettleMatchedSpotTradesError,
+> {
+    let mut output = bumpalo::collections::Vec::with_capacity_in(trades.len(), arena);
     for (index, created) in trades.iter().enumerate() {
         let increment = u32::try_from(index).map_err(|_| error("event position overflow"))?;
         let command_index = command_index_start
@@ -223,10 +226,8 @@ fn transition_trades<'a>(
         let (after, event) = trade
             .transition(command, arena)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(
-            after,
-            [created.event().clone(), event],
-        ));
+        let [creation] = created.events();
+        output.push(CreatedEntityEvent::new(after, [creation.clone(), event]));
     }
     Ok(output)
 }
@@ -237,8 +238,11 @@ fn transition_balances<'a>(
     trade_count: usize,
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
-) -> Result<Vec<UpdatedEntityEvents<'a, BalanceV2>>, SettleMatchedSpotTradesError> {
-    let mut output = Vec::with_capacity(changes.len());
+) -> Result<
+    bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
+    SettleMatchedSpotTradesError,
+> {
+    let mut output = bumpalo::collections::Vec::with_capacity_in(changes.len(), arena);
     for (offset, (balance, command)) in changes.into_values().enumerate() {
         let index = trade_count
             .checked_add(offset)
@@ -465,7 +469,7 @@ mod tests {
         let (quote, base) = balances(&[]);
         assert_eq!(
             settle(arena, &resting, &quote, &base, 1).unwrap(),
-            empty_changes()
+            empty_changes(arena)
         );
 
         let alo = order("buyer", 3, 11, OrderSide::Buy, 100, 1, OrderTif::Alo);
@@ -473,7 +477,7 @@ mod tests {
         let rejected = matched(arena, &alo, &[maker]);
         assert_eq!(
             settle(arena, &rejected, &quote, &base, 1).unwrap(),
-            empty_changes()
+            empty_changes(arena)
         );
     }
 

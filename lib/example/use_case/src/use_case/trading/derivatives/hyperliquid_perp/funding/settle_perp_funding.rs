@@ -62,10 +62,10 @@ pub struct SettleHyperliquidPerpFundingUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettleHyperliquidPerpFundingChanges<'a> {
-    pub created_fundings: Vec<UserFunding>,
-    pub changed_positions: Vec<UpdatedEntityEvents<'a, PerpPositionV3>>,
-    pub changed_margin_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
-    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
+    pub created_fundings: bumpalo::collections::Vec<'a, UserFunding>,
+    pub changed_positions: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, PerpPositionV3>>,
+    pub changed_margin_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
+    pub events: bumpalo::collections::Vec<'a, ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges<'a> {
@@ -74,7 +74,7 @@ impl<'a> common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFunding
     }
 }
 
-impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
+impl common_entity::UseCaseV4Kernel for SettleHyperliquidPerpFundingUseCase {
     type Command = SettleHyperliquidPerpFundingCmd;
     type StateGiven = SettleHyperliquidPerpFundingState;
     type Error = SettleHyperliquidPerpFundingError;
@@ -125,21 +125,21 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        let created_fundings = &mut out.created_fundings;
-        created_fundings.clear();
-        let changed_positions = &mut out.changed_positions;
-        changed_positions.clear();
-        let changed_margin_balances = &mut out.changed_margin_balances;
-        changed_margin_balances.clear();
-        let events = &mut out.events;
-        events.clear();
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        let mut created_fundings =
+            bumpalo::collections::Vec::with_capacity_in(state.positions.len(), arena);
+
+        let mut changed_positions =
+            bumpalo::collections::Vec::with_capacity_in(state.positions.len(), arena);
+
+        let mut changed_margin_balances =
+            bumpalo::collections::Vec::with_capacity_in(state.margin_balances.len(), arena);
+
         let fundings = self.generate_fundings(cmd, state)?;
         let output = settle_user_funding_batch(
             arena,
@@ -155,10 +155,11 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
                 .iter()
                 .map(|change| change.after().clone()),
         );
-        events.reserve(
+        let mut events = bumpalo::collections::Vec::with_capacity_in(
             output.changed_fundings.len()
                 + output.changed_positions.len()
                 + output.changed_balances.len(),
+            arena,
         );
         for funding in created_fundings.iter() {
             events.push(funding.create_event(arena, cmd.metadata())?);
@@ -171,7 +172,12 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
         }
         changed_positions.extend(output.changed_positions);
         changed_margin_balances.extend(output.changed_balances);
-        Ok(())
+        Ok(SettleHyperliquidPerpFundingChanges {
+            created_fundings,
+            changed_positions,
+            changed_margin_balances,
+            events,
+        })
     }
 }
 

@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, StateSinkV3, StateSourceV3, stable_string_entity_id};
+use common_entity::{LogEntry, StateSinkV4, StateSourceV4, stable_string_entity_id};
 use example_core_use_case::{
     BalanceV2, DepositQuoteChanges, DepositQuoteCmd, DepositQuoteState, DepositQuoteUseCase,
 };
@@ -20,7 +20,7 @@ impl MySqlDepositQuoteOutbound {
     }
 }
 
-impl StateSourceV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
+impl StateSourceV4<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn load_given_state(
@@ -70,7 +70,7 @@ impl MySqlDepositQuoteOutbound {
     }
 }
 
-impl StateSinkV3<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
+impl StateSinkV4<DepositQuoteUseCase> for MySqlDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn replay(&mut self, changed: &DepositQuoteChanges) -> Result<(), Self::Error> {

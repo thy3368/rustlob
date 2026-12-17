@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use base_types_v2::Symbol;
-use common_entity::{Entity, StateSinkV3};
 use example_core_entity::spot::SpotTradeV3;
 use example_core_entity::{BalanceV2, OrderSide, PartyId, SpotOrderV7};
 use example_core_use_case::pipe_line::cancel_spot_order::{

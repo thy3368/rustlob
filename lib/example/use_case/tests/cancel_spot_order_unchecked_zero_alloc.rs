@@ -1,7 +1,7 @@
 #![cfg(feature = "allocation-contract")]
 
 use common_entity::harness::alloc_guard::Guard;
-use common_entity::{LogEntrySequencer, UseCaseV3};
+use common_entity::{LogEntrySequencer, UseCaseV4};
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::common::identifiers::OrderId;
@@ -64,14 +64,8 @@ fn check_cancel(
         },
     );
     let original_status = state.order.status();
-    let mut changes = CancelSpotOrderFsmV3Changes::preallocated(arena, &state);
-    common_entity::assert_zero_heap_activity!({
-        CancelSpotOrderFsmV3UseCase.compute_state_changed_only_into(
-            arena,
-            &cmd,
-            &state,
-            &mut changes,
-        )
+    let changes = common_entity::assert_zero_heap_activity!({
+        CancelSpotOrderFsmV3UseCase.compute_state_changed_only(arena, &cmd, &state)
     })
     .unwrap();
     assert_eq!(state.order.status(), original_status);

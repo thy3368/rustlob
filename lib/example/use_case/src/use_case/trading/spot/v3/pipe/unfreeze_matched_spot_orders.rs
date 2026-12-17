@@ -19,7 +19,7 @@ pub struct UnfreezeMatchedSpotOrdersError(pub String);
 /// 撮合终态订单解冻阶段产生的余额变化。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnfreezeMatchedSpotOrdersPipeChanges<'a> {
-    pub updated_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
+    pub updated_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
 impl<'a> ReplayableEntityChanged for UnfreezeMatchedSpotOrdersPipeChanges<'a> {
@@ -63,7 +63,7 @@ pub fn unfreeze_matched_spot_orders<'a>(
     let changes = changed_orders(matched);
     if changes.is_empty() {
         return Ok(UnfreezeMatchedSpotOrdersPipeChanges {
-            updated_balances: Vec::new(),
+            updated_balances: bumpalo::collections::Vec::new_in(arena),
         });
     }
     let matched_metadata = validate_match_event_metadata(&changes)?;
@@ -259,8 +259,11 @@ fn transition_balances<'a>(
     arena: &'a common_entity::Bump,
     releases: BTreeMap<u64, AggregatedRelease>,
     metadata: MatchEventMetadata,
-) -> Result<Vec<UpdatedEntityEvents<'a, BalanceV2>>, UnfreezeMatchedSpotOrdersError> {
-    let mut output = Vec::with_capacity(releases.len());
+) -> Result<
+    bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
+    UnfreezeMatchedSpotOrdersError,
+> {
+    let mut output = bumpalo::collections::Vec::with_capacity_in(releases.len(), arena);
     for (offset, release) in releases.into_values().enumerate() {
         let increment =
             u32::try_from(offset + 1).map_err(|_| error("balance event position overflow"))?;
@@ -385,9 +388,9 @@ mod tests {
     #[test]
     fn no_unfreeze_changes_project_no_events() {
         // Rule: 无需释放冻结资金时，阶段结果和事件投影都必须为空。
-        // Given: 解冻阶段没有产生余额变化。
+        let arena = &common_entity::Bump::new();
         let changes = UnfreezeMatchedSpotOrdersPipeChanges {
-            updated_balances: Vec::new(),
+            updated_balances: bumpalo::collections::Vec::new_in(arena),
         };
 
         // When: 投影阶段事件。
@@ -407,7 +410,7 @@ mod tests {
         let second = updated_balance(arena, 20, 2, 8);
         let expected_entity_ids = [first.after().entity_id(), second.after().entity_id()];
         let changes = UnfreezeMatchedSpotOrdersPipeChanges {
-            updated_balances: vec![first, second],
+            updated_balances: bumpalo::vec![in arena; first, second],
         };
 
         // When: 投影阶段事件。

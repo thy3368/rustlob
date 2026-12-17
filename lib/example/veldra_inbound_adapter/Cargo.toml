@@ -24,6 +24,7 @@ tokio-cron-scheduler = "0.13"
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
+bumpalo = { version = "3.19", features = ["collections"] }
 example_outbound_adapter = { path = "../outbound_adapter", features = ["test-support"] }
 rstest = "0.23"
 

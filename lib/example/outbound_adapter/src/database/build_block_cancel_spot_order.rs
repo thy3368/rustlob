@@ -1,5 +1,5 @@
 use base_types_v2::Symbol;
-use common_entity::{Entity, EntityVersion, LogEntry, StateSinkV3, StateSourceV3};
+use common_entity::{Entity, EntityVersion, LogEntry, StateSinkV4, StateSourceV4};
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::{OrderSide, SpotOrderV7};
 use example_core_use_case::CancelSpotOrderFsmV3Changes;
@@ -22,7 +22,7 @@ pub enum CancelSpotOrderBuildBlockSourceError {
     LobNotFound,
 }
 
-impl StateSourceV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
+impl StateSourceV4<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
     type Error = CancelSpotOrderBuildBlockSourceError;
 
     fn load_given_state(
@@ -102,7 +102,7 @@ fn previous_order_version(
     }
 }
 
-impl StateSinkV3<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
+impl StateSinkV4<CancelSpotOrderFsmV3UseCase> for State4BuildBlock {
     type Error = CancelSpotOrderBuildBlockSinkError;
 
     fn replay(&mut self, changes: &CancelSpotOrderFsmV3Changes) -> Result<(), Self::Error> {
@@ -278,11 +278,11 @@ mod tests {
         stale.previous_command_index = 1;
         let original = state.clone();
         assert_eq!(
-            StateSinkV3::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(stale)),
+            StateSinkV4::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(stale)),
             Err(CancelSpotOrderBuildBlockSinkError::StaleOrderProjection)
         );
         assert_eq!(state, original);
-        StateSinkV3::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(event)).unwrap();
+        StateSinkV4::<CancelSpotOrderFsmV3UseCase>::replay(&mut state, &changes(event)).unwrap();
         assert_eq!(state.user_symbol_orders[&key], [after]);
         assert_eq!(state.spot_symbol_lob[&symbol].order(42), Some(&after));
     }

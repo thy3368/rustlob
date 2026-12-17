@@ -30,25 +30,23 @@ pub enum ReserveBalanceError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ReserveBalanceUseCase;
 
-impl entity::UseCaseV3Kernel for ReserveBalanceUseCase {
+impl entity::UseCaseV4Kernel for ReserveBalanceUseCase {
     type Command = ReserveBalanceCommand;
     type StateGiven = ReserveBalanceStateGiven;
     type Error = ReserveBalanceError;
     type StateChanged<'a> = ReserveBalanceStateChanged;
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         _arena: &'a entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let available = state_given
             .available
             .checked_sub(cmd.amount)
             .ok_or(ReserveBalanceError::InsufficientAvailableBalance)?;
 
-        *state_changed = ReserveBalanceStateChanged { available };
-        Ok(())
+        Ok(ReserveBalanceStateChanged { available })
     }
 }

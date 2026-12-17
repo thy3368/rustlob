@@ -35,18 +35,10 @@ impl<'a> common_entity::ReplayableEntityChanged for DepositQuoteChanges<'a> {
     }
 }
 
-impl<'a> DepositQuoteChanges<'a> {
-    pub fn preallocated(_arena: &'a common_entity::Bump, balance: BalanceV2) -> Self {
-        Self {
-            updated_quote_balance: UpdatedEntityEvents::empty(balance),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DepositQuoteUseCase;
 
-impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
+impl common_entity::UseCaseV4Kernel for DepositQuoteUseCase {
     type Command = DepositQuoteCmd;
     type StateGiven = DepositQuoteState;
     type Error = DepositQuoteError;
@@ -68,13 +60,12 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let command = common_entity::LogEntrySequencer::derive(
             cmd,
             BalanceV2Command::CreditAvailable {
@@ -85,8 +76,9 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
             .quote_balance
             .transition(command, arena)
             .map_err(map_balance_error)?;
-        state_changed.updated_quote_balance = UpdatedEntityEvents::new(after, [event]);
-        Ok(())
+        Ok(DepositQuoteChanges {
+            updated_quote_balance: UpdatedEntityEvents::new(after, [event]),
+        })
     }
 }
 

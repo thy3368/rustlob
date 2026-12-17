@@ -3,16 +3,16 @@ use arrayvec::ArrayVec;
 use crate::fsm_v4::FsmV4;
 use crate::{Bump, EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEventV7};
 
-/// 新建实体的 after truth 与对应 create event。
+/// 新建实体的 after truth 与按生成顺序排列的事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreatedEntityEvent<'a, E> {
+pub struct CreatedEntityEvent<'a, E, const N: usize = 1> {
     after: E,
-    event: ReplayableDomainEventV7<&'a Bump>,
+    events: [ReplayableDomainEventV7<&'a Bump>; N],
 }
 
-impl<'a, E> CreatedEntityEvent<'a, E> {
-    pub fn new(after: E, event: ReplayableDomainEventV7<&'a Bump>) -> Self {
-        Self { after, event }
+impl<'a, E, const N: usize> CreatedEntityEvent<'a, E, N> {
+    pub fn new(after: E, events: [ReplayableDomainEventV7<&'a Bump>; N]) -> Self {
+        Self { after, events }
     }
 
     pub fn after(&self) -> &E {
@@ -23,8 +23,8 @@ impl<'a, E> CreatedEntityEvent<'a, E> {
         &mut self.after
     }
 
-    pub fn event(&self) -> &ReplayableDomainEventV7<&'a Bump> {
-        &self.event
+    pub fn events(&self) -> &[ReplayableDomainEventV7<&'a Bump>; N] {
+        &self.events
     }
 }
 
@@ -107,9 +107,9 @@ pub trait ReplayableEntityChanged {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&Bump>>;
 }
 
-impl<'a, E> ReplayableEntityChanged for CreatedEntityEvent<'a, E> {
+impl<'a, E, const N: usize> ReplayableEntityChanged for CreatedEntityEvent<'a, E, N> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&Bump>> {
-        vec![&self.event]
+        self.events.iter().collect()
     }
 }
 

@@ -21,14 +21,14 @@ pub struct FreezeSpotOrderV2State {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreezeSpotOrderV2AfterChanges<'a> {
     pub balance_after: BalanceV2,
-    pub event: Option<common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>>,
+    pub event: common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for FreezeSpotOrderV2AfterChanges<'a> {
     fn replayable_events(
         &self,
     ) -> Vec<&common_entity::ReplayableDomainEventV7<&common_entity::Bump>> {
-        self.event.iter().collect()
+        vec![&self.event]
     }
 }
 
@@ -55,7 +55,7 @@ pub enum FreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Freeze4SpotOrderV2UseCase;
 
-impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV4Kernel for Freeze4SpotOrderV2UseCase {
     type Command = FreezeSpotOrderV2Cmd;
     type StateGiven = FreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
@@ -90,13 +90,12 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
         let balance_command = LogEntrySequencer::from_metadata_with_topic(
             0,
@@ -110,10 +109,9 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
             },
         );
         let (balance_after, event) = given_state.balance.transition(balance_command, arena)?;
-        *state_changed = FreezeSpotOrderV2AfterChanges {
+        Ok(FreezeSpotOrderV2AfterChanges {
             balance_after,
-            event: Some(event),
-        };
-        Ok(())
+            event,
+        })
     }
 }

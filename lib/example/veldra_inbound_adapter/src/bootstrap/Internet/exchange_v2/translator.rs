@@ -1,4 +1,4 @@
-use common_entity::ExecutionErrorV3;
+use common_entity::ExecutionErrorV4;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::PlaceSpotOrderPipelineV2Changes;
 use example_core_use_case::pipe::match_spot_order::MatchSpotOrderPipeChanges;
 use rust_decimal::Decimal;
@@ -14,8 +14,6 @@ use super::{
 /// core 执行结果无法无损投影为 exchange wire 时的错误。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpotBlockTranslationError {
-    #[error("missing order execution result")]
-    EmptyOrderResult,
     #[error("filled order {oid} has no taker trade facts")]
     MissingTakerTrade { oid: u64 },
     #[error("filled order {oid} has zero total trade size")]
@@ -94,7 +92,6 @@ fn order_status_from_changes(
     changes: &PlaceSpotOrderPipelineV2Changes,
 ) -> Result<OrderStatusWire, SpotBlockTranslationError> {
     match changes {
-        PlaceSpotOrderPipelineV2Changes::Empty => Err(SpotBlockTranslationError::EmptyOrderResult),
         PlaceSpotOrderPipelineV2Changes::Resting { created_order, .. } => {
             Ok(OrderStatusWire::Resting {
                 resting: RestingOrderStatusWire {
@@ -182,17 +179,17 @@ fn aggregate_fills(
     Ok((total_size, average_price))
 }
 
-fn execution_error_message<BE, LE, OE>(error: &ExecutionErrorV3<BE, LE, OE>) -> String
+fn execution_error_message<BE, LE, OE>(error: &ExecutionErrorV4<BE, LE, OE>) -> String
 where
     BE: std::fmt::Display,
     LE: std::fmt::Display,
     OE: std::fmt::Display,
 {
     match error {
-        ExecutionErrorV3::Business(error) => format!("business failed: {error}"),
-        ExecutionErrorV3::Contract(error) => format!("contract failed: {error:?}"),
-        ExecutionErrorV3::LoadState(error) => format!("load_state failed: {error}"),
-        ExecutionErrorV3::Replay(error) => format!("replay failed: {error}"),
+        ExecutionErrorV4::Business(error) => format!("business failed: {error}"),
+        ExecutionErrorV4::Contract(error) => format!("contract failed: {error:?}"),
+        ExecutionErrorV4::LoadState(error) => format!("load_state failed: {error}"),
+        ExecutionErrorV4::Replay(error) => format!("replay failed: {error}"),
     }
 }
 
@@ -210,8 +207,9 @@ mod tests {
 
     #[test]
     fn empty_execution_returns_no_responses() {
+        let arena = common_entity::Bump::new();
         let execution = SpotBlockExecutionV3 {
-            command_results: Vec::new(),
+            command_results: bumpalo::collections::Vec::new_in(&arena),
         };
 
         assert_eq!(translate_spot_block_execution(&execution), Ok(Vec::new()));

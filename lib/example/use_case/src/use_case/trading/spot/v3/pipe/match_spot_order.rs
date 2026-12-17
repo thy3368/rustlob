@@ -27,18 +27,18 @@ pub enum MatchSpotOrderPipeChanges<'a> {
     Resting,
     PartiallyFilled {
         taker: UpdatedEntityEvents<'a, SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
+        makers: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     Filled {
         taker: UpdatedEntityEvents<'a, SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
+        makers: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     CanceledAfterPartialFill {
         taker: UpdatedEntityEvents<'a, SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
+        makers: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     Rejected {
         taker: UpdatedEntityEvents<'a, SpotOrderV7>,
@@ -132,7 +132,7 @@ pub fn match_spot_order_from<'a>(
     let mut remaining = taker_facts.size;
     let mut taker_fee_total = Decimal::ZERO;
     let mut quote_notional_total = Decimal::ZERO;
-    let mut fills = Vec::new();
+    let mut fills = bumpalo::collections::Vec::with_capacity_in(makers.len(), arena);
     for (maker_index, maker) in makers.iter().enumerate() {
         if remaining == Decimal::ZERO {
             break;
@@ -201,7 +201,7 @@ pub fn match_spot_order_from<'a>(
         input,
     )?;
 
-    let mut maker_changes = Vec::with_capacity(fills.len());
+    let mut maker_changes = bumpalo::collections::Vec::with_capacity_in(fills.len(), arena);
     for (fill_index, fill) in fills.iter().enumerate() {
         let maker = makers
             .get(fill.maker_index)
@@ -228,7 +228,7 @@ pub fn match_spot_order_from<'a>(
     let trade_index_start = 1usize
         .checked_add(maker_changes.len())
         .ok_or_else(|| match_error("command index overflow"))?;
-    let mut trades = Vec::with_capacity(fills.len());
+    let mut trades = bumpalo::collections::Vec::with_capacity_in(fills.len(), arena);
     for (fill_index, fill) in fills.iter().enumerate() {
         let maker = makers
             .get(fill.maker_index)
@@ -356,7 +356,7 @@ fn create_trade<'a>(
     );
     let mut event = trade.create_event(arena, &metadata)?;
     event.domain_event_type = 1;
-    Ok(CreatedEntityEvent::new(trade, event))
+    Ok(CreatedEntityEvent::new(trade, [event]))
 }
 
 fn match_fee(notional: Decimal, bps: u64, scale: u32) -> Result<Decimal, EntityError> {

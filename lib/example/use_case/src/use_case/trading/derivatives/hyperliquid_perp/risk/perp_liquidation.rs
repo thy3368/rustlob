@@ -32,7 +32,7 @@ pub enum PlaceOnlySpotOrderV3AfterChanges<'a> {
     },
     Orders {
         liquidation_id: String,
-        orders: Vec<PlaceHyperliquidPerpOrderChanges<'a>>,
+        orders: bumpalo::collections::Vec<'a, PlaceHyperliquidPerpOrderChanges<'a>>,
     },
 }
 
@@ -59,20 +59,18 @@ pub struct LiquidationState {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PerpLiquidation;
 
-impl common_entity::UseCaseV3Kernel for PerpLiquidation {
+impl common_entity::UseCaseV4Kernel for PerpLiquidation {
     type Command = LiquidationCmd;
     type StateGiven = LiquidationState;
     type Error = LiquidationError;
     type StateChanged<'a> = PlaceOnlySpotOrderV3AfterChanges<'a>;
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        *out = PlaceOnlySpotOrderV3AfterChanges::NoAction;
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let clearinghouse_state = &given_state.clearinghouse_state;
         if cmd.liquidation_id.is_empty()
             || cmd.maintenance_margin_rate.is_sign_negative()
@@ -86,19 +84,18 @@ impl common_entity::UseCaseV3Kernel for PerpLiquidation {
         let equity = clearinghouse_state.equity();
         let mm = clearinghouse_state.maintenance_margin_required();
         if equity <= rust_decimal::Decimal::ZERO {
-            *out = PlaceOnlySpotOrderV3AfterChanges::Adl {
+            return Ok(PlaceOnlySpotOrderV3AfterChanges::Adl {
                 liquidation_id: cmd.liquidation_id.clone(),
-            };
-            return Ok(());
+            });
         }
         if equity * rust_decimal::Decimal::from(3) < mm * rust_decimal::Decimal::from(2) {
-            *out = PlaceOnlySpotOrderV3AfterChanges::Backstop {
+            return Ok(PlaceOnlySpotOrderV3AfterChanges::Backstop {
                 liquidation_id: cmd.liquidation_id.clone(),
-            };
-            return Ok(());
+            });
         }
         if equity <= mm {
-            let mut orders = Vec::with_capacity(given_state.order_states.len());
+            let mut orders =
+                bumpalo::collections::Vec::with_capacity_in(given_state.order_states.len(), arena);
             for (symbol, state) in &given_state.order_states {
                 let position = &state.position;
                 let mark = cmd
@@ -125,10 +122,9 @@ impl common_entity::UseCaseV3Kernel for PerpLiquidation {
                     liquidation_id: Some(cmd.liquidation_id.clone()),
                 };
                 let child_log = common_entity::LogEntrySequencer::derive(cmd, child);
-                let mut changes = PlaceHyperliquidPerpOrderChanges::preallocated();
-                super::super::execution::place_perp_order::compute_place_hyperliquid_perp_order_changes(arena,
+                let changes = super::super::execution::place_perp_order::compute_place_hyperliquid_perp_order_changes(arena,
                         &child_log,
-                        state,&mut changes,
+                        state,
                     )
                     .map_err(|source| LiquidationError::Order {
                         symbol: symbol.clone(),
@@ -136,13 +132,12 @@ impl common_entity::UseCaseV3Kernel for PerpLiquidation {
                     })?;
                 orders.push(changes);
             }
-            *out = PlaceOnlySpotOrderV3AfterChanges::Orders {
+            return Ok(PlaceOnlySpotOrderV3AfterChanges::Orders {
                 liquidation_id: cmd.liquidation_id.clone(),
                 orders,
-            };
-            return Ok(());
+            });
         }
-        Ok(())
+        Ok(PlaceOnlySpotOrderV3AfterChanges::NoAction)
     }
 }
 
@@ -170,7 +165,7 @@ mod allocation_contract_tests {
 
     use common_entity::fsm_v4::FsmV4;
     use common_entity::harness::alloc_guard;
-    use common_entity::{LogEntrySequencer, UseCaseV3Kernel};
+    use common_entity::{LogEntrySequencer, UseCaseV4Kernel};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::clearinghouse::perp_clearinghouse_state_v3::{
         CrossPositionInput, PerpClearinghouseStateV3,
@@ -259,12 +254,11 @@ mod allocation_contract_tests {
 
         alloc_guard::reset();
         alloc_guard::enable();
-        let mut changed = PlaceOnlySpotOrderV3AfterChanges::NoAction;
-        let result = PerpLiquidation.compute_state_changed_into_unchecked(
+
+        let result = PerpLiquidation.compute_state_changed_unchecked(
             arena,
             black_box(&command),
             black_box(&state),
-            &mut changed,
         );
         let (allocations, bytes) = alloc_guard::snapshot();
         alloc_guard::disable();
@@ -277,7 +271,7 @@ mod allocation_contract_tests {
             bytes, 0,
             "PerpLiquidation: {allocations} 次分配，新增 {bytes} 字节"
         );
-        result.expect("健康账户不应生成强平错误");
+        let changed = result.expect("健康账户不应生成强平错误");
         assert!(matches!(
             changed,
             PlaceOnlySpotOrderV3AfterChanges::NoAction

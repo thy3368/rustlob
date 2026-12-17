@@ -1,11 +1,11 @@
-use crate::UseCaseV3;
+use crate::UseCaseV4;
 
 /// adapter-side request 到 family Internet 的映射约定。
 ///
 /// executor 不直接依赖该 trait；adapter 可用它把 request 转成 Internet 后再执行。
 pub trait Request2Command<F>
 where
-    F: UseCaseV3,
+    F: UseCaseV4,
 {
     type Request;
 

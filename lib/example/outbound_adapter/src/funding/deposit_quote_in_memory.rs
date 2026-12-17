@@ -1,4 +1,4 @@
-use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3};
+use common_entity::{Entity, LogEntry, StateSinkV4, StateSourceV4};
 use example_core_use_case::{
     DepositQuoteChanges, DepositQuoteCmd, DepositQuoteState, DepositQuoteUseCase,
 };
@@ -16,7 +16,7 @@ impl InMemoryDepositQuoteOutbound {
     }
 }
 
-impl StateSourceV3<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
+impl StateSourceV4<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn load_given_state(
@@ -34,7 +34,7 @@ impl StateSourceV3<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
     }
 }
 
-impl StateSinkV3<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
+impl StateSinkV4<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
     type Error = DepositQuoteOutboundError;
 
     fn replay(&mut self, changed: &DepositQuoteChanges) -> Result<(), Self::Error> {

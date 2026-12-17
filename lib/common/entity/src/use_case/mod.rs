@@ -10,4 +10,5 @@ pub mod use_case_v3;
 pub mod use_case_v4;
 
 pub mod entity_changes_v4;
+pub mod executor_v4;
 pub mod function;

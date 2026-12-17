@@ -39,30 +39,11 @@ pub trait DueScheduledCancelSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerScheduledCancelChanges<'a> {
     pub changed_schedule: UpdatedEntityEvents<'a, ScheduledCancel>,
-    pub canceled_spot_orders: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
-    pub changed_spot_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
-    pub canceled_perp_orders: Vec<UpdatedEntityEvents<'a, PerpOrderV3>>,
+    pub canceled_spot_orders: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, SpotOrderV7>>,
+    pub changed_spot_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
+    pub canceled_perp_orders: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, PerpOrderV3>>,
     pub trigger_count_today: u8,
-    events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
-}
-
-impl<'a> TriggerScheduledCancelChanges<'a> {
-    /// 在计算窗口外准备可复用的结果容器。
-    pub fn preallocated(
-        _arena: &'a common_entity::Bump,
-        state: &TriggerScheduledCancelState,
-    ) -> Self {
-        Self {
-            changed_schedule: UpdatedEntityEvents::empty(state.scheduled_cancel),
-            canceled_spot_orders: Vec::with_capacity(state.spot_orders.len()),
-            changed_spot_balances: Vec::with_capacity(state.spot_balances.len()),
-            canceled_perp_orders: Vec::with_capacity(state.perp_orders.len()),
-            trigger_count_today: 0,
-            events: Vec::with_capacity(
-                1 + state.spot_orders.len() + state.spot_balances.len() + state.perp_orders.len(),
-            ),
-        }
-    }
+    events: bumpalo::collections::Vec<'a, ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges<'a> {
@@ -102,7 +83,7 @@ pub enum TriggerScheduledCancelError {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TriggerScheduledCancelUseCase;
 
-impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
+impl common_entity::UseCaseV4Kernel for TriggerScheduledCancelUseCase {
     type Command = TriggerScheduledCancelCmd;
     type StateGiven = TriggerScheduledCancelState;
     type Error = TriggerScheduledCancelError;
@@ -139,28 +120,31 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        let canceled_spot_orders = &mut out.canceled_spot_orders;
-        canceled_spot_orders.clear();
-        let canceled_perp_orders = &mut out.canceled_perp_orders;
-        canceled_perp_orders.clear();
-        let changed_spot_balances = &mut out.changed_spot_balances;
-        changed_spot_balances.clear();
-        let events = &mut out.events;
-        events.clear();
-        out.trigger_count_today = 0;
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        let mut canceled_spot_orders =
+            bumpalo::collections::Vec::with_capacity_in(state.spot_orders.len(), arena);
+
+        let mut canceled_perp_orders =
+            bumpalo::collections::Vec::with_capacity_in(state.perp_orders.len(), arena);
+
+        let mut changed_spot_balances =
+            bumpalo::collections::Vec::with_capacity_in(state.spot_balances.len(), arena);
+
+        let mut events = bumpalo::collections::Vec::with_capacity_in(
+            1 + state.spot_orders.len() + state.spot_balances.len() + state.perp_orders.len(),
+            arena,
+        );
+
         let schedule_before = state.scheduled_cancel;
         let mut schedule_after = schedule_before;
         let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
 
         let balances_after = arena.alloc_slice_copy(&state.spot_balances);
-        canceled_spot_orders.reserve(state.spot_orders.len());
         for before in &state.spot_orders {
             let command = LogEntrySequencer::from_metadata_with_topic(
                 0,
@@ -206,7 +190,6 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                 changed_spot_balances.push(UpdatedEntityEvents::new(after, [event]));
             }
         }
-        canceled_perp_orders.reserve(state.perp_orders.len());
         for before in &state.perp_orders {
             let command_index = u32::try_from(
                 canceled_spot_orders.len()
@@ -230,8 +213,8 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
         let schedule_meta = LogEntrySequencer::derive_at(cmd, 0, ());
         let event =
             schedule_after.update_event(arena, &schedule_before, schedule_meta.metadata())?;
-        out.changed_schedule = UpdatedEntityEvents::new(schedule_after, [event]);
-        events.extend(out.changed_schedule.events().iter().cloned());
+        let changed_schedule = UpdatedEntityEvents::new(schedule_after, [event]);
+        events.extend(changed_schedule.events().iter().cloned());
         for change in canceled_spot_orders.iter() {
             events.extend(change.events().iter().cloned());
         }
@@ -245,7 +228,14 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
             event.command_index = u32::try_from(index)
                 .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
         }
-        out.trigger_count_today = trigger_count_today;
-        Ok(())
+
+        Ok(TriggerScheduledCancelChanges {
+            canceled_spot_orders,
+            canceled_perp_orders,
+            changed_spot_balances,
+            events,
+            changed_schedule,
+            trigger_count_today,
+        })
     }
 }

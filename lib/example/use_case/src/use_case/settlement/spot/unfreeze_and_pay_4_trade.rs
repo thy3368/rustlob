@@ -124,18 +124,6 @@ impl<'a> common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChan
     }
 }
 
-impl<'a> UnFreezeSpotOrderV2AfterChanges<'a> {
-    pub fn preallocated(_arena: &'a common_entity::Bump, state: &UnFreezeSpotOrderV2State) -> Self {
-        Self {
-            trade: UpdatedEntityEvents::empty(state.trade),
-            buyer_base_balance: UpdatedEntityEvents::empty(state.buyer_base_balance),
-            buyer_quote_balance: UpdatedEntityEvents::empty(state.buyer_quote_balance),
-            seller_base_balance: UpdatedEntityEvents::empty(state.seller_base_balance),
-            seller_quote_balance: UpdatedEntityEvents::empty(state.seller_quote_balance),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UnFreezeSpotOrderV2Error {
     #[error(transparent)]
@@ -165,7 +153,7 @@ pub enum UnFreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UnFreeze4SpotOrderV2UseCase;
 
-impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV4Kernel for UnFreeze4SpotOrderV2UseCase {
     type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = UnFreezeSpotOrderV2Error;
@@ -230,13 +218,12 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let amounts = given_state.trade.settlement_amounts()?;
         let command = LogEntrySequencer::from_metadata_at(
             cmd.lsn(),
@@ -287,14 +274,13 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
                 amount: amounts.seller_quote_receipt,
             },
         )?;
-        *state_changed = UnFreezeSpotOrderV2AfterChanges {
+        Ok(UnFreezeSpotOrderV2AfterChanges {
             trade,
             buyer_base_balance,
             buyer_quote_balance,
             seller_base_balance,
             seller_quote_balance,
-        };
-        Ok(())
+        })
     }
 }
 

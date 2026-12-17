@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use common_entity::{
-    Entity, LogEntry, ReplayableEntityChanged, StateSinkV3, StateSourceV3, UpdatedEntityEvents,
+    Entity, LogEntry, ReplayableEntityChanged, StateSinkV4, StateSourceV4, UpdatedEntityEvents,
 };
 use example_core_entity::spot::SpotTradeV3;
 use example_core_entity::{BalanceV2, PartyId, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
@@ -36,7 +36,7 @@ pub enum PlaceSpotOrderBuildBlockSourceError {
     AmbiguousBalance,
 }
 
-impl StateSourceV3<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
+impl StateSourceV4<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
     type Error = PlaceSpotOrderBuildBlockSourceError;
 
     fn load_given_state(
@@ -132,7 +132,7 @@ pub enum PlaceSpotOrderBuildBlockSinkError {
     TradeIdOverflow,
 }
 
-impl StateSinkV3<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
+impl StateSinkV4<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
     type Error = PlaceSpotOrderBuildBlockSinkError;
 
     fn replay(&mut self, changes: &PlaceSpotOrderPipelineV2Changes) -> Result<(), Self::Error> {
@@ -148,7 +148,6 @@ fn apply_pipeline_changes(
     changes: &PlaceSpotOrderPipelineV2Changes,
 ) -> Result<(), PlaceSpotOrderBuildBlockSinkError> {
     let (created, frozen, matched, settled, unfrozen) = match changes {
-        PlaceSpotOrderPipelineV2Changes::Empty => return Ok(()),
         PlaceSpotOrderPipelineV2Changes::Resting {
             created_order,
             frozen,

@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, StateSinkV3, StateSourceV3, stable_string_entity_id};
+use common_entity::{LogEntry, StateSinkV4, StateSourceV4, stable_string_entity_id};
 use example_core_use_case::{
     BalanceV2, WithdrawQuoteChanges, WithdrawQuoteCmd, WithdrawQuoteState, WithdrawQuoteUseCase,
 };
@@ -20,7 +20,7 @@ impl MySqlWithdrawQuoteOutbound {
     }
 }
 
-impl StateSourceV3<WithdrawQuoteUseCase> for MySqlWithdrawQuoteOutbound {
+impl StateSourceV4<WithdrawQuoteUseCase> for MySqlWithdrawQuoteOutbound {
     type Error = WithdrawQuoteOutboundError;
 
     fn load_given_state(
@@ -70,7 +70,7 @@ impl MySqlWithdrawQuoteOutbound {
     }
 }
 
-impl StateSinkV3<WithdrawQuoteUseCase> for MySqlWithdrawQuoteOutbound {
+impl StateSinkV4<WithdrawQuoteUseCase> for MySqlWithdrawQuoteOutbound {
     type Error = WithdrawQuoteOutboundError;
 
     fn replay(&mut self, changed: &WithdrawQuoteChanges) -> Result<(), Self::Error> {

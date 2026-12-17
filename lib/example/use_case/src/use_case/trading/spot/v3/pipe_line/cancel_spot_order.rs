@@ -36,12 +36,6 @@ impl<'a> CancelSpotOrderFsmV3Changes<'a> {
             balance: None,
         }
     }
-    pub fn preallocated(
-        _arena: &'a common_entity::Bump,
-        state: &CancelSpotOrderFsmV3State,
-    ) -> Self {
-        Self::order_only(UpdatedEntityEvents::empty(state.order))
-    }
 }
 
 impl<'a> ReplayableEntityChanged for CancelSpotOrderFsmV3Changes<'a> {
@@ -81,7 +75,7 @@ pub enum CancelSpotOrderFsmV3Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CancelSpotOrderFsmV3UseCase;
 
-impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
+impl common_entity::UseCaseV4Kernel for CancelSpotOrderFsmV3UseCase {
     type Command = CancelSpotOrderFsmV3Cmd;
     type StateGiven = CancelSpotOrderFsmV3State;
     type Error = CancelSpotOrderFsmV3Error;
@@ -102,13 +96,12 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
         validate_state(cmd, state)
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let order = &state.order;
         let balance = &state.balance;
         let order_command = LogEntrySequencer::from_metadata_with_topic_at(
@@ -157,8 +150,7 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
                 .map_err(map_balance_error)?;
             changes.balance = Some(UpdatedEntityEvents::new(after, [event]));
         }
-        *out = changes;
-        Ok(())
+        Ok(changes)
     }
 }
 

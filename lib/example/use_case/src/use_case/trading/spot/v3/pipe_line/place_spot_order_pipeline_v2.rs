@@ -21,7 +21,7 @@ pub struct PlaceSpotOrderPipelineV2State {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PlaceSpotOrderPipelineV2UseCase;
 
-impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
+impl common_entity::UseCaseV4Kernel for PlaceSpotOrderPipelineV2UseCase {
     type Command = PlaceSpotOrderPipelineV2Cmd;
     type StateGiven = PlaceSpotOrderPipelineV2State;
     type Error = PlaceSpotOrderPipelineV2Error;
@@ -52,15 +52,13 @@ impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
         )
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        *out = PlaceSpotOrderPipelineV2Changes::Empty;
-        *out = run_validated_pipeline(
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        run_validated_pipeline(
             arena,
             cmd.clone(),
             &state.maker_orders,
@@ -69,7 +67,6 @@ impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
             state.trade_id_start,
             state.maker_fee_bps,
             state.taker_fee_bps,
-        )?;
-        Ok(())
+        )
     }
 }

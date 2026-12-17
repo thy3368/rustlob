@@ -32,6 +32,6 @@ pub fn place_spot_order<'a>(
     let mut event = order.create_event(arena, &metadata)?;
     event.domain_event_type = 1;
 
-    let order = CreatedEntityEvent::new(order, event);
+    let order = CreatedEntityEvent::new(order, [event]);
     Ok(PlaceSpotOrderPipeChanges { order })
 }

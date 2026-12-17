@@ -143,7 +143,7 @@ fn every_production_kernel_has_a_zero_allocation_test() {
 }
 
 #[test]
-fn every_production_use_case_v3_kernel_is_registered_once() {
+fn every_production_use_case_v4_kernel_is_registered_once() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(ROOT);
     let mut files = Vec::new();
     collect_rust_files(&root, &mut files);
@@ -161,12 +161,12 @@ fn every_production_use_case_v3_kernel_is_registered_once() {
             if !trait_path
                 .segments
                 .last()
-                .is_some_and(|segment| segment.ident == "UseCaseV3Kernel")
+                .is_some_and(|segment| segment.ident == "UseCaseV4Kernel")
             {
                 continue;
             }
             let syn::Type::Path(self_type) = item_impl.self_ty.as_ref() else {
-                panic!("UseCaseV3Kernel 实现类型必须是命名路径: {}", path.display());
+                panic!("UseCaseV4Kernel 实现类型必须是命名路径: {}", path.display());
             };
             let type_name = self_type.path.segments.last().unwrap().ident.to_string();
             let relative = path
@@ -176,7 +176,7 @@ fn every_production_use_case_v3_kernel_is_registered_once() {
                 .into_owned();
             assert!(
                 discovered.insert((relative, type_name)),
-                "发现重复 UseCaseV3Kernel 实现"
+                "发现重复 UseCaseV4Kernel 实现"
             );
         }
     }

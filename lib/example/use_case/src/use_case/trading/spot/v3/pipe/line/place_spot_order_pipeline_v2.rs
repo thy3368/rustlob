@@ -28,7 +28,6 @@ use crate::pipe::unfreeze_matched_spot_orders::{
 /// 独立现货下单 pipe_line 的分支化业务事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceSpotOrderPipelineV2Changes<'a> {
-    Empty,
     Resting {
         created_order: PlaceSpotOrderPipeChanges<'a>,
         frozen: FreezeSpotOrderPipeChanges<'a>,
@@ -65,7 +64,6 @@ pub enum PlaceSpotOrderPipelineV2Changes<'a> {
 impl<'a> ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes<'a> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let (created, frozen, matched, settled, unfrozen) = match self {
-            Self::Empty => return Vec::default(),
             Self::Resting {
                 created_order,
                 frozen,

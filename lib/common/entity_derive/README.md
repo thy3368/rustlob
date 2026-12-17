@@ -20,7 +20,7 @@ fn pack(key: &[u8; 16]) -> u128 {
 }
 ```
 
-创建时调用 `self.write_fields(None, event)`，写入全部已声明字段，包括空值。更新时由 `FsmKernel::write_changes` 调用 `after.write_fields(Some(self), event)`，只追加前后值不同的字段。调用方负责事件头、版本、字段容量和载荷容量。写入失败时应丢弃本次输出，复用前清空字段。
+创建时调用 `self.write_fields(None, event)`，写入全部已声明字段，包括空值。更新时由 `FsmKernelV4::write_changes` 调用 `after.write_fields(Some(self), event)`，只追加前后值不同的字段。框架按实体声明的字段和载荷上限在 Block Arena 中独立创建事件并填写事件头和版本。V7 的 128 位数也使用载荷区，每个非空值占 16 字节。写入失败时丢弃本次输出。
 
 - 每个 ID 必须是唯一的非零 `u16` 字面量。按 ID 升序写入，调整声明顺序不会改变事件布局。
 - 支持 `bool`、`u32`、`u64`、`u128`、`i32`、`i64`、`i128`、`str` 和 `bytes`。`enum_u32` 将无数据枚举转为稳定的数值编码。

@@ -1,6 +1,6 @@
 use std::hint::black_box;
 
-use entity::UseCaseV3;
+use entity::UseCaseV4;
 use entity::harness::alloc_guard::{self, Guard};
 use support::reserve_balance_use_case::{
     ReserveBalanceCommand, ReserveBalanceStateGiven, ReserveBalanceUseCase,
@@ -31,19 +31,12 @@ fn zero_allocation_assertion_preserves_results_and_detects_allocations()
     );
     let arena = &entity::Bump::new();
     let state_given = ReserveBalanceStateGiven { available: 100 };
-    let mut state_changed =
-        support::reserve_balance_use_case::ReserveBalanceStateChanged { available: 0 };
 
     let result = entity::assert_zero_alloc!({
-        use_case.compute_state_changed_into(
-            arena,
-            black_box(&command),
-            black_box(&state_given),
-            black_box(&mut state_changed),
-        )
+        use_case.compute_state_changed(arena, black_box(&command), black_box(&state_given))
     });
     assert!(result.is_ok(), "预留余额应成功 {result:?}");
-    assert_eq!(state_changed.available, 60);
+    assert_eq!(result.unwrap().available, 60);
     alloc_guard::disable();
     Ok(())
 }

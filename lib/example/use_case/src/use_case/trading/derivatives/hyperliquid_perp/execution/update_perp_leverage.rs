@@ -53,15 +53,7 @@ impl<'a> common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverag
     }
 }
 
-impl<'a> UpdateHyperliquidPerpLeverageChanges<'a> {
-    pub fn preallocated(_arena: &'a common_entity::Bump, position: PerpPositionV3) -> Self {
-        Self {
-            changed_position: UpdatedEntityEvents::empty(position),
-        }
-    }
-}
-
-impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
+impl common_entity::UseCaseV4Kernel for UpdateHyperliquidPerpLeverageUseCase {
     type Command = UpdateHyperliquidPerpLeverageCmd;
     type StateGiven = UpdateHyperliquidPerpLeverageState;
     type Error = UpdateHyperliquidPerpLeverageError;
@@ -91,13 +83,12 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let command = LogEntrySequencer::derive_at(
             cmd,
             0,
@@ -112,8 +103,9 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
             .position
             .transition(command, arena)
             .map_err(map_position_error)?;
-        state_changed.changed_position = UpdatedEntityEvents::new(after, [event]);
-        Ok(())
+        Ok(UpdateHyperliquidPerpLeverageChanges {
+            changed_position: UpdatedEntityEvents::new(after, [event]),
+        })
     }
 }
 

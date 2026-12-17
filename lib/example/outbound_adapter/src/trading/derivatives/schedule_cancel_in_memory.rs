@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common_entity::{Entity, LogEntry, ReplayableEntityChanged, StateSinkV3, StateSourceV3};
+use common_entity::{Entity, LogEntry, ReplayableEntityChanged, StateSinkV4, StateSourceV4};
 use example_core_use_case::{
     BalanceV2, DueScheduledCancelSource, PartyId, PerpOrderV3, ScheduleHyperliquidCancelChanges,
     ScheduleHyperliquidCancelCmd, ScheduleHyperliquidCancelState, ScheduleHyperliquidCancelUseCase,
@@ -147,7 +147,7 @@ impl DueScheduledCancelSource for HyperliquidScheduleCancelInMemoryOutbound {
     }
 }
 
-impl StateSourceV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSourceV4<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn load_given_state(
@@ -165,7 +165,7 @@ impl StateSourceV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCanc
     }
 }
 
-impl StateSourceV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSourceV4<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn load_given_state(
@@ -214,7 +214,7 @@ fn is_terminal(status: SpotOrderStatus) -> bool {
     )
 }
 
-impl StateSinkV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSinkV4<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn replay(&mut self, changed: &ScheduleHyperliquidCancelChanges) -> Result<(), Self::Error> {
@@ -236,7 +236,7 @@ impl StateSinkV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancel
     }
 }
 
-impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
+impl StateSinkV4<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInMemoryOutbound {
     type Error = HyperliquidScheduleCancelOutboundError;
 
     fn replay(&mut self, changed: &TriggerScheduledCancelChanges) -> Result<(), Self::Error> {

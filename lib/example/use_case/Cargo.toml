@@ -27,16 +27,18 @@ rust_decimal = { version = "1.41", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
+bumpalo = {version = "3.19", features = ["collections"]}
+arrayvec = "0.7"
+
 [dev-dependencies]
-bumpalo = "3.19"
 proptest = "1"
 rstest = "0.23"
 serde_json = "1"
 syn = { version = "2", features = ["full"] }
 
 [[test]]
-name = "all_use_case_v3_zero_alloc"
-path = "tests/all_use_case_v3_zero_alloc.rs"
+name = "all_use_case_v4_zero_alloc"
+path = "tests/all_use_case_v4_zero_alloc.rs"
 
 [lints]
 workspace = true

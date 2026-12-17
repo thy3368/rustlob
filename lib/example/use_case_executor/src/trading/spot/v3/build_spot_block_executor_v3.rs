@@ -1,4 +1,4 @@
-use common_entity::{ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged};
+use common_entity::{ExecutionErrorV4, LogEntry, LogEntrySequencer, ReplayableEntityChanged};
 use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
     PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
@@ -69,7 +69,7 @@ pub enum SpotBlockErrorV2 {
 
 pub type PlaceSpotBlockExecutionResult<'a> = Result<
     PlaceSpotOrderPipelineV2Changes<'a>,
-    ExecutionErrorV3<
+    ExecutionErrorV4<
         PlaceSpotOrderPipelineV2Error,
         PlaceSpotOrderBuildBlockSourceError,
         PlaceSpotOrderBuildBlockSinkError,
@@ -78,7 +78,7 @@ pub type PlaceSpotBlockExecutionResult<'a> = Result<
 
 pub type CancelSpotBlockExecutionResult<'a> = Result<
     CancelSpotOrderFsmV3Changes<'a>,
-    ExecutionErrorV3<
+    ExecutionErrorV4<
         CancelSpotOrderFsmV3Error,
         CancelSpotOrderBuildBlockSourceError,
         CancelSpotOrderBuildBlockSinkError,
@@ -99,7 +99,7 @@ pub enum SpotBlockCommandExecutionV3<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpotBlockExecutionV3<'a> {
-    pub command_results: Vec<SpotBlockCommandExecutionV3<'a>>,
+    pub command_results: bumpalo::collections::Vec<'a, SpotBlockCommandExecutionV3<'a>>,
 }
 
 impl ReplayableEntityChanged for SpotBlockExecutionV3<'_> {
@@ -127,21 +127,13 @@ pub fn build_block_spot_v3<'a>(
     state: &mut State4BuildBlock,
 ) -> Result<SpotBlockExecutionV3<'a>, SpotBlockErrorV2> {
     SpotBlockCmds::validate_entries(cmds)?;
-    let mut command_results = Vec::with_capacity(cmds.len());
+    let mut command_results = bumpalo::collections::Vec::with_capacity_in(cmds.len(), arena);
     for item in cmds {
         match item.payload().clone() {
             SpotBlockCommandV2::Place(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let mut changed = PlaceSpotOrderPipelineV2Changes::Empty;
-                let result = execute_place_spot_order_v3(
-                    arena,
-                    &command,
-                    state,
-                    &mut changed,
-                    &mut candidate,
-                )
-                .map(|()| changed);
+                let result = execute_place_spot_order_v3(arena, &command, state, &mut candidate);
                 if result.is_ok() {
                     *state = candidate;
                 }
@@ -209,13 +201,13 @@ mod tests {
                 .map(|block| block.command_results.as_slice()),
             Ok([
                 SpotBlockCommandExecutionV3::Cancel {
-                    result: Err(ExecutionErrorV3::Business(
+                    result: Err(ExecutionErrorV4::Business(
                         CancelSpotOrderFsmV3Error::InvalidOid
                     )),
                     ..
                 },
                 SpotBlockCommandExecutionV3::Cancel {
-                    result: Err(ExecutionErrorV3::LoadState(_)),
+                    result: Err(ExecutionErrorV4::LoadState(_)),
                     ..
                 }
             ])

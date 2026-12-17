@@ -1,4 +1,4 @@
-use common_entity::{Entity, LogEntry, StateSinkV3, StateSourceV3};
+use common_entity::{Entity, LogEntry, StateSinkV4, StateSourceV4};
 use example_core_use_case::{
     WithdrawQuoteChanges, WithdrawQuoteCmd, WithdrawQuoteState, WithdrawQuoteUseCase,
 };
@@ -16,7 +16,7 @@ impl InMemoryWithdrawQuoteOutbound {
     }
 }
 
-impl StateSourceV3<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
+impl StateSourceV4<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
     type Error = WithdrawQuoteOutboundError;
 
     fn load_given_state(
@@ -34,7 +34,7 @@ impl StateSourceV3<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
     }
 }
 
-impl StateSinkV3<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
+impl StateSinkV4<WithdrawQuoteUseCase> for InMemoryWithdrawQuoteOutbound {
     type Error = WithdrawQuoteOutboundError;
 
     fn replay(&mut self, changed: &WithdrawQuoteChanges) -> Result<(), Self::Error> {

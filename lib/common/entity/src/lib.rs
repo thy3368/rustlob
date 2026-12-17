@@ -39,9 +39,13 @@ pub use use_case::entity_changes_v4::{
     CreatedEntityEvent, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
+#[allow(deprecated)]
 pub use use_case::executor_v3::{
-    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, execute_use_case_v3,
+    ExecutionErrorV3, StateSinkV3, StateSourceV3, execute_use_case_v3,
     execute_use_case_v3_with_buffer,
+};
+pub use use_case::executor_v4::{
+    ExecutionErrorV4, StateSinkV4, StateSourceV4, UseCaseContractError, execute_use_case_v4,
 };
 pub use use_case::function::{
     ComputeView, Function, FunctionExecutor, QueryExecutionError, ReadModelSource,
@@ -50,6 +54,7 @@ pub use use_case::log_entry::{LogEntry, LogEntryMetadata, PartyId, PartyIdError}
 pub use use_case::log_entry_repo::LogEntryRepo;
 pub use use_case::request_2_command::Request2Command;
 pub use use_case::rewal_log_entry_repo::{RewalLogEntryRepo, RewalLogEntryRepoError};
+#[allow(deprecated)]
 pub use use_case::use_case_v3::{UseCaseV3, UseCaseV3Kernel};
 pub use use_case::use_case_v4::{UseCaseV4, UseCaseV4Kernel};
 

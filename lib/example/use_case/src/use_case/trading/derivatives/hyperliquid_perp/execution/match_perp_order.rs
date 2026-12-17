@@ -52,22 +52,9 @@ pub struct MatchHyperliquidPerpOrderUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MatchHyperliquidPerpOrderChanges<'a> {
-    pub created_trades: Vec<CreatedEntityEvent<'a, PerpTradeV3>>,
-    pub updated_maker_orders: Vec<UpdatedEntityEvents<'a, PerpOrderV3>>,
+    pub created_trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, PerpTradeV3>>,
+    pub updated_maker_orders: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, PerpOrderV3>>,
     pub updated_taker_order: UpdatedEntityEvents<'a, PerpOrderV3>,
-}
-
-impl<'a> MatchHyperliquidPerpOrderChanges<'a> {
-    pub fn preallocated(
-        _arena: &'a common_entity::Bump,
-        state: &MatchHyperliquidPerpOrderState,
-    ) -> Self {
-        Self {
-            created_trades: Vec::with_capacity(state.maker_orders.len()),
-            updated_maker_orders: Vec::with_capacity(state.maker_orders.len()),
-            updated_taker_order: UpdatedEntityEvents::empty(state.taker_order),
-        }
-    }
 }
 
 impl<'a> common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges<'a> {
@@ -75,7 +62,7 @@ impl<'a> common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderCha
         let mut events =
             Vec::with_capacity(self.created_trades.len() + self.updated_maker_orders.len() + 1);
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
-            events.push(trade.event());
+            events.extend(trade.events());
             events.extend(maker.events());
         }
         events.extend(self.updated_taker_order.events());
@@ -83,7 +70,7 @@ impl<'a> common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderCha
     }
 }
 
-impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
+impl common_entity::UseCaseV4Kernel for MatchHyperliquidPerpOrderUseCase {
     type Command = MatchHyperliquidPerpOrderCmd;
     type StateGiven = MatchHyperliquidPerpOrderState;
     type Error = MatchHyperliquidPerpOrderError;
@@ -111,17 +98,18 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        out: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        let created_trades = &mut out.created_trades;
-        created_trades.clear();
-        let updated_maker_orders = &mut out.updated_maker_orders;
-        updated_maker_orders.clear();
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        let mut created_trades =
+            bumpalo::collections::Vec::with_capacity_in(state.maker_orders.len(), arena);
+
+        let mut updated_maker_orders =
+            bumpalo::collections::Vec::with_capacity_in(state.maker_orders.len(), arena);
+
         let taker_before = state.taker_order;
         let input = MatchPerpOrderV3Input {
             match_id: cmd.match_id,
@@ -131,8 +119,6 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
         };
         let makers = arena.alloc_slice_copy(&state.maker_orders);
         let mut projection = Ok(());
-        created_trades.reserve(makers.len());
-        updated_maker_orders.reserve(makers.len());
         let taker_after =
             taker_before.match_orders_into(makers, input, cmd.metadata(), |trade| {
                 if projection.is_err() {
@@ -145,7 +131,7 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                         .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
                     let metadata = LogEntrySequencer::derive_at(cmd, index, ());
                     let event = trade.create_event(arena, metadata.metadata())?;
-                    created_trades.push(CreatedEntityEvent::new(trade, event));
+                    created_trades.push(CreatedEntityEvent::new(trade, [event]));
                     Ok(())
                 })();
             })?;
@@ -182,14 +168,18 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
             .update_event(arena, &taker_before, metadata.metadata())
             .map_err(PerpOrderV3Error::from)?;
         event.domain_event_type = PerpOrderV3::MATCH_EVENT_TYPE;
-        out.updated_taker_order = UpdatedEntityEvents::new(taker_after, [event]);
-        Ok(())
+        let updated_taker_order = UpdatedEntityEvents::new(taker_after, [event]);
+        Ok(MatchHyperliquidPerpOrderChanges {
+            created_trades,
+            updated_maker_orders,
+            updated_taker_order,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UseCaseV3};
+    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UseCaseV4};
 
     use super::*;
     use crate::entity::account::coin::Coin;
@@ -280,9 +270,8 @@ mod tests {
             maker_fee_rate: Decimal::new(5, 4),
         };
         // When: 撮合 use case 计算本次唯一 after truth。
-        let mut changes = MatchHyperliquidPerpOrderChanges::preallocated(arena, &state);
-        MatchHyperliquidPerpOrderUseCase
-            .compute_state_changed_into(arena, &command, &state, &mut changes)
+        let changes = MatchHyperliquidPerpOrderUseCase
+            .compute_state_changed(arena, &command, &state)
             .unwrap();
 
         // Then: trade after truth 与 create event 同属一个容器，maker/taker 业务结果不变。
@@ -297,8 +286,8 @@ mod tests {
             vec![201, 202]
         );
         for created in &changes.created_trades {
-            assert_eq!(created.event().entity_id, created.after().entity_id());
-            assert_eq!(created.event().entity_type, PerpTradeV3::entity_type());
+            assert_eq!(created.events()[0].entity_id, created.after().entity_id());
+            assert_eq!(created.events()[0].entity_type, PerpTradeV3::entity_type());
         }
         assert!(
             changes

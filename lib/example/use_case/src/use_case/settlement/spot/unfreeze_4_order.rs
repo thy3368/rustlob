@@ -52,7 +52,7 @@ pub enum FreezeSpotOrderV2Error {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Freeze4SpotOrderV2UseCase;
 
-impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
+impl common_entity::UseCaseV4Kernel for Freeze4SpotOrderV2UseCase {
     type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
@@ -87,13 +87,12 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_into_unchecked<'a>(
+    fn compute_state_changed_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
         let command = LogEntrySequencer::from_metadata_with_topic(
             0,
@@ -107,8 +106,9 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
             },
         );
         let (after, event) = given_state.balance.transition(command, arena)?;
-        state_changed.balance = UpdatedEntityEvents::new(after, [event]);
-        Ok(())
+        Ok(UnFreezeSpotOrderV2AfterChanges {
+            balance: UpdatedEntityEvents::new(after, [event]),
+        })
     }
 }
 
@@ -117,7 +117,7 @@ mod allocation_contract_tests {
     use std::hint::black_box;
 
     use common_entity::harness::alloc_guard;
-    use common_entity::{ReplayableEntityChanged, UseCaseV3};
+    use common_entity::{ReplayableEntityChanged, UseCaseV4};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;
@@ -133,7 +133,6 @@ mod allocation_contract_tests {
         Freeze4SpotOrderV2UseCase,
         LogEntry<UnFreezeSpotOrderV2Cmd>,
         UnFreezeSpotOrderV2State,
-        UnFreezeSpotOrderV2AfterChanges,
     ) {
         let owner = PartyId::new("alice").expect("valid static party id");
         let order = SpotOrderV7::from_record(OrderBase {
@@ -162,33 +161,27 @@ mod allocation_contract_tests {
             owner,
             UnFreezeSpotOrderV2Cmd { order_id: 42 },
         );
-        let changed = UnFreezeSpotOrderV2AfterChanges {
-            balance: UpdatedEntityEvents::empty(state.balance),
-        };
-        (Freeze4SpotOrderV2UseCase, command, state, changed)
+        (Freeze4SpotOrderV2UseCase, command, state)
     }
 
     #[test]
-    fn preallocated_state_changed_is_reusable_and_zero_allocation() {
+    fn independent_results_are_replayable_and_zero_allocation() {
         let arena = &common_entity::Bump::with_capacity(8192);
-        let (use_case, command, state, mut changed) = fixture(arena);
+        let (use_case, command, state) = fixture(arena);
         use_case.check_command(&command).expect("command 应有效");
         use_case
             .validate_state_given(&command, &state)
             .expect("state 应有效");
 
-        for _ in 0..2 {
+        let [changed, second] = std::array::from_fn(|_| {
             alloc_guard::reset();
             alloc_guard::enable();
-            let result = use_case.compute_state_changed_only_into(
-                arena,
-                black_box(&command),
-                black_box(&state),
-                black_box(&mut changed),
-            );
+            let result =
+                use_case.compute_state_changed_only(arena, black_box(&command), black_box(&state));
             alloc_guard::disable();
-            result.expect("原地冻结应成功");
-        }
+            result.expect("冻结应成功")
+        });
+        assert_eq!(changed, second);
 
         assert_eq!(changed.balance.after().available(), Decimal::from(50));
         assert_eq!(changed.balance.after().frozen(), Decimal::from(100));
@@ -200,7 +193,7 @@ mod allocation_contract_tests {
     #[test]
     fn unfreeze_order_kernel_reports_zero_allocations() {
         let arena = &common_entity::Bump::with_capacity(8192);
-        let (use_case, command, state, mut changed) = fixture(arena);
+        let (use_case, command, state) = fixture(arena);
         use_case.check_command(&command).expect("command 应有效");
         use_case
             .validate_state_given(&command, &state)
@@ -208,12 +201,11 @@ mod allocation_contract_tests {
 
         alloc_guard::reset();
         alloc_guard::enable();
-        let result = common_entity::UseCaseV3Kernel::compute_state_changed_into_unchecked(
+        let result = common_entity::UseCaseV4Kernel::compute_state_changed_unchecked(
             &use_case,
             arena,
             black_box(&command),
             black_box(&state),
-            black_box(&mut changed),
         );
         let (allocations, bytes) = alloc_guard::snapshot();
         alloc_guard::disable();
@@ -226,7 +218,7 @@ mod allocation_contract_tests {
             bytes, 0,
             "UnFreezeSpotOrderV2UseCase: {allocations} 次分配，新增 {bytes} 字节"
         );
-        result.expect("有效 Pending 订单的 unfreeze 应成功");
+        let changed = result.expect("有效 Pending 订单的 unfreeze 应成功");
         assert_eq!(changed.balance.after().available(), Decimal::from(50));
     }
 }
