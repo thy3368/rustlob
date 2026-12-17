@@ -1,5 +1,5 @@
-//! 使用预分配的 V7 事件记录已定序命令引起的实体更新。
-//! 调用方持有 Bump，并在迁移前用 ReplayableDomainEventV7::new_in 分配字段和载荷缓冲区。
+//! 用 V7 事件记录已定序命令引起的实体更新。
+//! 调用方用 [`ReplayableDomainEventV7::new_in`] 在 [`Bump`] 中预分配字段和载荷缓冲区。
 use bumpalo::Bump;
 
 use crate::{
@@ -34,18 +34,9 @@ pub trait FsmKernel: Entity {
     ) -> Result<(), ReplayErrorV7>;
 }
 
-/// 所有实现 [`FsmKernel`] 的实体共享相同的检查和分配契约。
+/// 统一检查实体迁移和零分配契约。
 pub trait Fsm: FsmKernel {
-    /// 成功时输出新状态和更新事件。失败时丢弃两者的内容，缓冲区可继续复用。
-    fn transition_into(
-        &self,
-        command: LogEntry<Self::Command>,
-        after: &mut Self,
-        event: &mut ReplayableDomainEventV7<&Bump>,
-    ) -> Result<(), Self::Error>;
-}
-
-impl<T: FsmKernel> Fsm for T {
+    /// 成功时输出新状态和更新事件。失败时丢弃两者内容，缓冲区可复用。
     fn transition_into(
         &self,
         command: LogEntry<Self::Command>,
@@ -60,6 +51,8 @@ impl<T: FsmKernel> Fsm for T {
         result
     }
 }
+
+impl<T: FsmKernel> Fsm for T {}
 
 fn transition<T: FsmKernel>(
     current: &T,
@@ -77,8 +70,7 @@ fn transition<T: FsmKernel>(
 
     let (metadata, payload) = command.into_parts();
     current.derive_transition_into_unchecked(&metadata, payload, after)?;
-    let id = current.entity_id();
-    if id != after.entity_id() {
+    if current.entity_id() != after.entity_id() {
         // EntityIdMismatch 需要分配两个 String。
         return Err(EntityError::Static("entity ID mismatch").into());
     }
