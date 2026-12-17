@@ -14,6 +14,8 @@ use super::{
 /// core 执行结果无法无损投影为 exchange wire 时的错误。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SpotBlockTranslationError {
+    #[error("missing order execution result")]
+    EmptyOrderResult,
     #[error("filled order {oid} has no taker trade facts")]
     MissingTakerTrade { oid: u64 },
     #[error("filled order {oid} has zero total trade size")]
@@ -92,6 +94,7 @@ fn order_status_from_changes(
     changes: &PlaceSpotOrderPipelineV2Changes,
 ) -> Result<OrderStatusWire, SpotBlockTranslationError> {
     match changes {
+        PlaceSpotOrderPipelineV2Changes::Empty => Err(SpotBlockTranslationError::EmptyOrderResult),
         PlaceSpotOrderPipelineV2Changes::Resting { created_order, .. } => {
             Ok(OrderStatusWire::Resting {
                 resting: RestingOrderStatusWire {

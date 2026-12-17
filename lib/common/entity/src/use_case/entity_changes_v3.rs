@@ -1,6 +1,7 @@
 use crate::fsm_v3::Fsm;
 use crate::{Bump, EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEventV7};
 
+/// todo 不直观 非常严重问题 不直观
 /// 新建实体的 after truth 与对应 create event。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatedEntityEvent<'a, E> {
@@ -126,11 +127,15 @@ impl<'a, E: Fsm, const N: usize> UpdatedEntityEvents<'a, E, N> {
             .events
             .get_mut(self.active_event_count)
             .ok_or_else(|| E::Error::from(EntityError::BufferExhausted))?;
-        before.transition_into(command, &mut self.after, event)?;
-        self.active_event_count = self
+        let next = self
             .active_event_count
             .checked_add(1)
             .ok_or_else(|| E::Error::from(EntityError::CapacityOverflow))?;
+        let mut after = *before;
+        before.transition_into(command, &mut after, event)?;
+
+        self.after = after;
+        self.active_event_count = next;
         Ok(())
     }
 }

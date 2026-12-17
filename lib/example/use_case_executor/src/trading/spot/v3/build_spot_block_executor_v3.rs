@@ -1,15 +1,10 @@
-use common_entity::{
-    EntityEventV7, ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
-    ReplayableEntityChanged, StateSourceV3, UpdatedEntityEvents,
-};
-use example_core_entity::{BalanceV2, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
-use example_core_use_case::PlaceSpotOrderPipelineV2UseCase;
+use common_entity::{ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableEntityChanged};
+use example_core_entity::PlaceSpotOrderPipelineV2Cmd;
 use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::{
-    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, place_spot_order_pipeline_v2,
+    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error,
 };
 use example_core_use_case::pipe_line::cancel_spot_order::{
     CancelSpotOrderFsmV3Changes, CancelSpotOrderFsmV3Cmd, CancelSpotOrderFsmV3Error,
-    CancelSpotOrderFsmV3UseCase,
 };
 use example_outbound_adapter::database::build_block_cancel_spot_order::CancelSpotOrderBuildBlockSinkError;
 use example_outbound_adapter::database::{
@@ -138,31 +133,15 @@ pub fn build_block_spot_v3<'a>(
             SpotBlockCommandV2::Place(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result = (|| {
-                    let given = <State4BuildBlock as StateSourceV3<
-                        PlaceSpotOrderPipelineV2UseCase,
-                    >>::load_given_state(state, &command)
-                    .map_err(ExecutionErrorV3::LoadState)?;
-                    let mut state_changed = place_spot_order_pipeline_v2(
-                        arena,
-                        command.clone(),
-                        &given.maker_orders,
-                        &given.base_balances,
-                        &given.quote_balances,
-                        given.trade_id_start,
-                        given.maker_fee_bps,
-                        given.taker_fee_bps,
-                    )
-                    .map_err(ExecutionErrorV3::Business)?;
-                    execute_place_spot_order_v3(
-                        arena,
-                        &command,
-                        state,
-                        &mut state_changed,
-                        &mut candidate,
-                    )?;
-                    Ok(state_changed)
-                })();
+                let mut changed = PlaceSpotOrderPipelineV2Changes::Empty;
+                let result = execute_place_spot_order_v3(
+                    arena,
+                    &command,
+                    state,
+                    &mut changed,
+                    &mut candidate,
+                )
+                .map(|()| changed);
                 if result.is_ok() {
                     *state = candidate;
                 }
@@ -171,36 +150,12 @@ pub fn build_block_spot_v3<'a>(
             SpotBlockCommandV2::Cancel(payload) => {
                 let command = LogEntrySequencer::derive(item, payload);
                 let mut candidate = state.clone();
-                let result = (|| {
-                    let given = <State4BuildBlock as StateSourceV3<
-                        CancelSpotOrderFsmV3UseCase,
-                    >>::load_given_state(state, &command)
-                    .map_err(ExecutionErrorV3::LoadState)?;
-                    let order_event = common_entity::ReplayableDomainEventV7::slot(
-                        arena,
-                        SpotOrderV7::FIELD_COUNT,
-                    );
-                    let balance_event =
-                        common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
-                    let mut state_changed = CancelSpotOrderFsmV3Changes {
-                        order: UpdatedEntityEvents::from_event_slots(
-                            given.order.clone(),
-                            [order_event],
-                        ),
-                        balance: Some(UpdatedEntityEvents::from_event_slots(
-                            given.balance.clone(),
-                            [balance_event],
-                        )),
-                    };
-                    execute_cancel_spot_order_v3_in_build_block(
-                        arena,
-                        &command,
-                        state,
-                        &mut state_changed,
-                        &mut candidate,
-                    )?;
-                    Ok(state_changed)
-                })();
+                let result = execute_cancel_spot_order_v3_in_build_block(
+                    arena,
+                    &command,
+                    state,
+                    &mut candidate,
+                );
                 if result.is_ok() {
                     *state = candidate;
                 }
@@ -212,3 +167,58 @@ pub fn build_block_spot_v3<'a>(
 }
 
 // RocksDB 持久化由调用方在执行完成后通过 outbound adapter 显式完成第二阶段。
+
+#[cfg(test)]
+mod tests {
+    use example_core_entity::common::identifiers::OrderId;
+
+    use super::*;
+
+    #[test]
+    fn failed_cancels_preserve_state_and_record_errors_in_order() {
+        let mut state = State4BuildBlock {
+            next_trade_id: 7,
+            maker_fee_bps: 1,
+            taker_fee_bps: 2,
+            spot_symbol_lob: Default::default(),
+            user_symbol_quote_balance: Default::default(),
+            user_symbol_base_balance: Default::default(),
+            user_symbol_trades: Default::default(),
+            user_symbol_orders: Default::default(),
+        };
+        let before = state.clone();
+        let commands = [0, 1].map(|id| {
+            LogEntrySequencer::from_metadata_with_topic(
+                0,
+                0,
+                id,
+                id,
+                0,
+                common_entity::PartyId::default(),
+                SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd {
+                    order_id: OrderId::Oid(id),
+                }),
+            )
+        });
+        let arena = common_entity::Bump::new();
+        let result = build_block_spot_v3(&arena, &commands, &mut state);
+        assert_eq!(state, before);
+        assert!(matches!(
+            result
+                .as_ref()
+                .map(|block| block.command_results.as_slice()),
+            Ok([
+                SpotBlockCommandExecutionV3::Cancel {
+                    result: Err(ExecutionErrorV3::Business(
+                        CancelSpotOrderFsmV3Error::InvalidOid
+                    )),
+                    ..
+                },
+                SpotBlockCommandExecutionV3::Cancel {
+                    result: Err(ExecutionErrorV3::LoadState(_)),
+                    ..
+                }
+            ])
+        ));
+    }
+}

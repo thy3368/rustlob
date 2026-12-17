@@ -5,10 +5,8 @@ use common_entity::{
 use rust_decimal::Decimal;
 use thiserror::Error;
 
-use crate::entity::perp::trade::perp_order_v3::compute_match;
 use crate::entity::{
-    MatchPerpOrderV3Input, PartyId, PerpOrderV3, PerpOrderV3Error, PerpOrderV3Event, PerpTradeV3,
-    SpotOrderStatus,
+    MatchPerpOrderV3Input, PartyId, PerpOrderV3, PerpOrderV3Error, PerpTradeV3, SpotOrderStatus,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +57,25 @@ pub struct MatchHyperliquidPerpOrderChanges<'a> {
     pub updated_taker_order: UpdatedEntityEvents<'a, PerpOrderV3>,
 }
 
+impl<'a> MatchHyperliquidPerpOrderChanges<'a> {
+    pub fn preallocated(
+        arena: &'a common_entity::Bump,
+        state: &MatchHyperliquidPerpOrderState,
+    ) -> Self {
+        Self {
+            created_trades: Vec::with_capacity(state.maker_orders.len()),
+            updated_maker_orders: Vec::with_capacity(state.maker_orders.len()),
+            updated_taker_order: UpdatedEntityEvents::from_event_slots(
+                state.taker_order,
+                [common_entity::ReplayableDomainEventV7::slot(
+                    arena,
+                    PerpOrderV3::FIELD_COUNT,
+                )],
+            ),
+        }
+    }
+}
+
 impl<'a> common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges<'a> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let mut events =
@@ -100,83 +117,86 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
+        out: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
-            let taker_before = state.taker_order.clone();
-            let input = MatchPerpOrderV3Input {
-                match_id: cmd.match_id,
-                maker_fee_rate: state.maker_fee_rate,
-                taker_fee_rate: state.taker_fee_rate,
-                timestamp: cmd.executed_at,
-            };
-            let (_, outcome) =
-                compute_match(&taker_before, state.maker_orders.clone(), input, cmd.lsn())?;
-            let command = LogEntrySequencer::derive_at(
-                cmd,
-                0,
-                PerpOrderV3Event::Match {
-                    makers: state.maker_orders.clone(),
-                    input,
-                    timestamp: cmd.executed_at,
-                    lsn: cmd.lsn(),
-                },
-            );
-            let (taker_after, mut taker_event) =
-                crate::support::transition_fsm(arena, &taker_before, command)?;
-            let (_, maker_orders_after, trades_after) = outcome.into_parts();
-            let changed_maker_orders = state
-                .maker_orders
-                .iter()
-                .zip(maker_orders_after)
-                .filter(|(before, after)| *before != after)
-                .collect::<Vec<_>>();
-            if changed_maker_orders.len() != trades_after.len() {
-                return Err(MatchHyperliquidPerpOrderError::MissingOutcome);
-            }
-
-            let matched_pair_count = u32::try_from(trades_after.len())
+        let created_trades = &mut out.created_trades;
+        created_trades.clear();
+        let updated_maker_orders = &mut out.updated_maker_orders;
+        updated_maker_orders.clear();
+        out.updated_taker_order.reset_from(&state.taker_order);
+        let taker_before = state.taker_order;
+        let input = MatchPerpOrderV3Input {
+            match_id: cmd.match_id,
+            maker_fee_rate: state.maker_fee_rate,
+            taker_fee_rate: state.taker_fee_rate,
+            timestamp: cmd.executed_at,
+        };
+        let makers = arena.alloc_slice_copy(&state.maker_orders);
+        let mut projection = Ok(());
+        created_trades.reserve(makers.len());
+        updated_maker_orders.reserve(makers.len());
+        let taker_after =
+            taker_before.match_orders_into(makers, input, cmd.metadata(), |trade| {
+                if projection.is_err() {
+                    return;
+                }
+                projection = (|| -> Result<(), MatchHyperliquidPerpOrderError> {
+                    let index = u32::try_from(created_trades.len())
+                        .ok()
+                        .and_then(|i| i.checked_mul(2))
+                        .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
+                    let metadata = LogEntrySequencer::derive_at(cmd, index, ());
+                    let event = trade.create_event(arena, metadata.metadata())?;
+                    created_trades.push(CreatedEntityEvent::new(trade, event));
+                    Ok(())
+                })();
+            })?;
+        projection?;
+        for (pair_index, (maker_before, maker_after)) in state
+            .maker_orders
+            .iter()
+            .zip(makers.iter().copied())
+            .filter(|(before, after)| *before != after)
+            .enumerate()
+        {
+            let pair_index = u32::try_from(pair_index)
                 .map_err(|_| MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-            let mut created_trades = Vec::with_capacity(trades_after.len());
-            let mut updated_maker_orders = Vec::with_capacity(changed_maker_orders.len());
-            for (pair_index, (trade, (maker_before, maker_after))) in trades_after
-                .into_iter()
-                .zip(changed_maker_orders)
-                .enumerate()
-            {
-                let pair_index = u32::try_from(pair_index)
-                    .map_err(|_| MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-                let trade_index = pair_index
-                    .checked_mul(2)
-                    .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-                let maker_index = trade_index
-                    .checked_add(1)
-                    .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-                let trade_metadata = LogEntrySequencer::derive_at(cmd, trade_index, ());
-                let maker_metadata = LogEntrySequencer::derive_at(cmd, maker_index, ());
-                let trade_event = trade.create_event(arena, trade_metadata.metadata())?;
-                let maker_event =
-                    maker_after.update_event(arena, maker_before, maker_metadata.metadata())?;
-                created_trades.push(CreatedEntityEvent::new(trade, trade_event));
-                updated_maker_orders.push(UpdatedEntityEvents::new(maker_after, [maker_event]));
-            }
-            let taker_index = matched_pair_count
+            let trade_index = pair_index
                 .checked_mul(2)
                 .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-            taker_event.command_index = taker_index;
-            let updated_taker_order = UpdatedEntityEvents::new(taker_after, [taker_event]);
-            Ok(MatchHyperliquidPerpOrderChanges {
-                created_trades,
-                updated_maker_orders,
-                updated_taker_order,
-            })
-        })()?;
-        *state_changed = changed;
+            let maker_index = trade_index
+                .checked_add(1)
+                .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
+            let maker_metadata = LogEntrySequencer::derive_at(cmd, maker_index, ());
+            let maker_event =
+                maker_after.update_event(arena, maker_before, maker_metadata.metadata())?;
+            updated_maker_orders.push(UpdatedEntityEvents::new(maker_after, [maker_event]));
+        }
+        if created_trades.len() != updated_maker_orders.len() {
+            return Err(MatchHyperliquidPerpOrderError::MissingOutcome);
+        }
+        let taker_index = u32::try_from(created_trades.len())
+            .ok()
+            .and_then(|i| i.checked_mul(2))
+            .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
+        let metadata = LogEntrySequencer::derive_at(cmd, taker_index, ());
+        *out.updated_taker_order.after_mut() = taker_after;
+        out.updated_taker_order
+            .project_update_from(
+                &taker_before,
+                metadata.metadata(),
+                |after, before, meta, event| {
+                    after.write_update(before, meta, event)?;
+                    event.domain_event_type = PerpOrderV3::MATCH_EVENT_TYPE;
+                    Ok(())
+                },
+            )
+            .map_err(PerpOrderV3Error::from)?;
         Ok(())
     }
 }
@@ -273,21 +293,10 @@ mod tests {
             taker_fee_rate: Decimal::new(1, 3),
             maker_fee_rate: Decimal::new(5, 4),
         };
-        let mut changes = MatchHyperliquidPerpOrderChanges {
-            created_trades: Vec::new(),
-            updated_maker_orders: Vec::new(),
-            updated_taker_order: UpdatedEntityEvents::from_event_slots(
-                state.taker_order.clone(),
-                [common_entity::ReplayableDomainEventV7::slot(
-                    arena,
-                    PerpOrderV3::FIELD_COUNT,
-                )],
-            ),
-        };
-
         // When: 撮合 use case 计算本次唯一 after truth。
+        let mut changes = MatchHyperliquidPerpOrderChanges::preallocated(arena, &state);
         MatchHyperliquidPerpOrderUseCase
-            .compute_state_changed(arena, &command, &state, &mut changes)
+            .compute_state_changed_into(arena, &command, &state, &mut changes)
             .unwrap();
 
         // Then: trade after truth 与 create event 同属一个容器，maker/taker 业务结果不变。

@@ -148,6 +148,7 @@ fn apply_pipeline_changes(
     changes: &PlaceSpotOrderPipelineV2Changes,
 ) -> Result<(), PlaceSpotOrderBuildBlockSinkError> {
     let (created, frozen, matched, settled, unfrozen) = match changes {
+        PlaceSpotOrderPipelineV2Changes::Empty => return Ok(()),
         PlaceSpotOrderPipelineV2Changes::Resting {
             created_order,
             frozen,

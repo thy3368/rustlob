@@ -51,11 +51,11 @@ impl<'a> TriggerScheduledCancelChanges<'a> {
         arena: &'a common_entity::Bump,
         state: &TriggerScheduledCancelState,
     ) -> Self {
-        let mut schedule_event =
+        let schedule_event =
             common_entity::ReplayableDomainEventV7::slot(arena, ScheduledCancel::FIELD_COUNT);
         Self {
             changed_schedule: UpdatedEntityEvents::from_event_slots(
-                state.scheduled_cancel.clone(),
+                state.scheduled_cancel,
                 [schedule_event],
             ),
             canceled_spot_orders: Vec::with_capacity(state.spot_orders.len()),
@@ -143,118 +143,117 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
+        out: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
-            let schedule_before = state.scheduled_cancel.clone();
-            let mut schedule_after = schedule_before.clone();
-            let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
+        let canceled_spot_orders = &mut out.canceled_spot_orders;
+        canceled_spot_orders.clear();
+        let canceled_perp_orders = &mut out.canceled_perp_orders;
+        canceled_perp_orders.clear();
+        let changed_spot_balances = &mut out.changed_spot_balances;
+        changed_spot_balances.clear();
+        let events = &mut out.events;
+        events.clear();
+        out.changed_schedule.reset_from(&state.scheduled_cancel);
+        out.trigger_count_today = 0;
+        let schedule_before = state.scheduled_cancel;
+        let mut schedule_after = schedule_before;
+        let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
 
-            let mut balances_after = state.spot_balances.clone();
-            let mut canceled_spot_orders = Vec::with_capacity(state.spot_orders.len());
-            for before in &state.spot_orders {
-                let command = LogEntrySequencer::from_metadata_with_topic(
-                    0,
-                    before.partition(),
-                    cmd.lsn(),
-                    cmd.logical_ts(),
-                    cmd.request_id(),
-                    common_entity::PartyId::default(),
-                    SpotOrderV7Command::Cancel,
-                );
-                let (after, event) = crate::support::transition_fsm(arena, before, command)?;
-                let release = after.terminal_unfreeze_delta(before)?;
-                let coin_idx = u64::from(release.currency().index());
-                let mut matching = balances_after.iter_mut().filter(|balance| {
-                    balance.party_id() == &cmd.party_id && balance.coin_idx() == coin_idx
-                });
-                let balance = matching
-                    .next()
-                    .ok_or(TriggerScheduledCancelError::MissingSpotBalance)?;
-                if matching.next().is_some() {
-                    return Err(TriggerScheduledCancelError::AmbiguousSpotBalance);
-                }
-                (*balance, _) = transition_balance(
-                    arena,
-                    cmd,
-                    &*balance,
-                    BalanceV2Command::UnfreezeAndPay {
-                        unfreeze_amount: release.amount(),
-                        payment_amount: Decimal::ZERO,
-                    },
-                )?;
-
-                canceled_spot_orders.push(UpdatedEntityEvents::new(after, [event]));
+        let balances_after = arena.alloc_slice_copy(&state.spot_balances);
+        canceled_spot_orders.reserve(state.spot_orders.len());
+        for before in &state.spot_orders {
+            let command = LogEntrySequencer::from_metadata_with_topic(
+                0,
+                before.partition(),
+                cmd.lsn(),
+                cmd.logical_ts(),
+                cmd.request_id(),
+                common_entity::PartyId::default(),
+                SpotOrderV7Command::Cancel,
+            );
+            let (after, event) = crate::support::transition_fsm(arena, before, command)?;
+            let release = after.terminal_unfreeze_delta(before)?;
+            let coin_idx = u64::from(release.currency().index());
+            let mut matching = balances_after.iter_mut().filter(|balance| {
+                balance.party_id() == &cmd.party_id && balance.coin_idx() == coin_idx
+            });
+            let balance = matching
+                .next()
+                .ok_or(TriggerScheduledCancelError::MissingSpotBalance)?;
+            if matching.next().is_some() {
+                return Err(TriggerScheduledCancelError::AmbiguousSpotBalance);
             }
+            (*balance, _) = transition_balance(
+                arena,
+                cmd,
+                &*balance,
+                BalanceV2Command::UnfreezeAndPay {
+                    unfreeze_amount: release.amount(),
+                    payment_amount: Decimal::ZERO,
+                },
+            )?;
 
-            let changed_spot_balances: Vec<UpdatedEntityEvents<BalanceV2>> = state
-                .spot_balances
-                .iter()
-                .cloned()
-                .zip(balances_after)
-                .filter(|(before, after)| before != after)
-                .map(|(before, after)| {
-                    let event = after.update_event(arena, &before, cmd.metadata())?;
+            canceled_spot_orders.push(UpdatedEntityEvents::new(after, [event]));
+        }
 
-                    Ok(UpdatedEntityEvents::new(after, [event]))
-                })
-                .collect::<Result<_, EntityError>>()?;
+        for (before, after) in state
+            .spot_balances
+            .iter()
+            .zip(balances_after.iter().copied())
+        {
+            if before != &after {
+                let event = after.update_event(arena, before, cmd.metadata())?;
+                changed_spot_balances.push(UpdatedEntityEvents::new(after, [event]));
+            }
+        }
+        canceled_perp_orders.reserve(state.perp_orders.len());
+        for before in &state.perp_orders {
+            let command_index = u32::try_from(
+                canceled_spot_orders.len()
+                    + changed_spot_balances.len()
+                    + canceled_perp_orders.len(),
+            )
+            .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
+            let command = LogEntrySequencer::derive_at(
+                cmd,
+                command_index,
+                PerpOrderV3Event::Cancel {
+                    timestamp: cmd.logical_ts(),
+                    lsn: cmd.lsn(),
+                },
+            );
+            let (after, event) = crate::support::transition_fsm(arena, before, command)?;
 
-            let mut canceled_perp_orders = Vec::with_capacity(state.perp_orders.len());
-            for before in &state.perp_orders {
-                let command_index = u32::try_from(
-                    canceled_spot_orders.len()
-                        + changed_spot_balances.len()
-                        + canceled_perp_orders.len(),
-                )
+            canceled_perp_orders.push(UpdatedEntityEvents::new(after, [event]));
+        }
+
+        *out.changed_schedule.after_mut() = schedule_after;
+        let schedule_meta = LogEntrySequencer::derive_at(cmd, 0, ());
+        out.changed_schedule.project_update_from(
+            &schedule_before,
+            schedule_meta.metadata(),
+            ScheduledCancel::write_update,
+        )?;
+        events.extend(out.changed_schedule.events().iter().cloned());
+        for change in canceled_spot_orders.iter() {
+            events.extend(change.events().iter().cloned());
+        }
+        for change in changed_spot_balances.iter() {
+            events.extend(change.events().iter().cloned());
+        }
+        for change in canceled_perp_orders.iter() {
+            events.extend(change.events().iter().cloned());
+        }
+        for (index, event) in events.iter_mut().enumerate() {
+            event.command_index = u32::try_from(index)
                 .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
-                let command = LogEntrySequencer::derive_at(
-                    cmd,
-                    command_index,
-                    PerpOrderV3Event::Cancel {
-                        timestamp: cmd.logical_ts(),
-                        lsn: cmd.lsn(),
-                    },
-                );
-                let (after, event) = crate::support::transition_fsm(arena, before, command)?;
-
-                canceled_perp_orders.push(UpdatedEntityEvents::new(after, [event]));
-            }
-
-            let mut schedule_event =
-                schedule_after.update_event(arena, &schedule_before, cmd.metadata())?;
-            schedule_event.command_index = 0;
-            let mut events = vec![schedule_event.clone()];
-            for change in &canceled_spot_orders {
-                events.extend(change.events().iter().cloned());
-            }
-            for change in &changed_spot_balances {
-                events.extend(change.events().iter().cloned());
-            }
-            for change in &canceled_perp_orders {
-                events.extend(change.events().iter().cloned());
-            }
-            for (index, event) in events.iter_mut().enumerate() {
-                event.command_index = u32::try_from(index)
-                    .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
-            }
-            let changed_schedule = UpdatedEntityEvents::new(schedule_after, [schedule_event]);
-            let changed = TriggerScheduledCancelChanges {
-                changed_schedule,
-                canceled_spot_orders,
-                changed_spot_balances,
-                canceled_perp_orders,
-                trigger_count_today,
-                events,
-            };
-            Ok(changed)
-        })()?;
-        *state_changed = changed;
+        }
+        out.trigger_count_today = trigger_count_today;
         Ok(())
     }
 }

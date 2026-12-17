@@ -1,6 +1,4 @@
-use common_entity::{
-    LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3,
-};
+use common_entity::{LogEntry, LogEntrySequencer, UpdatedEntityEvents};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
@@ -88,7 +86,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
@@ -212,7 +210,7 @@ mod allocation_contract_tests {
 
         alloc_guard::reset();
         alloc_guard::enable();
-        let result = common_entity::UseCaseV3Kernel::compute_state_changed_only_into_unchecked(
+        let result = common_entity::UseCaseV3Kernel::compute_state_changed_into_unchecked(
             &use_case,
             arena,
             black_box(&command),

@@ -179,6 +179,31 @@ pub struct PerpOrderV3 {
 }
 
 impl PerpOrderV3 {
+    pub const MATCH_EVENT_TYPE: u8 = 1;
+
+    /// 撮合一次。maker 和成交使用执行时间，taker 延用 FSM 的日志逻辑时间。
+    pub fn match_orders_into(
+        &self,
+        makers: &mut [Self],
+        input: MatchPerpOrderV3Input,
+        metadata: &common_entity::LogEntryMetadata,
+        emit: impl FnMut(PerpTradeV3),
+    ) -> Result<Self, PerpOrderV3Error> {
+        let lsn = metadata.lsn();
+        let ts = metadata.logical_ts();
+        if ts < input.timestamp {
+            for maker in makers.iter() {
+                validate_timestamp(&maker.comon_order, ts)?;
+            }
+        }
+        let mut after = match_into(self, makers, input, lsn, emit)?;
+        validate_lsn(&self.comon_order, lsn)?;
+        if ts != input.timestamp {
+            validate_timestamp(&self.comon_order, ts)?;
+            advance(&mut after.comon_order, ts, lsn);
+        }
+        Ok(after)
+    }
     /// 使用事件提供的权威 LSN 原子推进订单；允许跳号和相等 LSN，拒绝 stale LSN。
     fn transition_working(
         &mut self,
@@ -269,7 +294,7 @@ impl common_entity::fsm_v3::FsmKernel for PerpOrderV3 {
 
     fn event_type(command: &Self::Command) -> u8 {
         match command {
-            PerpOrderV3Event::Match { .. } => 1,
+            PerpOrderV3Event::Match { .. } => Self::MATCH_EVENT_TYPE,
             PerpOrderV3Event::ReplaceOrFill { .. } => 2,
             PerpOrderV3Event::Modify { .. } => 3,
             PerpOrderV3Event::Cancel { .. } => 4,

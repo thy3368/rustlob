@@ -1,4 +1,4 @@
-#![cfg(feature = "allocation-contract")]
+//! 默认运行行为断言，allocation-contract 额外检查计算窗口的堆活动。
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -33,13 +33,6 @@ fn allocation_guard_is_installed() {
     ::common_entity::harness::alloc_guard::AllocationProbe::assert_installed();
 }
 
-fn slot(
-    arena: &::common_entity::Bump,
-    capacity: u16,
-) -> ReplayableDomainEventV7<&::common_entity::Bump> {
-    ReplayableDomainEventV7::slot(arena, capacity)
-}
-
 // settlement 是私有模块，直接编译同一份内核源码。
 #[path = "../src/use_case/settlement/spot/unfreeze_4_order.rs"]
 mod unfreeze;
@@ -51,26 +44,77 @@ fn measure<'a, K: UseCaseV3Kernel>(
     cmd: &LogEntry<K::Command>,
     state: &K::StateGiven,
     changed: &mut K::StateChanged<'a>,
-    verify: impl FnOnce(&K::StateChanged<'a>),
+    indices: &[u32],
+    verify: impl Fn(&K::StateChanged<'a>),
 ) where
     K::Error: std::fmt::Debug,
+    K::StateGiven: Clone + PartialEq + std::fmt::Debug,
 {
+    let before = state.clone();
     kernel.check_command(cmd).unwrap();
     kernel.validate_state_given(cmd, state).unwrap();
+    #[cfg(not(feature = "allocation-contract"))]
+    let result = kernel.compute_state_changed_only_into(
+        arena,
+        black_box(cmd),
+        black_box(state),
+        black_box(&mut *changed),
+    );
+    #[cfg(feature = "allocation-contract")]
     let result = ::common_entity::assert_zero_heap_activity!({
-        kernel.compute_state_changed_only_into_unchecked(
+        kernel.compute_state_changed_only_into(
             arena,
             black_box(cmd),
             black_box(state),
-            black_box(&mut *changed),
+            black_box(changed),
         )
     });
     result.unwrap();
+    assert_eq!(&before, state);
+    let replay = ::common_entity::ReplayableEntityChanged::replayable_events(changed);
+    assert_eq!(replay.len(), indices.len());
+    for (event, &index) in replay.iter().zip(indices) {
+        assert_eq!(
+            (event.lsn, event.logical_ts, event.command_index),
+            (cmd.lsn(), cmd.logical_ts(), index)
+        );
+    }
     verify(changed);
+    #[cfg(not(feature = "allocation-contract"))]
+    {
+        use ::common_entity::ReplayableEntityChanged;
+        let snapshot = |output: &K::StateChanged<'a>| {
+            output
+                .replayable_events()
+                .iter()
+                .map(|e| {
+                    (
+                        e.entity_type,
+                        e.entity_id,
+                        e.domain_event_type,
+                        e.lsn,
+                        e.logical_ts,
+                        e.command_index,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let events = snapshot(changed);
+        assert!(!events.is_empty());
+        kernel
+            .compute_state_changed_into(arena, cmd, state, changed)
+            .unwrap();
+        assert_eq!(events, snapshot(changed));
+        assert_eq!(&before, state);
+        verify(changed);
+    }
 }
 
-fn party(name: &str) -> PartyId {
-    PartyId::new(name).unwrap()
+fn slot(
+    arena: &::common_entity::Bump,
+    capacity: u16,
+) -> ReplayableDomainEventV7<&::common_entity::Bump> {
+    ReplayableDomainEventV7::slot(arena, capacity)
 }
 
 fn updated<'a, T: ::common_entity::fsm_v3::FsmKernel + Clone>(
@@ -81,6 +125,10 @@ fn updated<'a, T: ::common_entity::fsm_v3::FsmKernel + Clone>(
         before.clone(),
         [slot(arena, T::MAX_FIELD_CHANGES as u16)],
     )
+}
+
+fn party(name: &str) -> PartyId {
+    PartyId::new(name).unwrap()
 }
 
 fn check_balance(b: &BalanceV2, available: i64, frozen: i64) {
@@ -191,7 +239,7 @@ fn perp_trade(id: u64, taker: &str, maker: &str) -> PerpTradeV3 {
 
 #[test]
 fn deposit_quote_computes_a_credited_balance_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 账户有 100 USDT。
     let cmd = log(DepositQuoteCmd {
         party_id: "alice".into(),
@@ -208,17 +256,43 @@ fn deposit_quote_computes_a_credited_balance_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 可用余额增加到 110。
             check_balance(changed.updated_quote_balance.after(), 110, 0);
             check_event(changed.updated_quote_balance.events());
         },
     );
+    assert_stable(arena, DepositQuoteUseCase, &cmd, &state, &mut changed);
+    let next = LogEntrySequencer::from_metadata_with_topic_at(
+        1,
+        2,
+        101,
+        0,
+        300,
+        0,
+        party("alice"),
+        DepositQuoteCmd {
+            party_id: "alice".into(),
+            amount: 7,
+        },
+    );
+    let other = DepositQuoteState {
+        quote_balance: balance(party("alice"), 7, Coin::USDT, 25, 0),
+    };
+    DepositQuoteUseCase
+        .compute_state_changed_into(arena, &next, &other, &mut changed)
+        .unwrap();
+    check_balance(changed.updated_quote_balance.after(), 32, 0);
+    let [event] = changed.updated_quote_balance.events() else {
+        panic!("充值只产生一条事件")
+    };
+    assert_eq!((event.lsn, event.logical_ts), (101, 300));
 }
 
 #[test]
 fn withdraw_quote_computes_a_debited_balance_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 账户有 100 USDT。
     let cmd = log(WithdrawQuoteCmd {
         party_id: "alice".into(),
@@ -235,12 +309,14 @@ fn withdraw_quote_computes_a_debited_balance_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 可用余额减少到 90。
             check_balance(changed.updated_quote_balance.after(), 90, 0);
             check_event(changed.updated_quote_balance.events());
         },
     );
+    assert_stable(arena, WithdrawQuoteUseCase, &cmd, &state, &mut changed);
 }
 
 fn spot_order(
@@ -279,7 +355,7 @@ fn spot_order(
 
 #[test]
 fn freeze_spot_order_computes_a_frozen_balance_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 买单需要 100 USDT。
     let owner = party("alice");
     let state = FreezeSpotOrderV2State {
@@ -304,17 +380,19 @@ fn freeze_spot_order_computes_a_frozen_balance_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 可用余额减少，冻结余额等额增加。
             check_balance(&changed.balance_after, 50, 100);
             check_event(std::slice::from_ref(&changed.event));
         },
     );
+    assert_stable(arena, Freeze4SpotOrderV2UseCase, &cmd, &state, &mut changed);
 }
 
 #[test]
 fn unfreeze_and_pay_spot_trade_updates_all_four_participant_balances_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 双方已冻结 100 USDT 和 1 BTC。
     let buyer = party("buyer");
     let seller = party("seller");
@@ -355,6 +433,7 @@ fn unfreeze_and_pay_spot_trade_updates_all_four_participant_balances_without_all
         &cmd,
         &state,
         &mut changed,
+        &[0, 1, 2, 3, 4],
         |changed| {
             // Then 双方收款且冻结本金全部扣除。
             assert_eq!(
@@ -375,11 +454,18 @@ fn unfreeze_and_pay_spot_trade_updates_all_four_participant_balances_without_all
             }
         },
     );
+    assert_stable(
+        arena,
+        UnFreeze4SpotOrderV2UseCase,
+        &cmd,
+        &state,
+        &mut changed,
+    );
 }
 
 #[test]
 fn match_perp_order_with_a_nonempty_maker_set_reports_zero_allocations() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 买价 101 与卖价 100 交叉。
     let cmd = log(MatchHyperliquidPerpOrderCmd {
         operator: party("operator"),
@@ -393,11 +479,7 @@ fn match_perp_order_with_a_nonempty_maker_set_reports_zero_allocations() {
         taker_fee_rate: Decimal::ZERO,
         maker_fee_rate: Decimal::ZERO,
     };
-    let mut changed = MatchHyperliquidPerpOrderChanges {
-        created_trades: Vec::with_capacity(1),
-        updated_maker_orders: Vec::with_capacity(1),
-        updated_taker_order: updated(arena, &state.taker_order),
-    };
+    let mut changed = MatchHyperliquidPerpOrderChanges::preallocated(arena, &state);
     // When 撮合两笔等量订单。
     measure(
         arena,
@@ -405,6 +487,7 @@ fn match_perp_order_with_a_nonempty_maker_set_reports_zero_allocations() {
         &cmd,
         &state,
         &mut changed,
+        &[0, 1, 2],
         |changed| {
             // Then 按挂单价成交，双方全部成交。
             let [trade] = changed.created_trades.as_slice() else {
@@ -427,7 +510,7 @@ fn match_perp_order_with_a_nonempty_maker_set_reports_zero_allocations() {
 
 #[test]
 fn place_perp_order_computes_order_and_margin_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 账户使用五倍杠杆。
     let owner = party("alice");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
@@ -452,11 +535,7 @@ fn place_perp_order_computes_order_and_margin_without_allocating() {
         margin_balance: balance(owner, 7, Coin::USDT, 100, 0),
         position: position(5, owner, Decimal::ZERO),
     };
-    let mut changed = PlaceHyperliquidPerpOrderChanges {
-        created_order: perp_order("alice", 8, OrderSide::Buy, 100, 1),
-        updated_margin_balance: Some(updated(arena, &state.margin_balance)),
-        events: Vec::with_capacity(2),
-    };
+    let mut changed = PlaceHyperliquidPerpOrderChanges::preallocated();
     // When 提交名义价值 100 的开仓买单。
     measure(
         arena,
@@ -464,9 +543,10 @@ fn place_perp_order_computes_order_and_margin_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0, 0],
         |changed| {
             // Then 创建待处理订单并冻结 20 保证金。
-            let order = &changed.created_order.comon_order;
+            let order = &changed.created_order.as_ref().unwrap().comon_order;
             assert_eq!(order.order_id, 8);
             assert_eq!(order.status, SpotOrderStatus::Pending);
             let margin = changed.updated_margin_balance.as_ref().unwrap();
@@ -478,7 +558,7 @@ fn place_perp_order_computes_order_and_margin_without_allocating() {
 
 #[test]
 fn schedule_cancel_replaces_an_existing_deadline_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 原撤单截止时间为 30000 毫秒。
     let owner = party("alice");
     let cmd = log(ScheduleHyperliquidCancelCmd {
@@ -498,17 +578,25 @@ fn schedule_cancel_replaces_an_existing_deadline_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 新计划替换旧计划。
             assert_eq!(changed.changed_schedule.after().cancel_at_ms(), Some(20000));
             check_event(changed.changed_schedule.events());
         },
     );
+    assert_stable(
+        arena,
+        ScheduleHyperliquidCancelUseCase,
+        &cmd,
+        &state,
+        &mut changed,
+    );
 }
 
 #[test]
 fn settle_perp_trade_batch_with_a_trade_and_two_positions_reports_zero_allocations() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 双方均为空仓。
     let cmd = log(SettleHyperliquidPerpTradeCmd {
         operator: party("operator"),
@@ -536,6 +624,7 @@ fn settle_perp_trade_batch_with_a_trade_and_two_positions_reports_zero_allocatio
         &cmd,
         &state,
         &mut changed,
+        &[0, 1, 2],
         |changed| {
             // Then 成交已结算，双方持仓方向相反。
             let trade = changed.changed_trades[0].after();
@@ -561,7 +650,7 @@ fn settle_perp_trade_batch_with_a_trade_and_two_positions_reports_zero_allocatio
 
 #[test]
 fn trigger_scheduled_cancel_cancels_a_nonempty_perp_order_set_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 账户有一笔未成交的永续卖单。
     let owner = party("alice");
     let mut schedule = ScheduledCancel::new(owner);
@@ -584,6 +673,7 @@ fn trigger_scheduled_cancel_cancels_a_nonempty_perp_order_set_without_allocating
         &cmd,
         &state,
         &mut changed,
+        &[0, 1],
         |changed| {
             // Then 订单取消且计划清除。
             let [order] = changed.canceled_perp_orders.as_slice() else {
@@ -598,8 +688,8 @@ fn trigger_scheduled_cancel_cancels_a_nonempty_perp_order_set_without_allocating
 }
 
 #[test]
-fn update_perp_leverage_reuses_a_preallocated_position_change_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+fn update_perp_leverage_returns_a_position_change_without_allocating() {
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 全仓多头使用五倍杠杆。
     let owner = party("alice");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
@@ -621,6 +711,7 @@ fn update_perp_leverage_reuses_a_preallocated_position_change_without_allocating
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 杠杆更新且仓位数量不变。
             assert_eq!(
@@ -631,11 +722,18 @@ fn update_perp_leverage_reuses_a_preallocated_position_change_without_allocating
             check_event(changed.changed_position.events());
         },
     );
+    assert_stable(
+        arena,
+        UpdateHyperliquidPerpLeverageUseCase,
+        &cmd,
+        &state,
+        &mut changed,
+    );
 }
 
 #[test]
 fn settle_perp_funding_for_a_position_reports_zero_allocations() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 多头名义价值 100 USDC。
     let owner = party("alice");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDC);
@@ -668,6 +766,7 @@ fn settle_perp_funding_for_a_position_reports_zero_allocations() {
         &cmd,
         &state,
         &mut changed,
+        &[0, 0, 0],
         |changed| {
             // Then 多头支付 1 USDC。
             let funding = &changed.created_fundings[0];
@@ -684,7 +783,7 @@ fn settle_perp_funding_for_a_position_reports_zero_allocations() {
 
 #[test]
 fn generate_spot_klines_from_two_nonempty_trades_reports_zero_allocations() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 同一时间段依次成交 100 和 101。
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
     let make_trade = |id, created_at, price| SpotTradeV3 {
@@ -729,6 +828,7 @@ fn generate_spot_klines_from_two_nonempty_trades_reports_zero_allocations() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 开低为 100，收高为 101，成交额为 201。
             let [k] = changed.created_klines.as_slice() else {
@@ -754,7 +854,7 @@ fn generate_spot_klines_from_two_nonempty_trades_reports_zero_allocations() {
 
 #[test]
 fn cancel_spot_order_computes_order_and_balance_changes_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 买单已冻结 100 USDT。
     let owner = party("alice");
     let order = spot_order(
@@ -771,10 +871,7 @@ fn cancel_spot_order_computes_order_and_balance_changes_without_allocating() {
     let cmd = log(CancelSpotOrderFsmV3Cmd {
         order_id: example_core_entity::common::identifiers::OrderId::Oid(42),
     });
-    let mut changed = CancelSpotOrderFsmV3Changes {
-        order: updated(arena, &state.order),
-        balance: Some(updated(arena, &state.balance)),
-    };
+    let mut changed = CancelSpotOrderFsmV3Changes::preallocated(arena, &state);
     // When 撤销挂单。
     measure(
         arena,
@@ -782,6 +879,7 @@ fn cancel_spot_order_computes_order_and_balance_changes_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0, 1],
         |changed| {
             // Then 订单取消并解冻全部本金。
             assert_eq!(changed.order.after().status(), SpotOrderStatus::Canceled);
@@ -792,11 +890,46 @@ fn cancel_spot_order_computes_order_and_balance_changes_without_allocating() {
             assert_eq!(balance.events()[0].command_index, 1);
         },
     );
+    assert_stable(
+        arena,
+        CancelSpotOrderFsmV3UseCase,
+        &cmd,
+        &state,
+        &mut changed,
+    );
+    let before = (arena.allocated_bytes(), arena.chunk_capacity());
+    let pending = CancelSpotOrderFsmV3State {
+        order: spot_order(
+            owner,
+            42,
+            SpotOrderStatus::Pending,
+            OrderSide::Buy,
+            Decimal::ZERO,
+        ),
+        balance: state.balance,
+    };
+    let invalid = CancelSpotOrderFsmV3State {
+        order: state.order,
+        balance: balance(owner, 7, Coin::USDT, 0, 0),
+    };
+    let mut cancel = |given: &CancelSpotOrderFsmV3State| {
+        CancelSpotOrderFsmV3UseCase
+            .compute_state_changed_into(arena, &cmd, given, &mut changed)
+            .map(|()| changed.balance.is_some())
+    };
+    assert!(cancel(&invalid).is_err());
+    assert!(!cancel(&pending).unwrap());
+    assert!(cancel(&state).unwrap());
+    assert!(!cancel(&pending).unwrap());
+    assert!(cancel(&state).unwrap());
+    assert_eq!(before, (arena.allocated_bytes(), arena.chunk_capacity()));
+    check_balance(changed.balance.as_ref().unwrap().after(), 100, 0);
+    check_event(changed.order.events());
 }
 
 #[test]
 fn place_spot_order_pipeline_creates_a_resting_order_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 账户可用 200 USDT 且没有对手单。
     let owner = party("alice");
     let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
@@ -820,25 +953,8 @@ fn place_spot_order_pipeline_creates_a_resting_order_without_allocating() {
         maker_fee_bps: 0,
         taker_fee_bps: 0,
     };
-    let pending = spot_order(
-        owner,
-        8,
-        SpotOrderStatus::Pending,
-        OrderSide::Buy,
-        Decimal::ZERO,
-    );
-    let mut changed = PlaceSpotOrderPipelineV2Changes::Resting {
-        created_order: PlaceSpotOrderPipeChanges {
-            order: ::common_entity::CreatedEntityEvent::new(
-                pending.clone(),
-                slot(arena, SpotOrderV7::FIELD_COUNT),
-            ),
-        },
-        frozen: FreezeSpotOrderPipeChanges {
-            order: updated(arena, &pending),
-            balance: updated(arena, &state.quote_balances[&owner]),
-        },
-    };
+    let mut changed = PlaceSpotOrderPipelineV2Changes::Empty;
+    assert!(::common_entity::ReplayableEntityChanged::replayable_events(&changed).is_empty());
     // When 提交限价买单。
     measure(
         arena,
@@ -846,6 +962,7 @@ fn place_spot_order_pipeline_creates_a_resting_order_without_allocating() {
         &cmd,
         &state,
         &mut changed,
+        &[0, 1, 2],
         |changed| {
             // Then 创建订单并冻结 100 USDT 后挂单。
             let PlaceSpotOrderPipelineV2Changes::Resting {
@@ -862,11 +979,27 @@ fn place_spot_order_pipeline_creates_a_resting_order_without_allocating() {
             check_event(frozen.balance.events());
         },
     );
+    let mut ioc = cmd.payload().clone();
+    ioc.order_type = OrderType::Limit { tif: OrderTif::Ioc };
+    PlaceSpotOrderPipelineV2UseCase
+        .compute_state_changed_into(arena, &log(ioc), &state, &mut changed)
+        .unwrap();
+    assert!(matches!(
+        changed,
+        PlaceSpotOrderPipelineV2Changes::Rejected { .. }
+    ));
+    PlaceSpotOrderPipelineV2UseCase
+        .compute_state_changed_into(arena, &cmd, &state, &mut changed)
+        .unwrap();
+    assert!(matches!(
+        changed,
+        PlaceSpotOrderPipelineV2Changes::Resting { .. }
+    ));
 }
 
 #[test]
 fn unfreeze_order_module_measures_its_pending_order_transition() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 私有 unfreeze_4_order 内核只接受 Pending 订单。
     let owner = party("alice");
     let cmd = log(unfreeze::UnFreezeSpotOrderV2Cmd { order_id: 42 });
@@ -890,17 +1023,25 @@ fn unfreeze_order_module_measures_its_pending_order_transition() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 当前实现发出 Freeze 命令，实际解冻由 Open 撤单场景验证。
             check_balance(changed.balance.after(), 50, 100);
             check_event(changed.balance.events());
         },
     );
+    assert_stable(
+        arena,
+        unfreeze::Freeze4SpotOrderV2UseCase,
+        &cmd,
+        &state,
+        &mut changed,
+    );
 }
 
 #[test]
 fn cancel_pending_spot_order_emits_only_order_event_without_freeing_buffers() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     // Given 待处理买单尚未冻结本金，调用方已备好两种事件槽。
     let owner = party("alice");
     let cmd = log(CancelSpotOrderFsmV3Cmd {
@@ -916,10 +1057,7 @@ fn cancel_pending_spot_order_emits_only_order_event_without_freeing_buffers() {
         ),
         balance: balance(owner, 7, Coin::USDT, 150, 0),
     };
-    let mut changed = CancelSpotOrderFsmV3Changes {
-        order: updated(arena, &state.order),
-        balance: Some(updated(arena, &state.balance)),
-    };
+    let mut changed = CancelSpotOrderFsmV3Changes::preallocated(arena, &state);
     // When 撤销待处理买单。
     measure(
         arena,
@@ -927,6 +1065,7 @@ fn cancel_pending_spot_order_emits_only_order_event_without_freeing_buffers() {
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 只产生订单取消事件。
             assert_eq!(changed.order.after().status(), SpotOrderStatus::Canceled);
@@ -938,7 +1077,7 @@ fn cancel_pending_spot_order_emits_only_order_event_without_freeing_buffers() {
 
 #[test]
 fn liquidation_places_a_reduce_only_sell_for_a_long_position_without_allocating() {
-    let arena = &::common_entity::Bump::new();
+    let arena = &::common_entity::Bump::with_capacity(131072);
     use ::common_entity::fsm_v3::FsmKernel;
     use example_core_entity::clearinghouse::perp_clearinghouse_state_v3::{
         CrossPositionInput, PerpClearinghouseStateV3,
@@ -1007,10 +1146,7 @@ fn liquidation_places_a_reduce_only_sell_for_a_long_position_without_allocating(
         mark_prices: BTreeMap::from([("BTC".into(), mark)]),
         maintenance_margin_rate: rate,
     });
-    let mut changed = PlaceOnlySpotOrderV3AfterChanges::Orders {
-        liquidation_id: String::with_capacity(5),
-        orders: Vec::with_capacity(1),
-    };
+    let mut changed = PlaceOnlySpotOrderV3AfterChanges::NoAction;
     // When 按标记价格触发清算。
     measure(
         arena,
@@ -1018,6 +1154,7 @@ fn liquidation_places_a_reduce_only_sell_for_a_long_position_without_allocating(
         &cmd,
         &state,
         &mut changed,
+        &[0],
         |changed| {
             // Then 生成一笔仅减仓的反向卖单。
             let PlaceOnlySpotOrderV3AfterChanges::Orders {
@@ -1031,11 +1168,28 @@ fn liquidation_places_a_reduce_only_sell_for_a_long_position_without_allocating(
             let [change] = orders.as_slice() else {
                 panic!("应有一笔强平单")
             };
-            let order = &change.created_order;
+            let order = change.created_order.as_ref().unwrap();
             assert!(order.reduce_only && order.is_liquidation);
             assert_eq!(order.comon_order.side, OrderSide::Sell);
             assert_eq!(order.comon_order.size, Decimal::ONE);
             assert_eq!(change.events[0].lsn, cmd.lsn());
         },
     );
+}
+
+fn assert_stable<'a, K: UseCaseV3>(
+    arena: &'a ::common_entity::Bump,
+    k: K,
+    cmd: &LogEntry<K::Command>,
+    state: &K::StateGiven,
+    changed: &mut K::StateChanged<'a>,
+) where
+    K::Error: std::fmt::Debug,
+{
+    let before = (arena.allocated_bytes(), arena.chunk_capacity());
+    for _ in 0..10_000 {
+        k.compute_state_changed_into(arena, black_box(cmd), state, black_box(&mut *changed))
+            .unwrap();
+    }
+    assert_eq!(before, (arena.allocated_bytes(), arena.chunk_capacity()));
 }

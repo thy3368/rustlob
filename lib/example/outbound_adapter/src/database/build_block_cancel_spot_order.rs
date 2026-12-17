@@ -271,9 +271,8 @@ mod tests {
         let arena = common_entity::Bump::new();
         let mut event = after.update_event(&arena, &before, &metadata).unwrap();
         event.domain_event_type = 7;
-        let changes = |event| CancelSpotOrderFsmV3Changes {
-            order: UpdatedEntityEvents::new(after, [event]),
-            balance: None,
+        let changes = |event| {
+            CancelSpotOrderFsmV3Changes::order_only(UpdatedEntityEvents::new(after, [event]))
         };
         let mut stale = event.clone();
         stale.previous_command_index = 1;

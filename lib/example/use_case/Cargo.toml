@@ -37,7 +37,6 @@ syn = { version = "2", features = ["full"] }
 [[test]]
 name = "all_use_case_v3_zero_alloc"
 path = "tests/all_use_case_v3_zero_alloc.rs"
-required-features = ["allocation-contract"]
 
 [lints]
 workspace = true

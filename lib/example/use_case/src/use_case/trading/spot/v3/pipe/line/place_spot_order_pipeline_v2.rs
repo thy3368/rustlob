@@ -28,6 +28,7 @@ use crate::pipe::unfreeze_matched_spot_orders::{
 /// 独立现货下单 pipe_line 的分支化业务事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceSpotOrderPipelineV2Changes<'a> {
+    Empty,
     Resting {
         created_order: PlaceSpotOrderPipeChanges<'a>,
         frozen: FreezeSpotOrderPipeChanges<'a>,
@@ -64,6 +65,7 @@ pub enum PlaceSpotOrderPipelineV2Changes<'a> {
 impl<'a> ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes<'a> {
     fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let (created, frozen, matched, settled, unfrozen) = match self {
+            Self::Empty => return Vec::default(),
             Self::Resting {
                 created_order,
                 frozen,
@@ -163,9 +165,6 @@ pub fn place_spot_order_pipeline_v2<'a>(
     taker_fee_bps: u64,
 ) -> Result<PlaceSpotOrderPipelineV2Changes<'a>, PlaceSpotOrderPipelineV2Error> {
     let lsn = command.lsn();
-    let logical_ts = command.logical_ts();
-    let topic = command.topic();
-    let partition = command.partition();
     validate_inputs(
         command.payload(),
         maker_orders,
@@ -174,6 +173,32 @@ pub fn place_spot_order_pipeline_v2<'a>(
         trade_id_start,
         lsn,
     )?;
+    run_validated_pipeline(
+        arena,
+        command,
+        maker_orders,
+        base_balances,
+        quote_balances,
+        trade_id_start,
+        maker_fee_bps,
+        taker_fee_bps,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_validated_pipeline<'a>(
+    arena: &'a common_entity::Bump,
+    command: LogEntry<PlaceSpotOrderPipelineV2Cmd>,
+    maker_orders: &[SpotOrderV7],
+    base_balances: &BTreeMap<PartyId, BalanceV2>,
+    quote_balances: &BTreeMap<PartyId, BalanceV2>,
+    trade_id_start: u64,
+    maker_fee_bps: u64,
+    taker_fee_bps: u64,
+) -> Result<PlaceSpotOrderPipelineV2Changes<'a>, PlaceSpotOrderPipelineV2Error> {
+    let lsn = command.lsn();
+    let logical_ts = command.logical_ts();
+    let topic = command.topic();
+    let partition = command.partition();
     let created_order = place_spot_order(
         arena,
         LogEntrySequencer::derive_at(&command, 0, command.payload().clone()),

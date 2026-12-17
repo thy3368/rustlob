@@ -36,7 +36,7 @@ impl entity::UseCaseV3Kernel for ReserveBalanceUseCase {
     type Error = ReserveBalanceError;
     type StateChanged<'a> = ReserveBalanceStateChanged;
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         _arena: &'a entity::Bump,
         cmd: &LogEntry<Self::Command>,

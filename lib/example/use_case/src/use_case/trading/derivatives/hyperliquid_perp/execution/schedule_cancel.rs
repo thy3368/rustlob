@@ -97,7 +97,7 @@ impl common_entity::UseCaseV3Kernel for ScheduleHyperliquidCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,

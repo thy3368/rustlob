@@ -1,7 +1,4 @@
-use common_entity::{
-    EntityEventV7, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
-    UseCaseV3,
-};
+use common_entity::{EntityEventV7, LogEntry, LogEntrySequencer, UpdatedEntityEvents};
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
     SpotTradeSettlementError, SpotTradeSettlementStatus, SpotTradeV3, SpotTradeV3Command,
@@ -254,7 +251,7 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,

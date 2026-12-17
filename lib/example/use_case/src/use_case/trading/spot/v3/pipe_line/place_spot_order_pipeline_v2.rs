@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use common_entity::{LogEntry, UseCaseV3};
+use common_entity::LogEntry;
 use example_core_entity::{BalanceV2, PartyId, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 
 use crate::use_case::trading::spot::v3::pipe::line::place_spot_order_pipeline_v2::{
-    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, place_spot_order_pipeline_v2,
+    PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error, run_validated_pipeline,
     validate_place_spot_order_pipeline_v2_command, validate_place_spot_order_pipeline_v2_state,
 };
 /// 独立下单所需的 authoritative 撮合与结算快照。
@@ -52,26 +52,24 @@ impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
         )
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
+        out: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
-            place_spot_order_pipeline_v2(
-                arena,
-                cmd.clone(),
-                &state.maker_orders,
-                &state.base_balances,
-                &state.quote_balances,
-                state.trade_id_start,
-                state.maker_fee_bps,
-                state.taker_fee_bps,
-            )
-        })()?;
-        *state_changed = changed;
+        *out = PlaceSpotOrderPipelineV2Changes::Empty;
+        *out = run_validated_pipeline(
+            arena,
+            cmd.clone(),
+            &state.maker_orders,
+            &state.base_balances,
+            &state.quote_balances,
+            state.trade_id_start,
+            state.maker_fee_bps,
+            state.taker_fee_bps,
+        )?;
         Ok(())
     }
 }

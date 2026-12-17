@@ -85,7 +85,7 @@ pub struct PlaceHyperliquidPerpOrderUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaceHyperliquidPerpOrderChanges<'a> {
-    pub created_order: PerpOrderV3,
+    pub created_order: Option<PerpOrderV3>,
     pub updated_margin_balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
     pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
@@ -96,11 +96,24 @@ impl<'a> common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderCha
     }
 }
 
+impl PlaceHyperliquidPerpOrderChanges<'_> {
+    pub fn preallocated() -> Self {
+        Self {
+            created_order: None,
+            updated_margin_balance: None,
+            events: Vec::with_capacity(2),
+        }
+    }
+}
 pub(crate) fn compute_place_hyperliquid_perp_order_changes<'a>(
     arena: &'a common_entity::Bump,
     cmd: &LogEntry<PlaceHyperliquidPerpOrderCmd>,
     state: &PlaceHyperliquidPerpOrderState,
-) -> Result<PlaceHyperliquidPerpOrderChanges<'a>, PlaceHyperliquidPerpOrderError> {
+    out: &mut PlaceHyperliquidPerpOrderChanges<'a>,
+) -> Result<(), PlaceHyperliquidPerpOrderError> {
+    out.created_order = None;
+    out.updated_margin_balance = None;
+    out.events.clear();
     let intent = derive_intent(cmd.side, cmd.size, state.position.signed_size())?;
     let (execution, tif) = match cmd.execution {
         PlaceHyperliquidPerpOrderExecution::Limit { time_in_force, .. } => {
@@ -160,15 +173,14 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes<'a>(
     } else {
         None
     };
-    let mut events = vec![created_order.create_event(arena, cmd.metadata())?];
+    let events = &mut out.events;
+    events.push(created_order.create_event(arena, cmd.metadata())?);
     if let Some(balance) = &updated_margin_balance {
         events.extend(balance.events().iter().cloned());
     }
-    Ok(PlaceHyperliquidPerpOrderChanges {
-        created_order,
-        updated_margin_balance,
-        events,
-    })
+    out.created_order = Some(created_order);
+    out.updated_margin_balance = updated_margin_balance;
+    Ok(())
 }
 
 impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
@@ -220,15 +232,14 @@ impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
+        out: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        *state_changed = compute_place_hyperliquid_perp_order_changes(arena, cmd, state)?;
-        Ok(())
+        compute_place_hyperliquid_perp_order_changes(arena, cmd, state, out)
     }
 }
 

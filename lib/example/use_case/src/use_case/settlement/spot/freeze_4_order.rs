@@ -1,5 +1,5 @@
 use common_entity::fsm_v3::Fsm;
-use common_entity::{LogEntry, LogEntrySequencer, UseCaseV3};
+use common_entity::{LogEntry, LogEntrySequencer};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
     BalanceV2, BalanceV2Command, BalanceV2Error, SpotAmountConversionError, SpotOrderStatus,
@@ -90,7 +90,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,

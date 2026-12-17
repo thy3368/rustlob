@@ -122,62 +122,55 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
         if cmd.position_ids.iter().any(|id| settled.contains(id)) {
             return Err(SettleHyperliquidPerpFundingError::PositionAlreadySettled);
         }
+        Ok(())
+    }
+
+    fn compute_state_changed_into_unchecked<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        cmd: &LogEntry<Self::Command>,
+        state: &Self::StateGiven,
+        out: &mut Self::StateChanged<'a>,
+    ) -> Result<(), Self::Error> {
+        let created_fundings = &mut out.created_fundings;
+        created_fundings.clear();
+        let changed_positions = &mut out.changed_positions;
+        changed_positions.clear();
+        let changed_margin_balances = &mut out.changed_margin_balances;
+        changed_margin_balances.clear();
+        let events = &mut out.events;
+        events.clear();
         let fundings = self.generate_fundings(cmd, state)?;
-        settle_user_funding_batch(
-            &common_entity::Bump::new(),
+        let output = settle_user_funding_batch(
+            arena,
             &fundings,
             &state.positions,
             &state.margin_balances,
             cmd.settled_at,
             cmd.lsn(),
         )?;
-        Ok(())
-    }
-
-    fn compute_state_changed_only_into_unchecked<'a>(
-        &self,
-        arena: &'a common_entity::Bump,
-        cmd: &LogEntry<Self::Command>,
-        state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
-    ) -> Result<(), Self::Error> {
-        let mut changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
-            let fundings = self.generate_fundings(cmd, state)?;
-            let output = settle_user_funding_batch(
-                arena,
-                &fundings,
-                &state.positions,
-                &state.margin_balances,
-                cmd.settled_at,
-                cmd.lsn(),
-            )?;
-            let created_fundings: Vec<_> = output
+        created_fundings.extend(
+            output
                 .changed_fundings
                 .iter()
-                .map(|change| change.after().clone())
-                .collect();
-            let mut events = Vec::with_capacity(
-                output.changed_fundings.len()
-                    + output.changed_positions.len()
-                    + output.changed_balances.len(),
-            );
-            for funding in &created_fundings {
-                events.push(funding.create_event(arena, cmd.metadata())?);
-            }
-            for change in &output.changed_positions {
-                events.extend(change.events().iter().cloned());
-            }
-            for change in &output.changed_balances {
-                events.extend(change.events().iter().cloned());
-            }
-            Ok(SettleHyperliquidPerpFundingChanges {
-                created_fundings,
-                changed_positions: output.changed_positions,
-                changed_margin_balances: output.changed_balances,
-                events,
-            })
-        })()?;
-        *state_changed = changed;
+                .map(|change| change.after().clone()),
+        );
+        events.reserve(
+            output.changed_fundings.len()
+                + output.changed_positions.len()
+                + output.changed_balances.len(),
+        );
+        for funding in created_fundings.iter() {
+            events.push(funding.create_event(arena, cmd.metadata())?);
+        }
+        for change in &output.changed_positions {
+            events.extend(change.events().iter().cloned());
+        }
+        for change in &output.changed_balances {
+            events.extend(change.events().iter().cloned());
+        }
+        changed_positions.extend(output.changed_positions);
+        changed_margin_balances.extend(output.changed_balances);
         Ok(())
     }
 }

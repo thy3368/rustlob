@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use common_entity::{EntityEventV7, LogEntry, ReplayableDomainEventV7};
 use example_core_entity::TradeBase;
 use example_core_entity::account::symbol::Symbol;
@@ -111,72 +109,68 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked<'a>(
+    fn compute_state_changed_into_unchecked<'a>(
         &self,
         arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged<'a>,
+        out: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
-            let mut trades: Vec<_> = state
-                .trades
-                .iter()
-                .map(|trade| &trade.comon_trade)
-                .collect();
-            trades.sort_unstable_by_key(|trade| (trade.created_at, trade.trade_id));
-            let mut buckets = BTreeMap::<u64, KlineAccumulator>::new();
-            for trade in trades {
-                let open_time_ns = (trade.created_at / cmd.interval_ns)
-                    .checked_mul(cmd.interval_ns)
-                    .ok_or(Self::Error::ArithmeticOverflow)?;
-                let notional = trade
+        let created_klines = &mut out.created_klines;
+        created_klines.clear();
+        let events = &mut out.events;
+        events.clear();
+        // 排序后同一时间桶连续，只需保留当前累加器。
+        let trades = arena.alloc_slice_fill_iter(state.trades.iter().map(|t| &t.comon_trade));
+        trades.sort_unstable_by_key(|trade| (trade.created_at, trade.trade_id));
+        for group in
+            trades.chunk_by(|a, b| a.created_at / cmd.interval_ns == b.created_at / cmd.interval_ns)
+        {
+            let Some((&first, rest)) = group.split_first() else {
+                continue;
+            };
+            let open_time_ns = first.created_at - first.created_at % cmd.interval_ns;
+            let notional = |trade: &TradeBase| {
+                trade
                     .price
                     .checked_mul(trade.size)
-                    .ok_or(Self::Error::ArithmeticOverflow)?;
-                match buckets.get_mut(&open_time_ns) {
-                    Some(bucket) => bucket.add(trade, notional)?,
-                    None => {
-                        buckets.insert(open_time_ns, KlineAccumulator::first(trade, notional));
-                    }
-                }
+                    .ok_or(Self::Error::ArithmeticOverflow)
+            };
+            let mut bucket = KlineAccumulator::first(first, notional(first)?);
+            for trade in rest {
+                bucket.add(trade, notional(trade)?)?;
             }
-            let mut created_klines = Vec::with_capacity(buckets.len());
-            for (open_time_ns, bucket) in buckets {
-                let close_time_ns = open_time_ns
-                    .checked_add(cmd.interval_ns - 1)
-                    .ok_or(Self::Error::ArithmeticOverflow)?;
-                created_klines.push(SpotKline::new(
-                    cmd.symbol,
-                    cmd.interval_ns,
-                    open_time_ns,
-                    close_time_ns,
-                    bucket.open_price,
-                    bucket.high_price,
-                    bucket.low_price,
-                    bucket.close_price,
-                    bucket.volume_base,
-                    bucket.volume_quote,
-                    bucket.trade_count,
-                    bucket.first_trade_id,
-                    bucket.last_trade_id,
-                ));
-            }
-            let mut events = created_klines
-                .iter()
-                .map(|kline| kline.create_event(arena, cmd.metadata()))
-                .collect::<Result<Vec<_>, _>>()
+            let close_time_ns = open_time_ns
+                .checked_add(cmd.interval_ns - 1)
+                .ok_or(Self::Error::ArithmeticOverflow)?;
+            created_klines.push(SpotKline::new(
+                cmd.symbol,
+                cmd.interval_ns,
+                open_time_ns,
+                close_time_ns,
+                bucket.open_price,
+                bucket.high_price,
+                bucket.low_price,
+                bucket.close_price,
+                bucket.volume_base,
+                bucket.volume_quote,
+                bucket.trade_count,
+                bucket.first_trade_id,
+                bucket.last_trade_id,
+            ));
+        }
+        events.reserve(created_klines.len());
+        for kline in created_klines.iter() {
+            events.push(
+                kline
+                    .create_event(arena, cmd.metadata())
+                    .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?,
+            );
+        }
+        for (index, event) in events.iter_mut().enumerate() {
+            event.command_index = u32::try_from(index)
                 .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
-            for (index, event) in events.iter_mut().enumerate() {
-                event.command_index = u32::try_from(index)
-                    .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
-            }
-            Ok(GenerateSpotKlinesFromHistoricalTradesChanges {
-                created_klines,
-                events,
-            })
-        })()?;
-        *state_changed = changed;
+        }
         Ok(())
     }
 }

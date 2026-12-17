@@ -33,15 +33,21 @@ pub fn execute_cancel_spot_order_v3_in_build_block<'a>(
     arena: &'a common_entity::Bump,
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
     source: &State4BuildBlock,
-    state_changed: &mut CancelSpotOrderFsmV3Changes<'a>,
     sink: &mut State4BuildBlock,
 ) -> Result<
-    (),
+    CancelSpotOrderFsmV3Changes<'a>,
     ExecutionErrorV3<
         CancelSpotOrderFsmV3Error,
         CancelSpotOrderBuildBlockSourceError,
         CancelSpotOrderBuildBlockSinkError,
     >,
 > {
-    execute_cancel_spot_order_v3_with_outbound(arena, command, source, state_changed, sink)
+    common_entity::execute_use_case_v3_with_buffer(
+        arena,
+        &CancelSpotOrderFsmV3UseCase,
+        command,
+        source,
+        |given| CancelSpotOrderFsmV3Changes::preallocated(arena, given),
+        sink,
+    )
 }
