@@ -668,30 +668,11 @@ impl<E: Entity> MySqlDbRepo<E> {
 
 #[cfg(test)]
 mod tests {
-    use base_types::{OrderSide, Price, Quantity, TradingPair};
-
     use super::*;
-
-    // 简单的测试 Entity 实现
-
-    #[derive(Debug, Clone, PartialEq, entity_derive::Entity)]
-    struct TestEntity {
-        id: u64,
-        // #[replay(skip)]
-        symbol: TradingPair,
-        // #[replay(skip)]
-        price: Price,
-        // #[replay(skip)]
-        quantity: Quantity,
-        // #[replay(skip)]
-        filled_quantity: Quantity,
-        // #[replay(skip)]
-        side: OrderSide,
-    }
 
     #[test]
     fn test_mock_repo_creation() {
-        let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
+        let repo: MySqlDbRepo<ChangeLog> = MySqlDbRepo::new_mock();
         // 验证 mock repo 创建成功
         let exists = repo.entity_exists("test", "test").unwrap();
         assert!(!exists, "Mock repo 中实体不应该存在");
@@ -699,7 +680,7 @@ mod tests {
 
     #[test]
     fn test_generate_count_sql() {
-        let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
+        let repo: MySqlDbRepo<ChangeLog> = MySqlDbRepo::new_mock();
 
         // 不含 WHERE 子句的 COUNT
         let sql = repo.generate_count_sql("Order", "");
@@ -713,7 +694,7 @@ mod tests {
 
     #[test]
     fn test_generate_paginated_select_sql() {
-        let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
+        let repo: MySqlDbRepo<ChangeLog> = MySqlDbRepo::new_mock();
 
         // 基本分页 - 第一页，每页 20 条
         let sql = repo.generate_paginated_select_sql("Order", "", "", 20, 0);
@@ -738,7 +719,7 @@ mod tests {
 
     #[test]
     fn test_generate_range_where_clause() {
-        let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
+        let repo: MySqlDbRepo<ChangeLog> = MySqlDbRepo::new_mock();
 
         let where_clause = repo.generate_range_where_clause(100, 200);
         assert_eq!(where_clause, "sequence >= 100 AND sequence <= 200");
@@ -749,7 +730,7 @@ mod tests {
 
     #[test]
     fn test_generate_cursor_where_clause() {
-        let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
+        let repo: MySqlDbRepo<ChangeLog> = MySqlDbRepo::new_mock();
 
         // 向前翻页（forward=true）
         let where_clause = repo.generate_cursor_where_clause("order_100", true, "");

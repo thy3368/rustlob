@@ -1,6 +1,6 @@
 #![feature(allocator_api)]
 
-pub use entity_derive::{ActionType, ObjectType, action_type, function};
+pub use entity_derive::{ActionType, Entity, ObjectType, action_type, function};
 
 mod cloid;
 pub use cloid::{Cloid, CloidError};

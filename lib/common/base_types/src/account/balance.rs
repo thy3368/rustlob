@@ -2,8 +2,6 @@
 
 use std::fmt;
 
-use entity_derive::Entity;
-
 use crate::account::balance_change::BalanceChange;
 use crate::account::error::BalanceError;
 use crate::{AccountId, AssetId, OrderId, Price, Quantity, Timestamp};
@@ -54,7 +52,7 @@ impl Default for BalanceId {
 /// - 每次余额变更都会生成BalanceChange事件
 /// - 通过sequence_id保证全局顺序
 /// - 支持审计和回溯
-#[derive(Debug, Clone, Entity)]
+#[derive(Debug, Clone)]
 #[repr(align(64))]
 //todo 用基础类型生成Balance，simd友好
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

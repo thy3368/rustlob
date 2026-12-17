@@ -25,19 +25,32 @@ pub enum HyperliquidPerpTradeError {
     #[error(transparent)]
     Position(#[from] PerpPositionV3Error),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct HyperliquidPerpTrade {
+    #[v7(id = 1, codec = "str")]
     pub trade_id: InlineId,
+    #[v7(id = 2, codec = "str")]
     pub match_id: InlineId,
+    #[v7(id = 3, codec = "u32")]
     pub asset: u32,
+    #[v7(id = 4, codec = "str")]
     pub symbol: InlineId,
+    #[v7(id = 5, codec = "u64")]
     pub taker_order_id: u64,
+    #[v7(id = 6, codec = "u64")]
     pub maker_order_id: u64,
+    #[v7(id = 7, codec = "str")]
     pub taker_account_id: common_entity::PartyId,
+    #[v7(id = 8, codec = "str")]
     pub maker_account_id: common_entity::PartyId,
+    #[v7(id = 9, codec = "enum_u32")]
     pub taker_side: OrderSide,
+    #[v7(id = 10, codec = "u64")]
     pub price: u64,
+    #[v7(id = 11, codec = "u64")]
     pub qty: u64,
+    #[v7(id = 12, codec = "u64")]
     pub created_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,82 +215,7 @@ fn parse_coin(s: &str) -> Result<Coin, HyperliquidPerpTradeError> {
 }
 impl HyperliquidPerpTrade {
     pub const FIELD_COUNT: u16 = 12;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.trade_id != self.trade_id) {
-            event.add_str(
-                1,
-                before.map(|old| old.trade_id.as_str()),
-                Some(self.trade_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.match_id != self.match_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.match_id.as_str()),
-                Some(self.match_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.asset != self.asset) {
-            event.add_u32(3, before.map(|old| old.asset), Some(self.asset))?;
-        }
-        if before.is_none_or(|old| old.symbol != self.symbol) {
-            event.add_str(
-                4,
-                before.map(|old| old.symbol.as_str()),
-                Some(self.symbol.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.taker_order_id != self.taker_order_id) {
-            event.add_u64(
-                5,
-                before.map(|old| old.taker_order_id),
-                Some(self.taker_order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.maker_order_id != self.maker_order_id) {
-            event.add_u64(
-                6,
-                before.map(|old| old.maker_order_id),
-                Some(self.maker_order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.taker_account_id != self.taker_account_id) {
-            event.add_str(
-                7,
-                before.map(|old| old.taker_account_id.as_str()),
-                Some(self.taker_account_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.maker_account_id != self.maker_account_id) {
-            event.add_str(
-                8,
-                before.map(|old| old.maker_account_id.as_str()),
-                Some(self.maker_account_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.taker_side != self.taker_side) {
-            event.add_u32(
-                9,
-                before.map(|old| old.taker_side as u32),
-                Some(self.taker_side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.price != self.price) {
-            event.add_u64(10, before.map(|old| old.price), Some(self.price))?;
-        }
-        if before.is_none_or(|old| old.qty != self.qty) {
-            event.add_u64(11, before.map(|old| old.qty), Some(self.qty))?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(12, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

@@ -125,17 +125,34 @@ pub enum PositionError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 /// 永续仓位；`version` 是最近应用的全局 command LSN，可跳号或被同一 command 复用。
+#[derive(common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct PositionV4 {
+    #[v7(id = 1, codec = "u64")]
     position_id: u64,
+    #[v7(id = 2, codec = "u64")]
     account_id: u64,
+    #[v7(id = 3, codec = "u32", encode = crate::v7::coin)]
     coin: Coin,
+    #[v7(id = 4, codec = "enum_u32")]
     state: PositionState,
+    #[v7(id = 5, codec = "u128", encode = crate::v7::decimal)]
     szi: Decimal,
+    #[v7(id = 6, codec = "u128", encode = crate::v7::decimal)]
     entry_px: Decimal,
+    #[v7(id = 7, codec = "enum_u32", path = "leverage_type")]
+    #[v7(id = 8, codec = "enum_u32", path = "value")]
+    #[v7(id = 9, codec = "u128", path = "raw_usd", optional, encode = crate::v7::decimal)]
     leverage: Leverage,
+    #[v7(id = 10, codec = "u128", path = "all_time", encode = crate::v7::decimal)]
+    #[v7(id = 11, codec = "u128", path = "since_open", encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u128", path = "since_change", encode = crate::v7::decimal)]
     cum_funding: FundingAccum,
+    #[v7(id = 13, codec = "u64")]
     version: u64,
+    #[v7(id = 14, codec = "u64")]
     created_at: u64,
+    #[v7(id = 15, codec = "u64")]
     updated_at: u64,
 }
 impl PositionV4 {
@@ -521,107 +538,7 @@ impl PositionV4 {
 }
 impl PositionV4 {
     pub const FIELD_COUNT: u16 = 15;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.position_id != self.position_id) {
-            event.add_u64(1, before.map(|old| old.position_id), Some(self.position_id))?;
-        }
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_u64(2, before.map(|old| old.account_id), Some(self.account_id))?;
-        }
-        if before.is_none_or(|old| old.coin != self.coin) {
-            event.add_u32(
-                3,
-                before.map(|old| old.coin.index()),
-                Some(self.coin.index()),
-            )?;
-        }
-        if before.is_none_or(|old| old.state != self.state) {
-            event.add_u32(
-                4,
-                before.map(|old| old.state as u32),
-                Some(self.state as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.szi != self.szi) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.szi.serialize())),
-                Some(u128::from_le_bytes(self.szi.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.entry_px != self.entry_px) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.entry_px.serialize())),
-                Some(u128::from_le_bytes(self.entry_px.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.leverage.leverage_type != self.leverage.leverage_type) {
-            event.add_u32(
-                7,
-                before.map(|old| old.leverage.leverage_type as u32),
-                Some(self.leverage.leverage_type as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.leverage.value != self.leverage.value) {
-            event.add_u32(
-                8,
-                before.map(|old| old.leverage.value as u32),
-                Some(self.leverage.value as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.leverage.raw_usd != self.leverage.raw_usd) {
-            event.add_u128(
-                9,
-                before.and_then(|old| {
-                    old.leverage
-                        .raw_usd
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.leverage
-                    .raw_usd
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.all_time != self.cum_funding.all_time) {
-            event.add_u128(
-                10,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.all_time.serialize())),
-                Some(u128::from_le_bytes(self.cum_funding.all_time.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.since_open != self.cum_funding.since_open) {
-            event.add_u128(
-                11,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.since_open.serialize())),
-                Some(u128::from_le_bytes(self.cum_funding.since_open.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.since_change != self.cum_funding.since_change) {
-            event.add_u128(
-                12,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.since_change.serialize())),
-                Some(u128::from_le_bytes(
-                    self.cum_funding.since_change.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(13, before.map(|old| old.version), Some(self.version))?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(14, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(15, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

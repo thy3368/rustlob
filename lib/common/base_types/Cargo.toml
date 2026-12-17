@@ -13,7 +13,6 @@ serde = ["dep:serde", "rust_decimal/serde"]
 entity_derive = { path = "../entity_derive" }
 #lob_repo = { path = "../lob_repo" }
 
-diff = { path = "../diff" }
 rust_decimal = { version = "1.41", features = ["serde"] }
 chrono = "0.4.43"
 serde = { version = "1.0", features = ["derive"], optional = true }

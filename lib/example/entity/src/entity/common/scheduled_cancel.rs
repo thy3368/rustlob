@@ -9,13 +9,20 @@ const UTC_DAY_MS: u64 = 86_400_000;
 const MAX_DAILY_TRIGGERS: u8 = 10;
 
 /// 账户级“死人开关”设置；到期执行撤单由独立用例消费。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct ScheduledCancel {
+    #[v7(id = 1, codec = "str")]
     party_id: PartyId,
+    #[v7(id = 2, codec = "u64", optional)]
     cancel_at_ms: Option<u64>,
+    #[v7(id = 3, codec = "u64", optional)]
     trigger_day_utc: Option<u64>,
+    #[v7(id = 4, codec = "enum_u32")]
     trigger_count: u8,
+    #[v7(id = 5, codec = "u64")]
     version: u64,
+    #[v7(id = 6, codec = "u64")]
     updated_at_ms: u64,
 }
 
@@ -126,52 +133,7 @@ impl ScheduledCancel {
 
 impl ScheduledCancel {
     pub const FIELD_COUNT: u16 = 6;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                1,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.cancel_at_ms != self.cancel_at_ms) {
-            event.add_u64(
-                2,
-                before.and_then(|old| old.cancel_at_ms),
-                self.cancel_at_ms,
-            )?;
-        }
-        if before.is_none_or(|old| old.trigger_day_utc != self.trigger_day_utc) {
-            event.add_u64(
-                3,
-                before.and_then(|old| old.trigger_day_utc),
-                self.trigger_day_utc,
-            )?;
-        }
-        if before.is_none_or(|old| old.trigger_count != self.trigger_count) {
-            event.add_u32(
-                4,
-                before.map(|old| old.trigger_count as u32),
-                Some(self.trigger_count as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(5, before.map(|old| old.version), Some(self.version))?;
-        }
-        if before.is_none_or(|old| old.updated_at_ms != self.updated_at_ms) {
-            event.add_u64(
-                6,
-                before.map(|old| old.updated_at_ms),
-                Some(self.updated_at_ms),
-            )?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

@@ -54,25 +54,35 @@ impl CexOptionInstrumentStatus {
 ///
 /// 该实体保存挂牌规则中的稳定事实：标的资产、报价资产、结算资产、到期时间、行权价和
 /// Call/Put 类型。订单只引用 `instrument_id`，不复制行权价。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct CexOptionInstrument {
     /// 交易所风格合约 ID，例如 `BTC-20260828-100000-PUT`。
+    #[v7(id = 1, codec = "str")]
     pub instrument_id: InlineId,
     /// 标的资产，例如 `BTC`。
+    #[v7(id = 2, codec = "str")]
     pub underlying_asset: InlineId,
     /// 权利金报价资产，例如 `USDT`。
+    #[v7(id = 3, codec = "str")]
     pub quote_asset: InlineId,
     /// 交割或结算资产，例如 `USDT`。
+    #[v7(id = 4, codec = "str")]
     pub settle_asset: InlineId,
     /// 到期时间，Unix 毫秒。
+    #[v7(id = 5, codec = "u64")]
     pub expiry_time: u64,
     /// 行权价。该价格属于合约规格，不属于订单权利金报价。
+    #[v7(id = 6, codec = "u64")]
     pub strike_price: u64,
     /// Call / Put 类型。
+    #[v7(id = 7, codec = "enum_u32")]
     pub option_type: CexOptionType,
     /// 挂牌状态。
+    #[v7(id = 8, codec = "enum_u32")]
     pub status: CexOptionInstrumentStatus,
     /// 当前合约规格实体版本。
+    #[v7(id = 9, codec = "u64")]
     pub version: u64,
 }
 
@@ -110,69 +120,7 @@ impl CexOptionInstrument {
 
 impl CexOptionInstrument {
     pub const FIELD_COUNT: u16 = 9;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.instrument_id != self.instrument_id) {
-            event.add_str(
-                1,
-                before.map(|old| old.instrument_id.as_str()),
-                Some(self.instrument_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.underlying_asset != self.underlying_asset) {
-            event.add_str(
-                2,
-                before.map(|old| old.underlying_asset.as_str()),
-                Some(self.underlying_asset.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.quote_asset != self.quote_asset) {
-            event.add_str(
-                3,
-                before.map(|old| old.quote_asset.as_str()),
-                Some(self.quote_asset.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.settle_asset != self.settle_asset) {
-            event.add_str(
-                4,
-                before.map(|old| old.settle_asset.as_str()),
-                Some(self.settle_asset.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.expiry_time != self.expiry_time) {
-            event.add_u64(5, before.map(|old| old.expiry_time), Some(self.expiry_time))?;
-        }
-        if before.is_none_or(|old| old.strike_price != self.strike_price) {
-            event.add_u64(
-                6,
-                before.map(|old| old.strike_price),
-                Some(self.strike_price),
-            )?;
-        }
-        if before.is_none_or(|old| old.option_type != self.option_type) {
-            event.add_u32(
-                7,
-                before.map(|old| old.option_type as u32),
-                Some(self.option_type as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.status != self.status) {
-            event.add_u32(
-                8,
-                before.map(|old| old.status as u32),
-                Some(self.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(9, before.map(|old| old.version), Some(self.version))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

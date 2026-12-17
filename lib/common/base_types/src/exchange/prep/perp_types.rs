@@ -44,10 +44,6 @@ impl Default for PositionSide {
 // 持仓信息结构体
 // ============================================================================
 
-//todo fix "entity_derive::Entity" 报钷 "field `change_type` of struct `ChangeLogEntry` is private
-// [E0616]
-//
-// field `entity_id` of struct `ChangeLogEntry` is private [E0616]"
 /// 持仓信息
 ///
 /// ## 字段说明（参考 Binance USDT-Margined Futures Position Information V3）
@@ -73,8 +69,7 @@ impl Default for PositionSide {
 /// | adl | 自动减仓排序 |
 /// | bidNotional | 买一价名义价值 |
 /// | askNotional | 卖一价名义价值 |
-#[derive(Debug, Clone, entity_derive::Entity)]
-#[entity(id = "position_id")]
+#[derive(Debug, Clone)]
 pub struct PrepPosition {
     /// 所属用户ID
     pub party_id: PartyId,
@@ -371,8 +366,7 @@ impl PrepPosition {
 // ============================================================================
 
 /// 成交记录（单次撮合成交）
-#[derive(Debug, Clone, entity_derive::Entity)]
-#[entity(id = "trade_id")]
+#[derive(Debug, Clone)]
 pub struct PrepTrade {
     /// 成交ID
     pub trade_id: TradeId,

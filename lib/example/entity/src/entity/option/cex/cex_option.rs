@@ -281,31 +281,45 @@ pub enum CexOptionOrderBehaviorError {
 ///
 /// 这是 `MomentInterval + AggregateRoot + BusinessVoucher`。它只表达订单自身执行事实和
 /// 下单资金占用需求，不修改余额、仓位、订单簿，也不处理到期行权结算。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct CexOptionOrder {
     /// 本系统生成的稳定订单 ID。
+    #[v7(id = 1, codec = "str")]
     pub order_id: InlineId,
     /// 订单所属账户 ID。
+    #[v7(id = 2, codec = "str")]
     pub account_id: common_entity::PartyId,
     /// 订单交易的 option 合约 ID。
+    #[v7(id = 3, codec = "str")]
     pub instrument_id: InlineId,
     /// 买卖方向。
+    #[v7(id = 4, codec = "enum_u32")]
     pub order_side: CexOptionOrderSide,
     /// 执行方式，价格字段表达权利金报价。
+    #[v7(id = 5, codec = "str", getter = as_str)]
+    #[v7(id = 6, codec = "u64", getter = order_price)]
     pub execution: CexOptionOrderExecution,
     /// 订单有效方式。
+    #[v7(id = 7, codec = "enum_u32")]
     pub time_in_force: CexOptionOrderTimeInForce,
     /// 合约数量。
+    #[v7(id = 8, codec = "u64")]
     pub quantity: u64,
     /// 已成交数量。
+    #[v7(id = 9, codec = "u64")]
     pub filled_quantity: u64,
     /// 是否只减仓。
+    #[v7(id = 10, codec = "bool")]
     pub reduce_only: bool,
     /// 生命周期状态。
+    #[v7(id = 11, codec = "enum_u32")]
     pub status: CexOptionOrderStatus,
     /// 客户端自定义订单 ID。
+    #[v7(id = 12, codec = "str", optional)]
     pub client_order_id: Option<InlineId>,
     /// 当前订单实体版本。
+    #[v7(id = 13, codec = "u64")]
     pub version: u64,
 }
 
@@ -522,97 +536,7 @@ impl CexOptionOrder {
 
 impl CexOptionOrder {
     pub const FIELD_COUNT: u16 = 13;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.order_id != self.order_id) {
-            event.add_str(
-                1,
-                before.map(|old| old.order_id.as_str()),
-                Some(self.order_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.account_id.as_str()),
-                Some(self.account_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.instrument_id != self.instrument_id) {
-            event.add_str(
-                3,
-                before.map(|old| old.instrument_id.as_str()),
-                Some(self.instrument_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_side != self.order_side) {
-            event.add_u32(
-                4,
-                before.map(|old| old.order_side as u32),
-                Some(self.order_side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.execution.as_str() != self.execution.as_str()) {
-            event.add_str(
-                5,
-                before.map(|old| old.execution.as_str()),
-                Some(self.execution.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.execution.order_price() != self.execution.order_price()) {
-            event.add_u64(
-                6,
-                before.map(|old| old.execution.order_price()),
-                Some(self.execution.order_price()),
-            )?;
-        }
-        if before.is_none_or(|old| old.time_in_force != self.time_in_force) {
-            event.add_u32(
-                7,
-                before.map(|old| old.time_in_force as u32),
-                Some(self.time_in_force as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.quantity != self.quantity) {
-            event.add_u64(8, before.map(|old| old.quantity), Some(self.quantity))?;
-        }
-        if before.is_none_or(|old| old.filled_quantity != self.filled_quantity) {
-            event.add_u64(
-                9,
-                before.map(|old| old.filled_quantity),
-                Some(self.filled_quantity),
-            )?;
-        }
-        if before.is_none_or(|old| old.reduce_only != self.reduce_only) {
-            event.add_bool(
-                10,
-                before.map(|old| old.reduce_only),
-                Some(self.reduce_only),
-            )?;
-        }
-        if before.is_none_or(|old| old.status != self.status) {
-            event.add_u32(
-                11,
-                before.map(|old| old.status as u32),
-                Some(self.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.client_order_id != self.client_order_id) {
-            event.add_str(
-                12,
-                before.and_then(|old| old.client_order_id.as_ref().map(|value| value.as_str())),
-                self.client_order_id.as_ref().map(|value| value.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(13, before.map(|old| old.version), Some(self.version))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

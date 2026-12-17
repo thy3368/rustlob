@@ -86,23 +86,13 @@ impl<O: LobOrder> MultiSymbolLobRepo for EmbeddedLobRepo<O> {
 mod tests {
     use super::*;
 
-    #[derive(Debug, Clone, entity_derive::Entity)]
+    #[derive(Debug, Clone)]
     struct MockOrder {
         id: u64,
-        #[replay(skip)]
-        #[created(skip)]
         symbol: TradingPair,
-        #[replay(skip)]
-        #[created(skip)]
         price: Price,
-        #[replay(skip)]
-        #[created(skip)]
         quantity: Quantity,
-        #[replay(skip)]
-        #[created(skip)]
         filled_quantity: Quantity,
-        #[replay(skip)]
-        #[created(skip)]
         side: OrderSide,
     }
 

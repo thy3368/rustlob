@@ -200,46 +200,64 @@ pub enum HyperliquidPerpOrderBehaviorError {
 ///
 /// 该实体只表示订单执行状态，不保存余额冻结子实体；它不表达仓位、手续费、PnL 或资金费。
 /// 构造器假设输入来自已校验命令或事件回放，不重复执行业务拒绝规则。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct HyperliquidPerpOrder {
     /// 本系统生成的稳定订单 ID。
+    #[v7(id = 1, codec = "u64")]
     pub order_id: u64,
     /// Hyperliquid 返回的 numeric `oid`；尚未确认时可以为空。//todo delete
+    #[v7(id = 2, codec = "u64", optional)]
     pub exchange_oid: Option<u64>,
     /// Hyperliquid perp asset 编号。
+    #[v7(id = 3, codec = "u32")]
     pub asset: u32,
     /// 订单所属账户 ID。//todo delete
+    #[v7(id = 4, codec = "str")]
     pub account_id: common_entity::PartyId,
     /// 合约展示名，例如 `BTC-PERP`。
+    #[v7(id = 5, codec = "str")]
     pub symbol: InlineId,
     /// 买卖方向。
+    #[v7(id = 6, codec = "enum_u32")]
     pub side: OrderSide,
     /// 执行方式。
+    #[v7(id = 7, codec = "str", getter = as_str)]
+    #[v7(id = 8, codec = "u64", getter = order_price)]
     pub execution: HyperliquidPerpOrderExecution,
     /// 限价订单有效方式。
+    #[v7(id = 9, codec = "enum_u32")]
     pub time_in_force: HyperliquidPerpOrderTimeInForce,
     /// 合约数量。
+    #[v7(id = 10, codec = "u64")]
     pub sz: u64,
 
     // /// 冻结费
     // pub taker_max_fee: u64,
     /// 已成交数量。
+    #[v7(id = 11, codec = "u64")]
     pub filled_sz: u64,
     /// 订单生命周期状态。
+    #[v7(id = 12, codec = "enum_u32")]
     pub status: HyperliquidPerpOrderStatus,
     /// 是否只减仓。
+    #[v7(id = 13, codec = "bool")]
     pub reduce_only: bool,
     /// 是否是强平流程发出的风险订单。
+    #[v7(id = 14, codec = "bool")]
     pub is_liquidation: bool,
     /// 若是强平订单，则记录来源 liquidation id。//todo delete
+    #[v7(id = 15, codec = "str", optional)]
     pub liquidation_id: Option<InlineId>,
     /// Hyperliquid `cloid`，客户端自定义订单 ID。
+    #[v7(id = 16, codec = "bytes", optional, encode = crate::v7::cloid)]
     pub client_order_id: Option<common_entity::Cloid>,
     // /// 订单创建时间，单位为 Unix 纳秒。
     // pub created_at: u64,
     // /// 订单最后更新时间，单位为 Unix 纳秒。
     // pub updated_at: u64,
     /// 当前订单实体版本。
+    #[v7(id = 17, codec = "u64")]
     pub version: u64,
 }
 
@@ -424,115 +442,7 @@ impl HyperliquidPerpOrder {
 
 impl HyperliquidPerpOrder {
     pub const FIELD_COUNT: u16 = 17;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.order_id != self.order_id) {
-            event.add_u64(1, before.map(|old| old.order_id), Some(self.order_id))?;
-        }
-        if before.is_none_or(|old| old.exchange_oid != self.exchange_oid) {
-            event.add_u64(
-                2,
-                before.and_then(|old| old.exchange_oid),
-                self.exchange_oid,
-            )?;
-        }
-        if before.is_none_or(|old| old.asset != self.asset) {
-            event.add_u32(3, before.map(|old| old.asset), Some(self.asset))?;
-        }
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_str(
-                4,
-                before.map(|old| old.account_id.as_str()),
-                Some(self.account_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.symbol != self.symbol) {
-            event.add_str(
-                5,
-                before.map(|old| old.symbol.as_str()),
-                Some(self.symbol.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.side != self.side) {
-            event.add_u32(6, before.map(|old| old.side as u32), Some(self.side as u32))?;
-        }
-        if before.is_none_or(|old| old.execution.as_str() != self.execution.as_str()) {
-            event.add_str(
-                7,
-                before.map(|old| old.execution.as_str()),
-                Some(self.execution.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.execution.order_price() != self.execution.order_price()) {
-            event.add_u64(
-                8,
-                before.map(|old| old.execution.order_price()),
-                Some(self.execution.order_price()),
-            )?;
-        }
-        if before.is_none_or(|old| old.time_in_force != self.time_in_force) {
-            event.add_u32(
-                9,
-                before.map(|old| old.time_in_force as u32),
-                Some(self.time_in_force as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.sz != self.sz) {
-            event.add_u64(10, before.map(|old| old.sz), Some(self.sz))?;
-        }
-        if before.is_none_or(|old| old.filled_sz != self.filled_sz) {
-            event.add_u64(11, before.map(|old| old.filled_sz), Some(self.filled_sz))?;
-        }
-        if before.is_none_or(|old| old.status != self.status) {
-            event.add_u32(
-                12,
-                before.map(|old| old.status as u32),
-                Some(self.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.reduce_only != self.reduce_only) {
-            event.add_bool(
-                13,
-                before.map(|old| old.reduce_only),
-                Some(self.reduce_only),
-            )?;
-        }
-        if before.is_none_or(|old| old.is_liquidation != self.is_liquidation) {
-            event.add_bool(
-                14,
-                before.map(|old| old.is_liquidation),
-                Some(self.is_liquidation),
-            )?;
-        }
-        if before.is_none_or(|old| old.liquidation_id != self.liquidation_id) {
-            event.add_str(
-                15,
-                before.and_then(|old| old.liquidation_id.as_ref().map(|value| value.as_str())),
-                self.liquidation_id.as_ref().map(|value| value.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.client_order_id != self.client_order_id) {
-            event.add_bytes(
-                16,
-                before.and_then(|old| {
-                    old.client_order_id
-                        .as_ref()
-                        .map(|value| value.as_bytes().as_slice())
-                }),
-                self.client_order_id
-                    .as_ref()
-                    .map(|value| value.as_bytes().as_slice()),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(17, before.map(|old| old.version), Some(self.version))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

@@ -1,61 +1,77 @@
-//! MySqlDbRepo Update BDD 测试
-//!
-//! 本文件使用 BDD（行为驱动开发）风格测试 MySqlDbRepo 的 update 功能
-//! 事件通过 Entity 的 track 方法生成
-//! 场景：实体被创建后，通过 Updated 事件更新其字段
-
-use base_types::{OrderSide, Price, Quantity, TradingPair};
+//! MySQL 仓储的更新测试只需要 ID 和价格。
 use db_repo::adapter::mysql_db_repo::MySqlDbRepo;
 use db_repo::core::db_repo::CmdRepo;
-use diff::Entity;
+use diff::{ChangeLog, ChangeType, Entity, EntityError, FieldChange, FromCreatedEvent};
 
-// ============================================================================
-// 测试实体定义
-// ============================================================================
-
-/// 简单的测试实体，代表一个交易订单
-#[derive(Debug, Clone, PartialEq, entity_derive::Entity)]
+#[derive(Debug, Clone, PartialEq)]
 struct TestEntity {
     id: u64,
-    symbol: TradingPair,
-    price: Price,
-    quantity: Quantity,
-    filled_quantity: Quantity,
-    side: OrderSide,
+    price: u64,
 }
 
-// ============================================================================
-// BDD 场景 1：创建实体后成功更新单个字段
-// ============================================================================
+impl Entity for TestEntity {
+    type Id = u64;
+    fn entity_id(&self) -> u64 {
+        self.id
+    }
+    fn entity_type() -> &'static str {
+        "TestEntity"
+    }
+    fn diff(&self, other: &Self) -> Vec<FieldChange> {
+        if self.price == other.price {
+            return Vec::default();
+        }
+        vec![FieldChange::new(
+            "price",
+            self.price.to_string(),
+            other.price.to_string(),
+        )]
+    }
+    fn replay(&mut self, event: &ChangeLog) -> Result<(), EntityError> {
+        let ChangeType::Updated { changed_fields } = event.change_type() else {
+            return Err(EntityError::Custom("expected update".into()));
+        };
+        for field in changed_fields {
+            if field.field_name == "price" {
+                self.price = parse_number(&field.new_value)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn parse_number(value: &str) -> Result<u64, EntityError> {
+    value
+        .parse()
+        .map_err(|e: std::num::ParseIntError| EntityError::DeserializationError(e.to_string()))
+}
+
+impl FromCreatedEvent for TestEntity {
+    fn from_created_event(event: &ChangeLog) -> Result<Self, EntityError> {
+        let fields = diff::extract_fields_from_created_event(event)?;
+        let price = fields
+            .get("price")
+            .ok_or_else(|| EntityError::Custom("missing price".into()))?;
+        Ok(Self {
+            id: parse_number(event.entity_id())?,
+            price: parse_number(price)?,
+        })
+    }
+}
 
 #[test]
 fn scenario_update_single_field_after_creation() -> Result<(), Box<dyn std::error::Error>> {
-    // ========== Given（给定）==========
-    // 初始状态：有一个新创建的 TestEntity，直接用 mock repo
     let mut entity = TestEntity {
         id: 1,
-        symbol: TradingPair::from_symbol_str("BTCUSDT")
-            .ok_or("BTCUSDT trading pair should be valid")?,
-        price: Price::from(50000),
-        quantity: Quantity::from(100),
-        filled_quantity: Quantity::from(0),
-        side: OrderSide::Buy,
+        price: 50000,
     };
-
+    let mut restored = entity.clone();
     let repo: MySqlDbRepo<TestEntity> = MySqlDbRepo::new_mock();
-
-    // ========== When（当）==========
-    // 当 price 被更新为 51000 时
-    let updated_event = entity.track_update(|e| {
-        e.price = Price::from(51000);
-    })?;
-
-    let _result = repo.replay_event(&updated_event);
-
-    // ========== Then（那么）==========
-    // 则更新事件应该被成功处理（在 mock repo 中应该失败，因为实体不存在）
-    // 但我们主要验证事件生成是否正确
-    assert_eq!(updated_event.entity_id(), "1", "事件应该包含正确的实体 ID");
-    println!("✓ 单个字段更新事件生成成功");
+    let updated = entity.track_update(|e| e.price = 51000)?;
+    assert_eq!(updated.entity_id(), "1");
+    restored.replay(&updated)?;
+    assert_eq!(restored, entity);
+    // mock 仓储中尚无该记录。
+    assert!(repo.replay_event(&updated).is_err());
     Ok(())
 }

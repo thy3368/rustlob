@@ -4,18 +4,13 @@ use lob_repo::adapter::local_lob_impl::LocalLob;
 use lob_repo::core::symbol_lob_repo::SymbolLob;
 
 // 创建模拟订单用于测试
-#[derive(Debug, Clone, PartialEq, entity_derive::Entity)]
+#[derive(Debug, Clone, PartialEq)]
 struct MockOrder {
     id: u64,
-    // #[replay(skip)]
     symbol: TradingPair,
-    // #[replay(skip)]
     price: Price,
-    // #[replay(skip)]
     quantity: Quantity,
-    // #[replay(skip)]
     filled_quantity: Quantity,
-    // #[replay(skip)]
     side: OrderSide,
 }
 

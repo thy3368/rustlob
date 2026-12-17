@@ -1,5 +1,3 @@
-use diff::Entity;
-
 use crate::{OrderId, OrderSide, Price, Quantity, TradingPair};
 
 /// 仓储接口定义
@@ -8,9 +6,7 @@ use crate::{OrderId, OrderSide, Price, Quantity, TradingPair};
 ///
 /// 定义订单的核心行为，遵循依赖倒置原则
 /// 业务层依赖此抽象接口，而非具体的 InternalOrder 实现
-///
-/// Order trait 继承 Entity trait，支持完整的事件溯源和审计能力
-pub trait LobOrder: Entity + Send + Sync {
+pub trait LobOrder: Clone + std::fmt::Debug + Send + Sync + 'static {
     /// 获取订单ID
     fn order_id(&self) -> OrderId;
 

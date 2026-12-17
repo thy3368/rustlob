@@ -69,15 +69,24 @@ pub enum SpotAccountError {
 /// 交易账户主档。
 ///
 /// 这是 `Party/Place/Thing + AggregateRoot + VersionedMutable`，不承载币种余额。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct SpotAccount {
+    #[v7(id = 1, codec = "u64")]
     account_id: u64,
+    #[v7(id = 2, codec = "str")]
     party_id: PartyId,
+    #[v7(id = 3, codec = "enum_u32")]
     status: AccountStatus,
+    #[v7(id = 4, codec = "str")]
     operator_id: PartyId,
+    #[v7(skip)]
     lsn: u64,
+    #[v7(skip)]
     command_index: u32,
+    #[v7(id = 5, codec = "u64")]
     created_at: u64,
+    #[v7(id = 6, codec = "u64")]
     updated_at: u64,
 }
 
@@ -197,44 +206,7 @@ impl common_entity::fsm_v3::FsmKernel for SpotAccount {
 
 impl SpotAccount {
     pub const FIELD_COUNT: u16 = 6;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_u64(1, before.map(|old| old.account_id), Some(self.account_id))?;
-        }
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.status != self.status) {
-            event.add_u32(
-                3,
-                before.map(|old| old.status as u32),
-                Some(self.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.operator_id != self.operator_id) {
-            event.add_str(
-                4,
-                before.map(|old| old.operator_id.as_str()),
-                Some(self.operator_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(5, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(6, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

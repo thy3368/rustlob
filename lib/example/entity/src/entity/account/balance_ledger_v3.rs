@@ -68,19 +68,32 @@ pub enum BalanceLedgerV3Error {
 ///
 /// `version` 使用事件携带的全局 command LSN，不是本地自增 revision；它可以跳号，
 /// 同一 command 修改余额并生成 ledger 时二者共享同一 LSN。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct BalanceLedgerV3 {
+    #[v7(id = 1, codec = "u64")]
     pub entry_id: u64,
+    #[v7(id = 2, codec = "str")]
     pub party_id: PartyId,
+    #[v7(id = 3, codec = "u64")]
     pub account_id: u64,
+    #[v7(id = 4, codec = "u64")]
     pub coin_idx: u64,
+    #[v7(id = 5, codec = "u128", encode = crate::v7::decimal)]
     pub amount: Decimal,
+    #[v7(id = 6, codec = "u128", optional, encode = crate::v7::decimal)]
     pub before_available: Option<Decimal>,
+    #[v7(id = 7, codec = "u128", optional, encode = crate::v7::decimal)]
     pub before_frozen: Option<Decimal>,
+    #[v7(id = 8, codec = "u128", optional, encode = crate::v7::decimal)]
     pub after_available: Option<Decimal>,
+    #[v7(id = 9, codec = "u128", optional, encode = crate::v7::decimal)]
     pub after_frozen: Option<Decimal>,
+    #[v7(id = 10, codec = "u64")]
     pub created_at: u64,
+    #[v7(id = 11, codec = "u64")]
     pub version: u64,
+    #[v7(id = 12, codec = "u64")]
     pub updated_at: u64,
 }
 
@@ -207,90 +220,7 @@ impl common_entity::fsm_v3::FsmKernel for BalanceLedgerV3 {
 
 impl BalanceLedgerV3 {
     pub const FIELD_COUNT: u16 = 12;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.entry_id != self.entry_id) {
-            event.add_u64(1, before.map(|old| old.entry_id), Some(self.entry_id))?;
-        }
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_u64(3, before.map(|old| old.account_id), Some(self.account_id))?;
-        }
-        if before.is_none_or(|old| old.coin_idx != self.coin_idx) {
-            event.add_u64(4, before.map(|old| old.coin_idx), Some(self.coin_idx))?;
-        }
-        if before.is_none_or(|old| old.amount != self.amount) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.amount.serialize())),
-                Some(u128::from_le_bytes(self.amount.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.before_available != self.before_available) {
-            event.add_u128(
-                6,
-                before.and_then(|old| {
-                    old.before_available
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.before_available
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.before_frozen != self.before_frozen) {
-            event.add_u128(
-                7,
-                before.and_then(|old| {
-                    old.before_frozen
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.before_frozen
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.after_available != self.after_available) {
-            event.add_u128(
-                8,
-                before.and_then(|old| {
-                    old.after_available
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.after_available
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.after_frozen != self.after_frozen) {
-            event.add_u128(
-                9,
-                before.and_then(|old| {
-                    old.after_frozen
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.after_frozen
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(10, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(11, before.map(|old| old.version), Some(self.version))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(12, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

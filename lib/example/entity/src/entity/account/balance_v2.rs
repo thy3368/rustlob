@@ -66,17 +66,28 @@ pub enum BalanceV2Command {
 }
 
 /// 可变余额实体，同时承载稳定身份、生命周期和 replay 字段。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct BalanceV2 {
+    #[v7(id = 1, codec = "str")]
     party_id: PartyId,
+    #[v7(id = 2, codec = "u64")]
     account_id: u64,
+    #[v7(id = 3, codec = "u64")]
     coin_idx: u64,
+    #[v7(id = 4, codec = "u128", encode = crate::v7::decimal)]
     available: Decimal,
+    #[v7(id = 5, codec = "u128", encode = crate::v7::decimal)]
     frozen: Decimal,
+    #[v7(id = 6, codec = "enum_u32")]
     status: BalanceV2Status,
+    #[v7(skip)]
     lsn: u64,
+    #[v7(skip)]
     command_index: u32,
+    #[v7(id = 7, codec = "u64")]
     created_at: u64,
+    #[v7(id = 8, codec = "u64")]
     updated_at: u64,
 }
 impl BalanceV2 {
@@ -302,54 +313,7 @@ impl BalanceV2 {
     pub const FIELD_COUNT: u16 = 8;
     pub const AVAILABLE_FIELD: u16 = 4;
     pub const FROZEN_FIELD: u16 = 5;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                1,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.account_id != self.account_id) {
-            event.add_u64(2, before.map(|old| old.account_id), Some(self.account_id))?;
-        }
-        if before.is_none_or(|old| old.coin_idx != self.coin_idx) {
-            event.add_u64(3, before.map(|old| old.coin_idx), Some(self.coin_idx))?;
-        }
-        if before.is_none_or(|old| old.available != self.available) {
-            event.add_u128(
-                Self::AVAILABLE_FIELD,
-                before.map(|old| u128::from_le_bytes(old.available.serialize())),
-                Some(u128::from_le_bytes(self.available.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.frozen != self.frozen) {
-            event.add_u128(
-                Self::FROZEN_FIELD,
-                before.map(|old| u128::from_le_bytes(old.frozen.serialize())),
-                Some(u128::from_le_bytes(self.frozen.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.status != self.status) {
-            event.add_u32(
-                6,
-                before.map(|old| old.status as u32),
-                Some(self.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(7, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(8, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

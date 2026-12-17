@@ -57,25 +57,48 @@ pub enum PerpTradeV3Error {
 }
 
 /// 永续成交；结算版本直接采用 command LSN，而不是成交本地版本加一。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct PerpTradeV3 {
+    #[v7(id = 1, codec = "u64", path = "trade_id")]
+    #[v7(id = 2, codec = "u32", path = "symbol", encode = crate::v7::symbol)]
+    #[v7(id = 3, codec = "str", path = "taker_party")]
+    #[v7(id = 4, codec = "str", path = "maker_party")]
+    #[v7(id = 5, codec = "u64", path = "taker_order_id")]
+    #[v7(id = 6, codec = "u64", path = "maker_order_id")]
+    #[v7(id = 7, codec = "enum_u32", path = "taker_side")]
+    #[v7(id = 8, codec = "u128", path = "price", encode = crate::v7::decimal)]
+    #[v7(id = 9, codec = "u128", path = "size", encode = crate::v7::decimal)]
+    #[v7(id = 10, codec = "u128", path = "taker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 11, codec = "u128", path = "maker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u64", path = "created_at")]
+    #[v7(id = 13, codec = "u64", path = "updated_at")]
+    #[v7(id = 14, codec = "u64", path = "version")]
     pub trade_base: TradeBase,
 
+    #[v7(id = 15, codec = "enum_u32")]
     pub state: PerpTradeV3State,
 
+    #[v7(id = 16, codec = "enum_u32")]
     pub kind: PerpTradeKind,
+    #[v7(id = 17, codec = "str", optional)]
     pub reference_id: Option<InlineId>,
 
+    #[v7(id = 18, codec = "u128", encode = crate::v7::decimal)]
     pub taker_start_position: Decimal,
 
+    #[v7(id = 19, codec = "u128", encode = crate::v7::decimal)]
     pub maker_start_position: Decimal,
 
     /// 本次平仓实现盈亏（费前，开仓为 0）
+    #[v7(id = 20, codec = "u128", encode = crate::v7::decimal)]
     pub taker_closed_pnl: Decimal,
     /// 本次平仓实现盈亏（费前，开仓为 0）
+    #[v7(id = 21, codec = "u128", encode = crate::v7::decimal)]
     pub maker_closed_pnl: Decimal,
     // ── 上下文 ──
     // pub margin_mode: MarginMode,
+    #[v7(skip)]
     pub liquidation: Option<LiqMarker>, // 强平标记
 }
 
@@ -170,163 +193,7 @@ impl common_entity::fsm_v3::FsmKernel for PerpTradeV3 {
 
 impl PerpTradeV3 {
     pub const FIELD_COUNT: u16 = 21;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.trade_base.trade_id != self.trade_base.trade_id) {
-            event.add_u64(
-                1,
-                before.map(|old| old.trade_base.trade_id),
-                Some(self.trade_base.trade_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.symbol != self.trade_base.symbol) {
-            event.add_u32(
-                2,
-                before.map(|old| old.trade_base.symbol.id()),
-                Some(self.trade_base.symbol.id()),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.taker_party != self.trade_base.taker_party) {
-            event.add_str(
-                3,
-                before.map(|old| old.trade_base.taker_party.as_str()),
-                Some(self.trade_base.taker_party.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.maker_party != self.trade_base.maker_party) {
-            event.add_str(
-                4,
-                before.map(|old| old.trade_base.maker_party.as_str()),
-                Some(self.trade_base.maker_party.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.taker_order_id != self.trade_base.taker_order_id)
-        {
-            event.add_u64(
-                5,
-                before.map(|old| old.trade_base.taker_order_id),
-                Some(self.trade_base.taker_order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.maker_order_id != self.trade_base.maker_order_id)
-        {
-            event.add_u64(
-                6,
-                before.map(|old| old.trade_base.maker_order_id),
-                Some(self.trade_base.maker_order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.taker_side != self.trade_base.taker_side) {
-            event.add_u32(
-                7,
-                before.map(|old| old.trade_base.taker_side as u32),
-                Some(self.trade_base.taker_side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.price != self.trade_base.price) {
-            event.add_u128(
-                8,
-                before.map(|old| u128::from_le_bytes(old.trade_base.price.serialize())),
-                Some(u128::from_le_bytes(self.trade_base.price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.size != self.trade_base.size) {
-            event.add_u128(
-                9,
-                before.map(|old| u128::from_le_bytes(old.trade_base.size.serialize())),
-                Some(u128::from_le_bytes(self.trade_base.size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.taker_fee != self.trade_base.taker_fee) {
-            event.add_u128(
-                10,
-                before.map(|old| u128::from_le_bytes(old.trade_base.taker_fee.serialize())),
-                Some(u128::from_le_bytes(self.trade_base.taker_fee.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.maker_fee != self.trade_base.maker_fee) {
-            event.add_u128(
-                11,
-                before.map(|old| u128::from_le_bytes(old.trade_base.maker_fee.serialize())),
-                Some(u128::from_le_bytes(self.trade_base.maker_fee.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.created_at != self.trade_base.created_at) {
-            event.add_u64(
-                12,
-                before.map(|old| old.trade_base.created_at),
-                Some(self.trade_base.created_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.updated_at != self.trade_base.updated_at) {
-            event.add_u64(
-                13,
-                before.map(|old| old.trade_base.updated_at),
-                Some(self.trade_base.updated_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_base.version != self.trade_base.version) {
-            event.add_u64(
-                14,
-                before.map(|old| old.trade_base.version),
-                Some(self.trade_base.version),
-            )?;
-        }
-        if before.is_none_or(|old| old.state != self.state) {
-            event.add_u32(
-                15,
-                before.map(|old| old.state as u32),
-                Some(self.state as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.kind != self.kind) {
-            event.add_u32(
-                16,
-                before.map(|old| old.kind as u32),
-                Some(self.kind as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.reference_id != self.reference_id) {
-            event.add_str(
-                17,
-                before.and_then(|old| old.reference_id.as_ref().map(|value| value.as_str())),
-                self.reference_id.as_ref().map(|value| value.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.taker_start_position != self.taker_start_position) {
-            event.add_u128(
-                18,
-                before.map(|old| u128::from_le_bytes(old.taker_start_position.serialize())),
-                Some(u128::from_le_bytes(self.taker_start_position.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.maker_start_position != self.maker_start_position) {
-            event.add_u128(
-                19,
-                before.map(|old| u128::from_le_bytes(old.maker_start_position.serialize())),
-                Some(u128::from_le_bytes(self.maker_start_position.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.taker_closed_pnl != self.taker_closed_pnl) {
-            event.add_u128(
-                20,
-                before.map(|old| u128::from_le_bytes(old.taker_closed_pnl.serialize())),
-                Some(u128::from_le_bytes(self.taker_closed_pnl.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.maker_closed_pnl != self.maker_closed_pnl) {
-            event.add_u128(
-                21,
-                before.map(|old| u128::from_le_bytes(old.maker_closed_pnl.serialize())),
-                Some(u128::from_le_bytes(self.maker_closed_pnl.serialize())),
-            )?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

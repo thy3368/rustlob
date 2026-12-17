@@ -70,8 +70,41 @@ impl SpotOrderV7Command {
 
 ///todo 增加累计 冻结金额，解冻金额，支付金额（fill,fee);增加增量资金变化 1，创建冻结，2，fill,
 /// 3,cancel, 4.modify 用以创建balance的event
+#[derive(common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct SpotOrderV7 {
+    #[v7(id = 1, codec = "str", path = "owner")]
+    #[v7(id = 2, codec = "u64", path = "order_id")]
+    #[v7(id = 3, codec = "u32", path = "symbol", encode = crate::v7::symbol)]
+    #[v7(id = 4, codec = "enum_u32", path = "side")]
+    #[v7(id = 5, codec = "u128", path = "limit_px", encode = crate::v7::decimal)]
+    #[v7(id = 6, codec = "u128", path = "size", encode = crate::v7::decimal)]
+    #[v7(id = 7, codec = "u128", path = "orig_size", encode = crate::v7::decimal)]
+    #[v7(id = 8, codec = "enum_u32", path = "execution")]
+    #[v7(id = 9, codec = "enum_u32", path = "tif")]
+    #[v7(id = 10, codec = "enum_u32", path = "trigger")]
+    #[v7(id = 11, codec = "u128", path = "trigger_px", optional, encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u128", path = "group_relation", encode = crate::v7::relation)]
+    #[v7(id = 13, codec = "bool", path = "is_position_tpsl")]
+    #[v7(id = 14, codec = "bool", path = "reduce_only")]
+    #[v7(id = 15, codec = "enum_u32", path = "status")]
+    #[v7(id = 16, codec = "u128", path = "buy_quote_principal_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 17, codec = "u64", path = "buy_quote_fee_reserve_bps")]
+    #[v7(id = 18, codec = "u128", path = "buy_quote_fee_reserve_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 19, codec = "u128", path = "buy_quote_principal_paid", encode = crate::v7::decimal)]
+    #[v7(id = 20, codec = "u128", path = "buy_quote_fee_reserve_paid", encode = crate::v7::decimal)]
+    #[v7(id = 21, codec = "u128", path = "buy_quote_principal_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 22, codec = "u128", path = "buy_quote_fee_reserve_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 23, codec = "u128", path = "sell_quote_fee_paid", encode = crate::v7::decimal)]
+    #[v7(id = 24, codec = "u128", path = "sell_base_principal_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 25, codec = "u128", path = "sell_base_principal_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 26, codec = "bytes", path = "cloid", optional, encode = crate::v7::cloid)]
+    #[v7(id = 27, codec = "u64", path = "created_at")]
+    #[v7(id = 28, codec = "u64", path = "updated_at")]
+    #[v7(id = 29, codec = "u32", path = "symbol.base", encode = crate::v7::coin)]
+    #[v7(id = 30, codec = "u32", path = "symbol.quote", encode = crate::v7::coin)]
     order_base: OrderBase,
+    #[v7(skip)]
     command_index: u32,
 }
 
@@ -698,312 +731,7 @@ impl SpotOrderV7 {
         record.lsn = event.lsn.to_native();
         Self::from_record_at(record, event.command_index.to_native()).map_err(|_| InvalidValue)
     }
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.order_base.owner != self.order_base.owner) {
-            event.add_str(
-                1,
-                before.map(|old| old.order_base.owner.as_str()),
-                Some(self.order_base.owner.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.order_id != self.order_base.order_id) {
-            event.add_u64(
-                2,
-                before.map(|old| old.order_base.order_id),
-                Some(self.order_base.order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.symbol != self.order_base.symbol) {
-            event.add_u32(
-                3,
-                before.map(|old| old.order_base.symbol.id()),
-                Some(self.order_base.symbol.id()),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.side != self.order_base.side) {
-            event.add_u32(
-                4,
-                before.map(|old| old.order_base.side as u32),
-                Some(self.order_base.side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.limit_px != self.order_base.limit_px) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.order_base.limit_px.serialize())),
-                Some(u128::from_le_bytes(self.order_base.limit_px.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.size != self.order_base.size) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.order_base.size.serialize())),
-                Some(u128::from_le_bytes(self.order_base.size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.orig_size != self.order_base.orig_size) {
-            event.add_u128(
-                7,
-                before.map(|old| u128::from_le_bytes(old.order_base.orig_size.serialize())),
-                Some(u128::from_le_bytes(self.order_base.orig_size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.execution != self.order_base.execution) {
-            event.add_u32(
-                8,
-                before.map(|old| old.order_base.execution as u32),
-                Some(self.order_base.execution as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.tif != self.order_base.tif) {
-            event.add_u32(
-                9,
-                before.map(|old| old.order_base.tif as u32),
-                Some(self.order_base.tif as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.trigger != self.order_base.trigger) {
-            event.add_u32(
-                10,
-                before.map(|old| old.order_base.trigger as u32),
-                Some(self.order_base.trigger as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.trigger_px != self.order_base.trigger_px) {
-            event.add_u128(
-                11,
-                before.and_then(|old| {
-                    old.order_base
-                        .trigger_px
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.order_base
-                    .trigger_px
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.group_relation != self.order_base.group_relation)
-        {
-            event.add_u128(
-                12,
-                before.map(|old| match old.order_base.group_relation {
-                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
-                        parent_order_id,
-                    } => u128::from(parent_order_id) + 2,
-                }),
-                Some(match self.order_base.group_relation {
-                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
-                        parent_order_id,
-                    } => u128::from(parent_order_id) + 2,
-                }),
-            )?;
-        }
-        if before
-            .is_none_or(|old| old.order_base.is_position_tpsl != self.order_base.is_position_tpsl)
-        {
-            event.add_bool(
-                13,
-                before.map(|old| old.order_base.is_position_tpsl),
-                Some(self.order_base.is_position_tpsl),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.reduce_only != self.order_base.reduce_only) {
-            event.add_bool(
-                14,
-                before.map(|old| old.order_base.reduce_only),
-                Some(self.order_base.reduce_only),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.status != self.order_base.status) {
-            event.add_u32(
-                15,
-                before.map(|old| old.order_base.status as u32),
-                Some(self.order_base.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_principal_frozen != self.order_base.buy_quote_principal_frozen
-        }) {
-            event.add_u128(
-                16,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_principal_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_principal_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_fee_reserve_bps != self.order_base.buy_quote_fee_reserve_bps
-        }) {
-            event.add_u64(
-                17,
-                before.map(|old| old.order_base.buy_quote_fee_reserve_bps),
-                Some(self.order_base.buy_quote_fee_reserve_bps),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_fee_reserve_frozen
-                != self.order_base.buy_quote_fee_reserve_frozen
-        }) {
-            event.add_u128(
-                18,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_fee_reserve_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_principal_paid != self.order_base.buy_quote_principal_paid
-        }) {
-            event.add_u128(
-                19,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_principal_paid.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_principal_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_fee_reserve_paid != self.order_base.buy_quote_fee_reserve_paid
-        }) {
-            event.add_u128(
-                20,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_paid.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_fee_reserve_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_principal_unfrozen
-                != self.order_base.buy_quote_principal_unfrozen
-        }) {
-            event.add_u128(
-                21,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_principal_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_principal_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.buy_quote_fee_reserve_unfrozen
-                != self.order_base.buy_quote_fee_reserve_unfrozen
-        }) {
-            event.add_u128(
-                22,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.buy_quote_fee_reserve_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.sell_quote_fee_paid != self.order_base.sell_quote_fee_paid
-        }) {
-            event.add_u128(
-                23,
-                before
-                    .map(|old| u128::from_le_bytes(old.order_base.sell_quote_fee_paid.serialize())),
-                Some(u128::from_le_bytes(
-                    self.order_base.sell_quote_fee_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.sell_base_principal_frozen != self.order_base.sell_base_principal_frozen
-        }) {
-            event.add_u128(
-                24,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.sell_base_principal_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.sell_base_principal_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.order_base.sell_base_principal_unfrozen
-                != self.order_base.sell_base_principal_unfrozen
-        }) {
-            event.add_u128(
-                25,
-                before.map(|old| {
-                    u128::from_le_bytes(old.order_base.sell_base_principal_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.order_base.sell_base_principal_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.cloid != self.order_base.cloid) {
-            event.add_bytes(
-                26,
-                before.and_then(|old| {
-                    old.order_base
-                        .cloid
-                        .as_ref()
-                        .map(|value| value.as_bytes().as_slice())
-                }),
-                self.order_base
-                    .cloid
-                    .as_ref()
-                    .map(|value| value.as_bytes().as_slice()),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.created_at != self.order_base.created_at) {
-            event.add_u64(
-                27,
-                before.map(|old| old.order_base.created_at),
-                Some(self.order_base.created_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.updated_at != self.order_base.updated_at) {
-            event.add_u64(
-                28,
-                before.map(|old| old.order_base.updated_at),
-                Some(self.order_base.updated_at),
-            )?;
-        }
 
-        if before.is_none_or(|old| old.order_base.symbol.base != self.order_base.symbol.base) {
-            event.add_u32(
-                29,
-                before.map(|old| old.order_base.symbol.base.index()),
-                Some(self.order_base.symbol.base.index()),
-            )?;
-        }
-        if before.is_none_or(|old| old.order_base.symbol.quote != self.order_base.symbol.quote) {
-            event.add_u32(
-                30,
-                before.map(|old| old.order_base.symbol.quote.index()),
-                Some(self.order_base.symbol.quote.index()),
-            )?;
-        }
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

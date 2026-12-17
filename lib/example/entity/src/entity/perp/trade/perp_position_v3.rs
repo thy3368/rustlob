@@ -115,36 +115,53 @@ pub enum PerpPositionV3Output {
     IsolatedMarginApplied { margin_after: Decimal },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct PerpPositionV3 {
     /// 仓位的唯一标识。
+    #[v7(id = 1, codec = "u64")]
     position_id: u64,
     /// 持有该仓位的账户标识。
+    #[v7(id = 2, codec = "str")]
     party_id: PartyId,
     /// 仓位对应的币种或合约名称。
+    #[v7(id = 3, codec = "u32", encode = crate::v7::coin)]
     coin: Coin,
     /// 带方向的仓位数量；正数表示多仓，负数表示空仓，零表示无仓位。
+    #[v7(id = 4, codec = "u128", encode = crate::v7::decimal)]
     szi: Decimal,
     /// 当前仓位的开仓均价；平仓后为空仓时为零。
+    #[v7(id = 5, codec = "u128", encode = crate::v7::decimal)]
     entry_px: Decimal,
     /// 仓位使用的杠杆倍数。
+    #[v7(id = 6, codec = "u128", encode = crate::v7::decimal)]
     leverage: Decimal,
     /// 仓位采用的保证金模式。
+    #[v7(id = 7, codec = "enum_u32")]
     margin_mode: MarginModeV3,
     /// 逐仓模式下配置的保证金金额；全仓模式下为空。
+    #[v7(id = 8, codec = "u128", optional, encode = crate::v7::decimal)]
     isolated_margin: Option<Decimal>,
     /// 该仓位累计产生的已实现盈亏。
+    #[v7(id = 9, codec = "u128", encode = crate::v7::decimal)]
     realized_pnl: Decimal,
     /// 该仓位的累计费用记录。
+    #[v7(id = 10, codec = "u128", encode = crate::v7::decimal)]
     cum_fee: Decimal,
     /// 该仓位的累计资金费记录。
+    #[v7(id = 11, codec = "u128", path = "all_time", encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u128", path = "since_open", encode = crate::v7::decimal)]
+    #[v7(id = 13, codec = "u128", path = "since_change", encode = crate::v7::decimal)]
     cum_funding: FundingAccumulatorV3,
 
     /// 订单创建时间，单位为 Unix 纳秒。
+    #[v7(id = 14, codec = "u64")]
     created_at: u64,
     /// 订单最后更新时间，单位为 Unix 纳秒。
+    #[v7(id = 15, codec = "u64")]
     updated_at: u64,
     /// 仓位状态版本号，每次状态变更后递增。
+    #[v7(skip)]
     lsn: u64,
 }
 
@@ -290,113 +307,7 @@ impl PerpPositionV3 {
 
 impl PerpPositionV3 {
     pub const FIELD_COUNT: u16 = 15;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.position_id != self.position_id) {
-            event.add_u64(1, before.map(|old| old.position_id), Some(self.position_id))?;
-        }
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.coin != self.coin) {
-            event.add_u32(
-                3,
-                before.map(|old| old.coin.index()),
-                Some(self.coin.index()),
-            )?;
-        }
-        if before.is_none_or(|old| old.szi != self.szi) {
-            event.add_u128(
-                4,
-                before.map(|old| u128::from_le_bytes(old.szi.serialize())),
-                Some(u128::from_le_bytes(self.szi.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.entry_px != self.entry_px) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.entry_px.serialize())),
-                Some(u128::from_le_bytes(self.entry_px.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.leverage != self.leverage) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.leverage.serialize())),
-                Some(u128::from_le_bytes(self.leverage.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.margin_mode != self.margin_mode) {
-            event.add_u32(
-                7,
-                before.map(|old| old.margin_mode as u32),
-                Some(self.margin_mode as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.isolated_margin != self.isolated_margin) {
-            event.add_u128(
-                8,
-                before.and_then(|old| {
-                    old.isolated_margin
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.isolated_margin
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.realized_pnl != self.realized_pnl) {
-            event.add_u128(
-                9,
-                before.map(|old| u128::from_le_bytes(old.realized_pnl.serialize())),
-                Some(u128::from_le_bytes(self.realized_pnl.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_fee != self.cum_fee) {
-            event.add_u128(
-                10,
-                before.map(|old| u128::from_le_bytes(old.cum_fee.serialize())),
-                Some(u128::from_le_bytes(self.cum_fee.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.all_time != self.cum_funding.all_time) {
-            event.add_u128(
-                11,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.all_time.serialize())),
-                Some(u128::from_le_bytes(self.cum_funding.all_time.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.since_open != self.cum_funding.since_open) {
-            event.add_u128(
-                12,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.since_open.serialize())),
-                Some(u128::from_le_bytes(self.cum_funding.since_open.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.cum_funding.since_change != self.cum_funding.since_change) {
-            event.add_u128(
-                13,
-                before.map(|old| u128::from_le_bytes(old.cum_funding.since_change.serialize())),
-                Some(u128::from_le_bytes(
-                    self.cum_funding.since_change.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(14, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(15, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

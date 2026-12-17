@@ -33,6 +33,3 @@ pub use diff::diff_types::{
     track_update,
 };
 pub use diff::entity_change_log::{EntityReplayableEvent, FieldChange as ReplayFieldChange};
-
-// Entity derive 宏从 entity_derive crate 导入
-// 使用方法: #[derive(entity_derive::Entity)]

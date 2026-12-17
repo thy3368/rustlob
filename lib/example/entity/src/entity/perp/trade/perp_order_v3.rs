@@ -136,12 +136,43 @@ pub enum PerpOrderV3Error {
 /// 永续订单实体，共享订单价格、数量与触发价的语义单位。
 ///
 /// 订单 LSN 来自全局 command；一次撮合中的 taker、maker 与多次内部推进共享事件 LSN。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct PerpOrderV3 {
+    #[v7(id = 1, codec = "str", path = "owner")]
+    #[v7(id = 2, codec = "u64", path = "order_id")]
+    #[v7(id = 3, codec = "u32", path = "symbol", encode = crate::v7::symbol)]
+    #[v7(id = 4, codec = "enum_u32", path = "side")]
+    #[v7(id = 5, codec = "u128", path = "limit_px", encode = crate::v7::decimal)]
+    #[v7(id = 6, codec = "u128", path = "size", encode = crate::v7::decimal)]
+    #[v7(id = 7, codec = "u128", path = "orig_size", encode = crate::v7::decimal)]
+    #[v7(id = 8, codec = "enum_u32", path = "execution")]
+    #[v7(id = 9, codec = "enum_u32", path = "tif")]
+    #[v7(id = 10, codec = "enum_u32", path = "trigger")]
+    #[v7(id = 11, codec = "u128", path = "trigger_px", optional, encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u128", path = "group_relation", encode = crate::v7::relation)]
+    #[v7(id = 13, codec = "bool", path = "is_position_tpsl")]
+    #[v7(id = 14, codec = "bool", path = "reduce_only")]
+    #[v7(id = 15, codec = "enum_u32", path = "status")]
+    #[v7(id = 16, codec = "u128", path = "buy_quote_principal_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 17, codec = "u64", path = "buy_quote_fee_reserve_bps")]
+    #[v7(id = 18, codec = "u128", path = "buy_quote_fee_reserve_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 19, codec = "u128", path = "buy_quote_principal_paid", encode = crate::v7::decimal)]
+    #[v7(id = 20, codec = "u128", path = "buy_quote_fee_reserve_paid", encode = crate::v7::decimal)]
+    #[v7(id = 21, codec = "u128", path = "buy_quote_principal_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 22, codec = "u128", path = "buy_quote_fee_reserve_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 23, codec = "u128", path = "sell_quote_fee_paid", encode = crate::v7::decimal)]
+    #[v7(id = 24, codec = "u128", path = "sell_base_principal_frozen", encode = crate::v7::decimal)]
+    #[v7(id = 25, codec = "u128", path = "sell_base_principal_unfrozen", encode = crate::v7::decimal)]
+    #[v7(id = 26, codec = "bytes", path = "cloid", optional, encode = crate::v7::cloid)]
+    #[v7(id = 27, codec = "u64", path = "created_at")]
+    #[v7(id = 28, codec = "u64", path = "updated_at")]
     pub comon_order: OrderBase,
     /// 是否仅允许减少既有敞口。实体保存意图，不在订单内模拟仓位。
+    #[v7(id = 29, codec = "bool")]
     pub reduce_only: bool,
     /// 是否是强平流程发出的风险订单。
+    #[v7(id = 30, codec = "bool")]
     pub is_liquidation: bool,
 }
 
@@ -533,317 +564,7 @@ fn is_terminal(status: SpotOrderStatus) -> bool {
 
 impl PerpOrderV3 {
     pub const FIELD_COUNT: u16 = 30;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.comon_order.owner != self.comon_order.owner) {
-            event.add_str(
-                1,
-                before.map(|old| old.comon_order.owner.as_str()),
-                Some(self.comon_order.owner.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.order_id != self.comon_order.order_id) {
-            event.add_u64(
-                2,
-                before.map(|old| old.comon_order.order_id),
-                Some(self.comon_order.order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.symbol != self.comon_order.symbol) {
-            event.add_u32(
-                3,
-                before.map(|old| old.comon_order.symbol.id()),
-                Some(self.comon_order.symbol.id()),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.side != self.comon_order.side) {
-            event.add_u32(
-                4,
-                before.map(|old| old.comon_order.side as u32),
-                Some(self.comon_order.side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.limit_px != self.comon_order.limit_px) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.comon_order.limit_px.serialize())),
-                Some(u128::from_le_bytes(self.comon_order.limit_px.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.size != self.comon_order.size) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.comon_order.size.serialize())),
-                Some(u128::from_le_bytes(self.comon_order.size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.orig_size != self.comon_order.orig_size) {
-            event.add_u128(
-                7,
-                before.map(|old| u128::from_le_bytes(old.comon_order.orig_size.serialize())),
-                Some(u128::from_le_bytes(self.comon_order.orig_size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.execution != self.comon_order.execution) {
-            event.add_u32(
-                8,
-                before.map(|old| old.comon_order.execution as u32),
-                Some(self.comon_order.execution as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.tif != self.comon_order.tif) {
-            event.add_u32(
-                9,
-                before.map(|old| old.comon_order.tif as u32),
-                Some(self.comon_order.tif as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.trigger != self.comon_order.trigger) {
-            event.add_u32(
-                10,
-                before.map(|old| old.comon_order.trigger as u32),
-                Some(self.comon_order.trigger as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.trigger_px != self.comon_order.trigger_px) {
-            event.add_u128(
-                11,
-                before.and_then(|old| {
-                    old.comon_order
-                        .trigger_px
-                        .map(|value| u128::from_le_bytes(value.serialize()))
-                }),
-                self.comon_order
-                    .trigger_px
-                    .map(|value| u128::from_le_bytes(value.serialize())),
-            )?;
-        }
-        if before
-            .is_none_or(|old| old.comon_order.group_relation != self.comon_order.group_relation)
-        {
-            event.add_u128(
-                12,
-                before.map(|old| match old.comon_order.group_relation {
-                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
-                        parent_order_id,
-                    } => u128::from(parent_order_id) + 2,
-                }),
-                Some(match self.comon_order.group_relation {
-                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
-                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
-                        parent_order_id,
-                    } => u128::from(parent_order_id) + 2,
-                }),
-            )?;
-        }
-        if before
-            .is_none_or(|old| old.comon_order.is_position_tpsl != self.comon_order.is_position_tpsl)
-        {
-            event.add_bool(
-                13,
-                before.map(|old| old.comon_order.is_position_tpsl),
-                Some(self.comon_order.is_position_tpsl),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.reduce_only != self.comon_order.reduce_only) {
-            event.add_bool(
-                14,
-                before.map(|old| old.comon_order.reduce_only),
-                Some(self.comon_order.reduce_only),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.status != self.comon_order.status) {
-            event.add_u32(
-                15,
-                before.map(|old| old.comon_order.status as u32),
-                Some(self.comon_order.status as u32),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_principal_frozen
-                != self.comon_order.buy_quote_principal_frozen
-        }) {
-            event.add_u128(
-                16,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_principal_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_principal_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_fee_reserve_bps != self.comon_order.buy_quote_fee_reserve_bps
-        }) {
-            event.add_u64(
-                17,
-                before.map(|old| old.comon_order.buy_quote_fee_reserve_bps),
-                Some(self.comon_order.buy_quote_fee_reserve_bps),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_fee_reserve_frozen
-                != self.comon_order.buy_quote_fee_reserve_frozen
-        }) {
-            event.add_u128(
-                18,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_fee_reserve_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_fee_reserve_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_principal_paid != self.comon_order.buy_quote_principal_paid
-        }) {
-            event.add_u128(
-                19,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_principal_paid.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_principal_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_fee_reserve_paid
-                != self.comon_order.buy_quote_fee_reserve_paid
-        }) {
-            event.add_u128(
-                20,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_fee_reserve_paid.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_fee_reserve_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_principal_unfrozen
-                != self.comon_order.buy_quote_principal_unfrozen
-        }) {
-            event.add_u128(
-                21,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_principal_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_principal_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.buy_quote_fee_reserve_unfrozen
-                != self.comon_order.buy_quote_fee_reserve_unfrozen
-        }) {
-            event.add_u128(
-                22,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.buy_quote_fee_reserve_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.buy_quote_fee_reserve_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.sell_quote_fee_paid != self.comon_order.sell_quote_fee_paid
-        }) {
-            event.add_u128(
-                23,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.sell_quote_fee_paid.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.sell_quote_fee_paid.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.sell_base_principal_frozen
-                != self.comon_order.sell_base_principal_frozen
-        }) {
-            event.add_u128(
-                24,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.sell_base_principal_frozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.sell_base_principal_frozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| {
-            old.comon_order.sell_base_principal_unfrozen
-                != self.comon_order.sell_base_principal_unfrozen
-        }) {
-            event.add_u128(
-                25,
-                before.map(|old| {
-                    u128::from_le_bytes(old.comon_order.sell_base_principal_unfrozen.serialize())
-                }),
-                Some(u128::from_le_bytes(
-                    self.comon_order.sell_base_principal_unfrozen.serialize(),
-                )),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.cloid != self.comon_order.cloid) {
-            event.add_bytes(
-                26,
-                before.and_then(|old| {
-                    old.comon_order
-                        .cloid
-                        .as_ref()
-                        .map(|value| value.as_bytes().as_slice())
-                }),
-                self.comon_order
-                    .cloid
-                    .as_ref()
-                    .map(|value| value.as_bytes().as_slice()),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.created_at != self.comon_order.created_at) {
-            event.add_u64(
-                27,
-                before.map(|old| old.comon_order.created_at),
-                Some(self.comon_order.created_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_order.updated_at != self.comon_order.updated_at) {
-            event.add_u64(
-                28,
-                before.map(|old| old.comon_order.updated_at),
-                Some(self.comon_order.updated_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.reduce_only != self.reduce_only) {
-            event.add_bool(
-                29,
-                before.map(|old| old.reduce_only),
-                Some(self.reduce_only),
-            )?;
-        }
-        if before.is_none_or(|old| old.is_liquidation != self.is_liquidation) {
-            event.add_bool(
-                30,
-                before.map(|old| old.is_liquidation),
-                Some(self.is_liquidation),
-            )?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

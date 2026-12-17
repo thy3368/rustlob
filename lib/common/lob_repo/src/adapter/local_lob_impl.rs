@@ -103,7 +103,7 @@ impl<O: LobOrder + Clone> RepoSnapshot for LocalLob<O> {
     }
 }
 
-impl<O: LobOrder + FromCreatedEvent> EventReplay for LocalLob<O> {
+impl<O: LobOrder + diff::Entity + FromCreatedEvent> EventReplay for LocalLob<O> {
     type Event = ChangeLog;
 
     fn replay_event(&mut self, event: &Self::Event) -> Result<(), LobError> {

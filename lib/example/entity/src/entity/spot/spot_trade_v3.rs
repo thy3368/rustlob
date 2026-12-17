@@ -51,133 +51,35 @@ pub enum SpotTradeStateError {
 }
 
 /// 现货成交；结算版本直接采用 command LSN，可从较早版本跳号。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct SpotTradeV3 {
+    #[v7(id = 1, codec = "u64", path = "trade_id")]
+    #[v7(id = 2, codec = "u32", path = "symbol", encode = crate::v7::symbol)]
+    #[v7(id = 3, codec = "str", path = "taker_party")]
+    #[v7(id = 4, codec = "str", path = "maker_party")]
+    #[v7(id = 5, codec = "u64", path = "taker_order_id")]
+    #[v7(id = 6, codec = "u64", path = "maker_order_id")]
+    #[v7(id = 7, codec = "enum_u32", path = "taker_side")]
+    #[v7(id = 8, codec = "u128", path = "price", encode = crate::v7::decimal)]
+    #[v7(id = 9, codec = "u128", path = "size", encode = crate::v7::decimal)]
+    #[v7(id = 10, codec = "u128", path = "taker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 11, codec = "u128", path = "maker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u64", path = "created_at")]
+    #[v7(id = 13, codec = "u64", path = "updated_at")]
+    #[v7(id = 14, codec = "u64", path = "version")]
     pub comon_trade: TradeBase,
+    #[v7(id = 15, codec = "enum_u32")]
     pub settlement_status: SpotTradeSettlementStatus,
+    #[v7(skip)]
     pub lsn: u64,
+    #[v7(skip)]
     pub command_index: u32,
 }
 
 impl SpotTradeV3 {
     pub const FIELD_COUNT: u16 = 15;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.comon_trade.trade_id != self.comon_trade.trade_id) {
-            event.add_u64(
-                1,
-                before.map(|old| old.comon_trade.trade_id),
-                Some(self.comon_trade.trade_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.symbol != self.comon_trade.symbol) {
-            event.add_u32(
-                2,
-                before.map(|old| old.comon_trade.symbol.id()),
-                Some(self.comon_trade.symbol.id()),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.taker_party != self.comon_trade.taker_party) {
-            event.add_str(
-                3,
-                before.map(|old| old.comon_trade.taker_party.as_str()),
-                Some(self.comon_trade.taker_party.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.maker_party != self.comon_trade.maker_party) {
-            event.add_str(
-                4,
-                before.map(|old| old.comon_trade.maker_party.as_str()),
-                Some(self.comon_trade.maker_party.as_str()),
-            )?;
-        }
-        if before
-            .is_none_or(|old| old.comon_trade.taker_order_id != self.comon_trade.taker_order_id)
-        {
-            event.add_u64(
-                5,
-                before.map(|old| old.comon_trade.taker_order_id),
-                Some(self.comon_trade.taker_order_id),
-            )?;
-        }
-        if before
-            .is_none_or(|old| old.comon_trade.maker_order_id != self.comon_trade.maker_order_id)
-        {
-            event.add_u64(
-                6,
-                before.map(|old| old.comon_trade.maker_order_id),
-                Some(self.comon_trade.maker_order_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.taker_side != self.comon_trade.taker_side) {
-            event.add_u32(
-                7,
-                before.map(|old| old.comon_trade.taker_side as u32),
-                Some(self.comon_trade.taker_side as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.price != self.comon_trade.price) {
-            event.add_u128(
-                8,
-                before.map(|old| u128::from_le_bytes(old.comon_trade.price.serialize())),
-                Some(u128::from_le_bytes(self.comon_trade.price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.size != self.comon_trade.size) {
-            event.add_u128(
-                9,
-                before.map(|old| u128::from_le_bytes(old.comon_trade.size.serialize())),
-                Some(u128::from_le_bytes(self.comon_trade.size.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.taker_fee != self.comon_trade.taker_fee) {
-            event.add_u128(
-                10,
-                before.map(|old| u128::from_le_bytes(old.comon_trade.taker_fee.serialize())),
-                Some(u128::from_le_bytes(self.comon_trade.taker_fee.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.maker_fee != self.comon_trade.maker_fee) {
-            event.add_u128(
-                11,
-                before.map(|old| u128::from_le_bytes(old.comon_trade.maker_fee.serialize())),
-                Some(u128::from_le_bytes(self.comon_trade.maker_fee.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.created_at != self.comon_trade.created_at) {
-            event.add_u64(
-                12,
-                before.map(|old| old.comon_trade.created_at),
-                Some(self.comon_trade.created_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.updated_at != self.comon_trade.updated_at) {
-            event.add_u64(
-                13,
-                before.map(|old| old.comon_trade.updated_at),
-                Some(self.comon_trade.updated_at),
-            )?;
-        }
-        if before.is_none_or(|old| old.comon_trade.version != self.comon_trade.version) {
-            event.add_u64(
-                14,
-                before.map(|old| old.comon_trade.version),
-                Some(self.comon_trade.version),
-            )?;
-        }
-        if before.is_none_or(|old| old.settlement_status != self.settlement_status) {
-            event.add_u32(
-                15,
-                before.map(|old| old.settlement_status as u32),
-                Some(self.settlement_status as u32),
-            )?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

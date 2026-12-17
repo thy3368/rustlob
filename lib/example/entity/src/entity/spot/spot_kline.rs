@@ -6,21 +6,36 @@ use serde::{Deserialize, Serialize};
 const SPOT_KLINE_ENTITY_TYPE: u8 = 6;
 
 /// 由历史现货成交事实派生出的固定周期 K 线读模型。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct SpotKline {
+    #[v7(id = 1, codec = "u64")]
     pub id: u64,
+    #[v7(id = 2, codec = "u32", encode = crate::v7::symbol)]
     pub symbol: Symbol,
+    #[v7(id = 3, codec = "u64")]
     pub interval_ns: u64,
+    #[v7(id = 4, codec = "u64")]
     pub open_time_ns: u64,
+    #[v7(id = 5, codec = "u64")]
     pub close_time_ns: u64,
+    #[v7(id = 6, codec = "u128", encode = crate::v7::decimal)]
     pub open_price: Decimal,
+    #[v7(id = 7, codec = "u128", encode = crate::v7::decimal)]
     pub high_price: Decimal,
+    #[v7(id = 8, codec = "u128", encode = crate::v7::decimal)]
     pub low_price: Decimal,
+    #[v7(id = 9, codec = "u128", encode = crate::v7::decimal)]
     pub close_price: Decimal,
+    #[v7(id = 10, codec = "u128", encode = crate::v7::decimal)]
     pub volume_base: Decimal,
+    #[v7(id = 11, codec = "u128", encode = crate::v7::decimal)]
     pub volume_quote: Decimal,
+    #[v7(id = 12, codec = "u64")]
     pub trade_count: u64,
+    #[v7(id = 13, codec = "u64")]
     pub first_trade_id: u64,
+    #[v7(id = 14, codec = "u64")]
     pub last_trade_id: u64,
 }
 
@@ -74,100 +89,7 @@ impl SpotKline {
 
 impl SpotKline {
     pub const FIELD_COUNT: u16 = 14;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.id != self.id) {
-            event.add_u64(1, before.map(|old| old.id), Some(self.id))?;
-        }
-        if before.is_none_or(|old| old.symbol != self.symbol) {
-            event.add_u32(2, before.map(|old| old.symbol.id()), Some(self.symbol.id()))?;
-        }
-        if before.is_none_or(|old| old.interval_ns != self.interval_ns) {
-            event.add_u64(3, before.map(|old| old.interval_ns), Some(self.interval_ns))?;
-        }
-        if before.is_none_or(|old| old.open_time_ns != self.open_time_ns) {
-            event.add_u64(
-                4,
-                before.map(|old| old.open_time_ns),
-                Some(self.open_time_ns),
-            )?;
-        }
-        if before.is_none_or(|old| old.close_time_ns != self.close_time_ns) {
-            event.add_u64(
-                5,
-                before.map(|old| old.close_time_ns),
-                Some(self.close_time_ns),
-            )?;
-        }
-        if before.is_none_or(|old| old.open_price != self.open_price) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.open_price.serialize())),
-                Some(u128::from_le_bytes(self.open_price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.high_price != self.high_price) {
-            event.add_u128(
-                7,
-                before.map(|old| u128::from_le_bytes(old.high_price.serialize())),
-                Some(u128::from_le_bytes(self.high_price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.low_price != self.low_price) {
-            event.add_u128(
-                8,
-                before.map(|old| u128::from_le_bytes(old.low_price.serialize())),
-                Some(u128::from_le_bytes(self.low_price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.close_price != self.close_price) {
-            event.add_u128(
-                9,
-                before.map(|old| u128::from_le_bytes(old.close_price.serialize())),
-                Some(u128::from_le_bytes(self.close_price.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.volume_base != self.volume_base) {
-            event.add_u128(
-                10,
-                before.map(|old| u128::from_le_bytes(old.volume_base.serialize())),
-                Some(u128::from_le_bytes(self.volume_base.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.volume_quote != self.volume_quote) {
-            event.add_u128(
-                11,
-                before.map(|old| u128::from_le_bytes(old.volume_quote.serialize())),
-                Some(u128::from_le_bytes(self.volume_quote.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.trade_count != self.trade_count) {
-            event.add_u64(
-                12,
-                before.map(|old| old.trade_count),
-                Some(self.trade_count),
-            )?;
-        }
-        if before.is_none_or(|old| old.first_trade_id != self.first_trade_id) {
-            event.add_u64(
-                13,
-                before.map(|old| old.first_trade_id),
-                Some(self.first_trade_id),
-            )?;
-        }
-        if before.is_none_or(|old| old.last_trade_id != self.last_trade_id) {
-            event.add_u64(
-                14,
-                before.map(|old| old.last_trade_id),
-                Some(self.last_trade_id),
-            )?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

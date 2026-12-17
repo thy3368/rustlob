@@ -12,34 +12,46 @@ use crate::entity::common::{FundingRate, PartyId};
 /// 资金费结算明细
 const USER_FUNDING_ENTITY_TYPE: u8 = 14;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
 pub struct UserFunding {
     /// 本次用户资金费事实的稳定标识
+    #[v7(id = 1, codec = "u64")]
     funding_id: u64,
     /// 用户
+    #[v7(id = 2, codec = "str")]
     party_id: PartyId,
 
     /// 交易对（BTC/ETH…）
+    #[v7(id = 3, codec = "u32", encode = crate::v7::symbol)]
     coin: Symbol,
 
     /// 账户视角资金费（原始值，正=收，负=付）
     /// Hyperliquid 原生口径：负值=你付钱
+    #[v7(id = 4, codec = "u128", encode = crate::v7::decimal)]
     usdc: Decimal,
 
     /// 结算时仓位大小（带符号，正多负空）
+    #[v7(id = 5, codec = "u128", encode = crate::v7::decimal)]
     szi: Decimal,
 
     /// 本次小时费率（小数，如 0.0000125 = 0.00125%）
+    #[v7(id = 6, codec = "u128", encode = crate::v7::decimal)]
     funding_rate: Decimal,
 
     /// 该周期采样点数（部分 SDK 可能不返回）
+    #[v7(id = 7, codec = "u32", optional)]
     n_samples: Option<u32>,
+    #[v7(id = 8, codec = "enum_u32")]
     state: UserFundingState,
+    #[v7(id = 9, codec = "u64")]
     version: u64,
 
     /// 资金费事实创建时间，单位为 Unix 毫秒
+    #[v7(id = 10, codec = "u64")]
     created_at: u64,
     /// 资金费事实最后更新时间，单位为 Unix 毫秒
+    #[v7(id = 11, codec = "u64")]
     updated_at: u64,
 }
 
@@ -242,67 +254,7 @@ impl common_entity::fsm_v3::FsmKernel for UserFunding {
 
 impl UserFunding {
     pub const FIELD_COUNT: u16 = 11;
-    fn write_fields(
-        &self,
-        before: Option<&Self>,
-        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
-    ) -> Result<(), common_entity::ReplayErrorV7> {
-        if before.is_none_or(|old| old.funding_id != self.funding_id) {
-            event.add_u64(1, before.map(|old| old.funding_id), Some(self.funding_id))?;
-        }
-        if before.is_none_or(|old| old.party_id != self.party_id) {
-            event.add_str(
-                2,
-                before.map(|old| old.party_id.as_str()),
-                Some(self.party_id.as_str()),
-            )?;
-        }
-        if before.is_none_or(|old| old.coin != self.coin) {
-            event.add_u32(3, before.map(|old| old.coin.id()), Some(self.coin.id()))?;
-        }
-        if before.is_none_or(|old| old.usdc != self.usdc) {
-            event.add_u128(
-                4,
-                before.map(|old| u128::from_le_bytes(old.usdc.serialize())),
-                Some(u128::from_le_bytes(self.usdc.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.szi != self.szi) {
-            event.add_u128(
-                5,
-                before.map(|old| u128::from_le_bytes(old.szi.serialize())),
-                Some(u128::from_le_bytes(self.szi.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.funding_rate != self.funding_rate) {
-            event.add_u128(
-                6,
-                before.map(|old| u128::from_le_bytes(old.funding_rate.serialize())),
-                Some(u128::from_le_bytes(self.funding_rate.serialize())),
-            )?;
-        }
-        if before.is_none_or(|old| old.n_samples != self.n_samples) {
-            event.add_u32(7, before.and_then(|old| old.n_samples), self.n_samples)?;
-        }
-        if before.is_none_or(|old| old.state != self.state) {
-            event.add_u32(
-                8,
-                before.map(|old| old.state as u32),
-                Some(self.state as u32),
-            )?;
-        }
-        if before.is_none_or(|old| old.version != self.version) {
-            event.add_u64(9, before.map(|old| old.version), Some(self.version))?;
-        }
-        if before.is_none_or(|old| old.created_at != self.created_at) {
-            event.add_u64(10, before.map(|old| old.created_at), Some(self.created_at))?;
-        }
-        if before.is_none_or(|old| old.updated_at != self.updated_at) {
-            event.add_u64(11, before.map(|old| old.updated_at), Some(self.updated_at))?;
-        }
 
-        Ok(())
-    }
     pub fn create_event<'a>(
         &self,
         arena: &'a common_entity::Bump,

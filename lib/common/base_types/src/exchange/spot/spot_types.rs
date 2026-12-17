@@ -1,6 +1,5 @@
 use std::fmt;
 
-use entity_derive::Entity;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::account::balance::Balance;
@@ -768,9 +767,8 @@ pub struct ExecutionState {
 /// - 可变状态集中，缓存友好
 /// - 明确的可变/不可变边界
 #[repr(align(64))]
-#[derive(Debug, Clone, Entity, Eq, PartialEq)]
+#[derive(Debug, Clone, Eq, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[entity(id = "order_id")]
 pub struct SpotOrder {
     // ==================== 不可变字段区域 ====================
     // 以下字段在订单创建时确定，生命周期内不会改变
@@ -1209,8 +1207,7 @@ impl SpotOrder {
 /// - 交易历史查询
 ///
 /// 一笔成交只生成一条记录，包含买卖双方的订单ID
-#[derive(Debug, Clone, Copy, Entity)]
-#[entity(id = "trade_id")]
+#[derive(Debug, Clone, Copy)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 
 pub struct SpotTrade {
