@@ -2889,6 +2889,7 @@ dependencies = [
 name = "entity"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "bincode",
  "bumpalo",
  "entity_derive",
@@ -3047,6 +3048,7 @@ dependencies = [
 name = "example_core_use_case"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "base_types",
  "bumpalo",
  "entity",
@@ -3086,6 +3088,7 @@ dependencies = [
  "actix-web",
  "aeron-rs",
  "base_types_v2",
+ "bumpalo",
  "entity",
  "example_core_use_case",
  "example_outbound_adapter",

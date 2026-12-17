@@ -13,6 +13,7 @@ cargo fmt --all -- --check
 cargo check
 cargo test
 cargo test -p example_core_entity --features allocation-contract --test derive_transition_into_zero_alloc
+cargo test -p example_core_use_case --test allocation_contract_inventory --test all_use_case_v4_zero_alloc
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check advisories licenses sources bans --exclude-dev
 cargo audit
@@ -21,6 +22,16 @@ cargo audit
 业务代码变更必须补齐对应 entity/use case 测试，覆盖拒绝路径、幂等、重放和事件一致性。业务金融不变量通过 core/use case 测试硬拦截。
 
 本地 Git hook 可被显式绕过，因此 CI 是合并的最终权威准入条件。
+
+### Use Case V4 迁移回归
+
+[测试清单](design/docs/plans/allocation-contract-migration.md) 覆盖全部 16 个内核。默认测试比较完整 V7 编码。单独运行分配检查时，逐项核对[已知分配基线](lib/example/use_case/USE_CASE_V4_MIGRATION.md)，记录任何新增失败或分配增长。完整分配检查当前仍有四项失败。
+
+```bash
+cargo test -p example_core_use_case --features allocation-contract --test all_use_case_v4_zero_alloc -- --test-threads=1
+cargo test -p use_case_executor --test v4_perf
+cargo test --release -p use_case_executor --test v4_perf -- --ignored --nocapture
+```
 
 ### 合并前门控
 

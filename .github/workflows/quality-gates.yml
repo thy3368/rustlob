@@ -74,6 +74,7 @@ jobs:
       - run: cargo test -p entity --features allocation-contract checked_use_case_hook_rejects_heap_allocation
       - run: cargo test -p example_core_entity --features allocation-contract --test spot_order_v7_transition_into
       - run: cargo test -p example_core_entity --features allocation-contract --test derive_transition_into_zero_alloc
+      - run: cargo test -p example_core_use_case --test allocation_contract_inventory --test all_use_case_v4_zero_alloc
       - run: cargo test -p example_core_use_case --features allocation-contract --test cancel_spot_order_alloc_guard
       - run: cargo test -p example_core_use_case --features allocation-contract --test freeze_spot_order_preallocated
       - run: cargo test -p example_core_use_case --features allocation-contract unfreeze_4_order::allocation_contract_tests
