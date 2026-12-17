@@ -36,7 +36,7 @@ pub trait FsmKernel: Entity {
 
 /// 统一检查实体迁移和零分配契约。
 pub trait Fsm: FsmKernel {
-    /// 成功时输出新状态和更新事件。失败时丢弃两者内容，缓冲区可复用。
+    /// 成功时输出新状态和更新事件。失败时事件码归零，两个缓冲区可能部分写入，可复用。
     fn transition_into(
         &self,
         command: LogEntry<Self::Command>,
@@ -60,6 +60,7 @@ fn transition<T: FsmKernel>(
     after: &mut T,
     event: &mut ReplayableDomainEventV7<&Bump>,
 ) -> Result<(), T::Error> {
+    event.domain_event_type = 0;
     let event_type = T::event_type(command.payload());
     if event_type == 0 {
         return Err(EntityError::InvalidEventType.into());
