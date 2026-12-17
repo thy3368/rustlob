@@ -1,4 +1,3 @@
-use common_entity::EntityFieldChange;
 use serde::{Deserialize, Serialize};
 
 /// 现货订单方向。
@@ -168,18 +167,5 @@ mod tests {
     fn pending_status_uses_public_pending_label_and_remains_cancelable() {
         assert_eq!(SpotOrderStatus::Pending.as_str(), "pending");
         assert!(SpotOrderStatus::Pending.is_cancelable());
-    }
-}
-
-pub(crate) fn push_change(
-    changes: &mut Vec<EntityFieldChange>,
-    field_name: &'static str,
-    old_value: impl Into<String>,
-    new_value: impl Into<String>,
-) {
-    let old_value = old_value.into();
-    let new_value = new_value.into();
-    if old_value != new_value {
-        changes.push(EntityFieldChange::new(field_name, old_value, new_value));
     }
 }

@@ -1,7 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, EntityError, EntityMutationModel, FourColorArchetype};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Signed;
 use serde::{Deserialize, Serialize};
@@ -421,7 +418,16 @@ impl PositionV4 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PositionV4 {
+impl common_entity::fsm_v3::FsmKernel for PositionV4 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = PositionEvent;
     type Error = PositionError;
 
@@ -513,82 +519,150 @@ impl PositionV4 {
         })
     }
 }
-impl TrackDiff for PositionV4 {
-    const MAX_FIELD_CHANGES: usize = 6;
-
-    fn diff(&self, o: &Self) -> Vec<EntityFieldChange> {
-        [
-            (
-                "state",
-                format!("{:?}", self.state),
-                format!("{:?}", o.state),
-            ),
-            ("szi", self.szi.to_string(), o.szi.to_string()),
-            (
-                "entry_px",
-                self.entry_px.to_string(),
-                o.entry_px.to_string(),
-            ),
-            (
-                "leverage",
-                format!("{:?}", self.leverage),
-                format!("{:?}", o.leverage),
-            ),
-            (
-                "cum_funding",
-                format!("{:?}", self.cum_funding),
-                format!("{:?}", o.cum_funding),
-            ),
-            (
-                "updated_at",
-                self.updated_at.to_string(),
-                o.updated_at.to_string(),
-            ),
-        ]
-        .into_iter()
-        .filter(|(_, a, b)| a != b)
-        .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
-        .collect()
-    }
-    fn track_update_event_from_into(
+impl PositionV4 {
+    pub const FIELD_COUNT: u16 = 15;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.position_id != self.position_id) {
+            event.add_u64(1, before.map(|old| old.position_id), Some(self.position_id))?;
+        }
+        if before.is_none_or(|old| old.account_id != self.account_id) {
+            event.add_u64(2, before.map(|old| old.account_id), Some(self.account_id))?;
+        }
+        if before.is_none_or(|old| old.coin != self.coin) {
+            event.add_u32(
+                3,
+                before.map(|old| old.coin.index()),
+                Some(self.coin.index()),
+            )?;
+        }
+        if before.is_none_or(|old| old.state != self.state) {
+            event.add_u32(
+                4,
+                before.map(|old| old.state as u32),
+                Some(self.state as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.szi != self.szi) {
+            event.add_u128(
+                5,
+                before.map(|old| u128::from_le_bytes(old.szi.serialize())),
+                Some(u128::from_le_bytes(self.szi.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.entry_px != self.entry_px) {
+            event.add_u128(
+                6,
+                before.map(|old| u128::from_le_bytes(old.entry_px.serialize())),
+                Some(u128::from_le_bytes(self.entry_px.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.leverage.leverage_type != self.leverage.leverage_type) {
+            event.add_u32(
+                7,
+                before.map(|old| old.leverage.leverage_type as u32),
+                Some(self.leverage.leverage_type as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.leverage.value != self.leverage.value) {
+            event.add_u32(
+                8,
+                before.map(|old| old.leverage.value as u32),
+                Some(self.leverage.value as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.leverage.raw_usd != self.leverage.raw_usd) {
+            event.add_u128(
+                9,
+                before.and_then(|old| {
+                    old.leverage
+                        .raw_usd
+                        .map(|value| u128::from_le_bytes(value.serialize()))
+                }),
+                self.leverage
+                    .raw_usd
+                    .map(|value| u128::from_le_bytes(value.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.cum_funding.all_time != self.cum_funding.all_time) {
+            event.add_u128(
+                10,
+                before.map(|old| u128::from_le_bytes(old.cum_funding.all_time.serialize())),
+                Some(u128::from_le_bytes(self.cum_funding.all_time.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.cum_funding.since_open != self.cum_funding.since_open) {
+            event.add_u128(
+                11,
+                before.map(|old| u128::from_le_bytes(old.cum_funding.since_open.serialize())),
+                Some(u128::from_le_bytes(self.cum_funding.since_open.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.cum_funding.since_change != self.cum_funding.since_change) {
+            event.add_u128(
+                12,
+                before.map(|old| u128::from_le_bytes(old.cum_funding.since_change.serialize())),
+                Some(u128::from_le_bytes(
+                    self.cum_funding.since_change.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| old.version != self.version) {
+            event.add_u64(13, before.map(|old| old.version), Some(self.version))?;
+        }
+        if before.is_none_or(|old| old.created_at != self.created_at) {
+            event.add_u64(14, before.map(|old| old.created_at), Some(self.created_at))?;
+        }
+        if before.is_none_or(|old| old.updated_at != self.updated_at) {
+            event.add_u64(15, before.map(|old| old.updated_at), Some(self.updated_at))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_debug_change(changes, "state", &old.state, &self.state, 0);
-        common_entity::push_replay_display_change(changes, "szi", &old.szi, &self.szi, 0);
-        common_entity::push_replay_display_change(
-            changes,
-            "entry_px",
-            &old.entry_px,
-            &self.entry_px,
-            0,
-        );
-        common_entity::push_replay_debug_change(
-            changes,
-            "leverage",
-            &old.leverage,
-            &self.leverage,
-            0,
-        );
-        common_entity::push_replay_debug_change(
-            changes,
-            "cum_funding",
-            &old.cum_funding,
-            &self.cum_funding,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &old.updated_at,
-            &self.updated_at,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 impl PositionV4 {
@@ -618,9 +692,6 @@ impl Entity for PositionV4 {
     fn aggregate_role() -> AggregateRole {
         AggregateRole::AggregateRoot
     }
-    fn replay_field_type(_: &str) -> u8 {
-        1
-    }
 
     fn owner_id(&self) -> common_entity::PartyId {
         self.account_id.into()
@@ -636,5 +707,11 @@ impl Entity for PositionV4 {
 
     fn updated_at(&self) -> u64 {
         todo!()
+    }
+}
+
+impl From<common_entity::ReplayErrorV7> for PositionError {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
     }
 }

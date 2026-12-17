@@ -154,8 +154,9 @@ impl KissApp {
 
     fn execute(command: &SpotBlockCmds) -> Result<State4BuildBlock, String> {
         let mut state = initial_state();
-        let execution =
-            build_block_spot_v3(&command.items, &mut state).map_err(|error| error.to_string())?;
+        let arena = common_entity::Bump::new();
+        let execution = build_block_spot_v3(&arena, &command.items, &mut state)
+            .map_err(|error| error.to_string())?;
 
         let succeeded = matches!(
             execution.command_results.as_slice(),
@@ -321,7 +322,7 @@ fn fixed_command() -> SpotBlockCmds {
                 1,
                 1_000,
                 1,
-                USER_ID.to_owned(),
+                common_entity::PartyId::new(USER_ID).expect("valid static party id"),
                 place,
             ),
             common_entity::LogEntrySequencer::from_metadata_with_topic(
@@ -330,7 +331,7 @@ fn fixed_command() -> SpotBlockCmds {
                 2,
                 1_001,
                 2,
-                USER_ID.to_owned(),
+                common_entity::PartyId::new(USER_ID).expect("valid static party id"),
                 cancel,
             ),
         ],

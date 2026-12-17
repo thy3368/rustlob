@@ -1,5 +1,5 @@
 use common_entity::{
-    LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents, UseCaseV3,
+    LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3,
 };
 use example_core_entity::entity::common::order_primitives::OrderSide;
 use example_core_entity::spot::spot_trade_v3::{
@@ -102,16 +102,18 @@ pub struct UnFreezeSpotOrderV2State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnFreezeSpotOrderV2AfterChanges {
-    pub trade: UpdatedEntityEvents<SpotTradeV3>,
-    pub buyer_base_balance: UpdatedEntityEvents<BalanceV2>,
-    pub buyer_quote_balance: UpdatedEntityEvents<BalanceV2>,
-    pub seller_base_balance: UpdatedEntityEvents<BalanceV2>,
-    pub seller_quote_balance: UpdatedEntityEvents<BalanceV2>,
+pub struct UnFreezeSpotOrderV2AfterChanges<'a> {
+    pub trade: UpdatedEntityEvents<'a, SpotTradeV3>,
+    pub buyer_base_balance: UpdatedEntityEvents<'a, BalanceV2>,
+    pub buyer_quote_balance: UpdatedEntityEvents<'a, BalanceV2>,
+    pub seller_base_balance: UpdatedEntityEvents<'a, BalanceV2>,
+    pub seller_quote_balance: UpdatedEntityEvents<'a, BalanceV2>,
 }
 
-impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges {
-    fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges<'a> {
+    fn replayable_events(
+        &self,
+    ) -> Vec<&common_entity::ReplayableDomainEventV7<&common_entity::Bump>> {
         self.trade
             .replayable_events()
             .into_iter()
@@ -123,45 +125,35 @@ impl common_entity::ReplayableEntityChanged for UnFreezeSpotOrderV2AfterChanges 
     }
 }
 
-impl UnFreezeSpotOrderV2AfterChanges {
-    pub fn preallocated(state: &UnFreezeSpotOrderV2State) -> Self {
-        let mut trade_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        trade_event
-            .field_changes
-            .reserve(SpotTradeV3::MAX_FIELD_CHANGES);
-        let mut buyer_base_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        buyer_base_event
-            .field_changes
-            .reserve(BalanceV2::MAX_FIELD_CHANGES);
-        let mut buyer_quote_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        buyer_quote_event
-            .field_changes
-            .reserve(BalanceV2::MAX_FIELD_CHANGES);
-        let mut seller_base_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        seller_base_event
-            .field_changes
-            .reserve(BalanceV2::MAX_FIELD_CHANGES);
-        let mut seller_quote_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        seller_quote_event
-            .field_changes
-            .reserve(BalanceV2::MAX_FIELD_CHANGES);
+impl<'a> UnFreezeSpotOrderV2AfterChanges<'a> {
+    pub fn preallocated(arena: &'a common_entity::Bump, state: &UnFreezeSpotOrderV2State) -> Self {
+        let trade_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, SpotTradeV3::FIELD_COUNT);
+        let buyer_base_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
+        let buyer_quote_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
+        let seller_base_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
+        let seller_quote_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         Self {
-            trade: UpdatedEntityEvents::from_event_slots(state.trade.clone(), vec![trade_event]),
+            trade: UpdatedEntityEvents::from_event_slots(state.trade.clone(), [trade_event]),
             buyer_base_balance: UpdatedEntityEvents::from_event_slots(
                 state.buyer_base_balance.clone(),
-                vec![buyer_base_event],
+                [buyer_base_event],
             ),
             buyer_quote_balance: UpdatedEntityEvents::from_event_slots(
                 state.buyer_quote_balance.clone(),
-                vec![buyer_quote_event],
+                [buyer_quote_event],
             ),
             seller_base_balance: UpdatedEntityEvents::from_event_slots(
                 state.seller_base_balance.clone(),
-                vec![seller_base_event],
+                [seller_base_event],
             ),
             seller_quote_balance: UpdatedEntityEvents::from_event_slots(
                 state.seller_quote_balance.clone(),
-                vec![seller_quote_event],
+                [seller_quote_event],
             ),
         }
     }
@@ -200,7 +192,7 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
     type Command = UnFreezeSpotOrderV2Cmd;
     type StateGiven = UnFreezeSpotOrderV2State;
     type Error = UnFreezeSpotOrderV2Error;
-    type StateChanged = UnFreezeSpotOrderV2AfterChanges;
+    type StateChanged<'a> = UnFreezeSpotOrderV2AfterChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.trade_id == 0 {
@@ -261,11 +253,12 @@ impl common_entity::UseCaseV3Kernel for UnFreeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         let amounts = given_state.trade.settlement_amounts()?;
         state_changed.trade.reset_events();

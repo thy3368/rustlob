@@ -1,10 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use common_entity::fsm_v2::Fsm as FsmV2;
-use common_entity::{
-    LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
-    stable_string_entity_id,
-};
+use common_entity::fsm_v3::Fsm as FsmV3;
+use common_entity::{LogEntrySequencer, UpdatedEntityEvents, stable_string_entity_id};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -96,10 +93,10 @@ pub fn settle_hour(
 
 /// 一批资金费结算形成的最终状态与 authoritative events。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettleUserFundingBatchOutput {
-    pub changed_fundings: Vec<UpdatedEntityEvents<UserFunding>>,
-    pub changed_positions: Vec<UpdatedEntityEvents<PerpPositionV3>>,
-    pub changed_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
+pub struct SettleUserFundingBatchOutput<'a> {
+    pub changed_fundings: Vec<UpdatedEntityEvents<'a, UserFunding>>,
+    pub changed_positions: Vec<UpdatedEntityEvents<'a, PerpPositionV3>>,
+    pub changed_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
 /// 批量资金费结算失败的明确领域原因。
@@ -147,13 +144,14 @@ pub enum SettleUserFundingBatchError {
 ///
 /// funding pair 保持输入顺序，仓位与余额 pair 保持各自 state slice 的稳定顺序。同一仓位或余额
 /// 先聚合 signed delta，再只推进一次 FSM；净变化为零时不产生该实体的空 pair。
-pub fn settle_user_funding_batch(
+pub fn settle_user_funding_batch<'a>(
+    arena: &'a common_entity::Bump,
     fundings: &[UserFunding],
     positions: &[PerpPositionV3],
     balances: &[BalanceV2],
     settled_at: u64,
     lsn: u64,
-) -> Result<SettleUserFundingBatchOutput, SettleUserFundingBatchError> {
+) -> Result<SettleUserFundingBatchOutput<'a>, SettleUserFundingBatchError> {
     let mut funding_ids = HashSet::with_capacity(fundings.len());
     let mut position_by_business_key: HashMap<(PartyId, u32), usize> =
         HashMap::with_capacity(positions.len());
@@ -242,12 +240,12 @@ pub fn settle_user_funding_batch(
             UserFundingEvent::Settle { settled_at, lsn },
         );
         let mut after = before.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(UserFunding::MAX_FIELD_CHANGES);
+        let mut event =
+            common_entity::ReplayableDomainEventV7::slot(arena, UserFunding::FIELD_COUNT);
         before
             .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_user_funding_error(error, funding.funding_id()))?;
-        changed_fundings.push(UpdatedEntityEvents::new(after, vec![event]));
+        changed_fundings.push(UpdatedEntityEvents::new(after, [event]));
     }
 
     let mut changed_positions = Vec::with_capacity(fundings.len().min(positions.len()));
@@ -269,14 +267,12 @@ pub fn settle_user_funding_batch(
             },
         );
         let mut after = before.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event
-            .field_changes
-            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
+        let mut event =
+            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
         before
             .transition_into(command, &mut after, &mut event)
             .map_err(|error| map_position_error(error, positions[index].position_id()))?;
-        changed_positions.push(UpdatedEntityEvents::new(after, vec![event]));
+        changed_positions.push(UpdatedEntityEvents::new(after, [event]));
     }
 
     let mut changed_balances = Vec::with_capacity(balances.len());
@@ -304,14 +300,12 @@ pub fn settle_user_funding_batch(
             event,
         );
         let mut after = before.clone();
-        let mut replay_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        replay_event
-            .field_changes
-            .reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut replay_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         before
             .transition_into(command, &mut after, &mut replay_event)
             .map_err(|error| map_balance_error(error, before.account_id()))?;
-        changed_balances.push(UpdatedEntityEvents::new(after, vec![replay_event]));
+        changed_balances.push(UpdatedEntityEvents::new(after, [replay_event]));
     }
 
     Ok(SettleUserFundingBatchOutput {
@@ -453,6 +447,7 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn aggregates_shared_entities_once_and_preserves_input_order() {
+        let arena = &common_entity::Bump::new();
         let fundings = vec![
             funding(20, Decimal::from(3)),
             funding(10, Decimal::from(-1)),
@@ -461,9 +456,15 @@ mod settle_user_funding_batch_tests {
         let balances = vec![balance(Decimal::TEN, 4)];
         let before = (fundings.clone(), positions.clone(), balances.clone());
 
-        let output =
-            settle_user_funding_batch(&fundings, &positions, &balances, SETTLED_AT, COMMAND_LSN)
-                .unwrap();
+        let output = settle_user_funding_batch(
+            arena,
+            &fundings,
+            &positions,
+            &balances,
+            SETTLED_AT,
+            COMMAND_LSN,
+        )
+        .unwrap();
 
         assert_eq!((fundings, positions, balances), before);
         assert_eq!(
@@ -496,7 +497,9 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn net_zero_only_settles_funding_facts() {
+        let arena = &common_entity::Bump::new();
         let output = settle_user_funding_batch(
+            arena,
             &[funding(1, Decimal::ONE), funding(2, Decimal::NEGATIVE_ONE)],
             &[valid_position()],
             &[balance(Decimal::TEN, 4)],
@@ -512,9 +515,11 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn rejects_duplicate_missing_and_invalid_business_state() {
+        let arena = &common_entity::Bump::new();
         let duplicate = funding(1, Decimal::ONE);
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[duplicate.clone(), duplicate],
                 &[valid_position()],
                 &[balance(Decimal::TEN, 4)],
@@ -525,6 +530,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ZERO)],
                 &[valid_position()],
                 &[balance(Decimal::TEN, 4)],
@@ -535,6 +541,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[],
                 &[balance(Decimal::TEN, 4)],
@@ -545,6 +552,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[],
@@ -555,6 +563,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[position(
                     MarginModeV3::Isolated,
@@ -571,8 +580,10 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn settlement_time_accepts_equal_boundaries_and_rejects_the_previous_instant() {
+        let arena = &common_entity::Bump::new();
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[balance(Decimal::TEN, 4)],
@@ -583,6 +594,7 @@ mod settle_user_funding_batch_tests {
         );
         assert!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[balance(Decimal::TEN, 4)],
@@ -598,6 +610,7 @@ mod settle_user_funding_batch_tests {
             serde_json::from_value(position_value).unwrap();
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[position_updated_at_settlement.clone()],
                 &[balance(Decimal::TEN, 4)],
@@ -608,6 +621,7 @@ mod settle_user_funding_batch_tests {
         );
         assert!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[position_updated_at_settlement],
                 &[balance(Decimal::TEN, 4)],
@@ -620,9 +634,11 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn rejects_duplicate_balance_and_atomic_downstream_failures() {
+        let arena = &common_entity::Bump::new();
         let duplicate_balance = balance(Decimal::TEN, 4);
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[duplicate_balance.clone(), duplicate_balance],
@@ -637,7 +653,14 @@ mod settle_user_funding_batch_tests {
         let balances = vec![balance(Decimal::TEN, 4)];
         let before = (fundings.clone(), positions.clone(), balances.clone());
         assert_eq!(
-            settle_user_funding_batch(&fundings, &positions, &balances, SETTLED_AT, COMMAND_LSN,),
+            settle_user_funding_batch(
+                arena,
+                &fundings,
+                &positions,
+                &balances,
+                SETTLED_AT,
+                COMMAND_LSN,
+            ),
             Err(SettleUserFundingBatchError::InsufficientAvailableBalance {
                 account_id: ACCOUNT_ID
             })
@@ -655,13 +678,13 @@ mod settle_user_funding_batch_tests {
             BalanceV2Command::Close,
         );
         let mut closed = before_close.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         before_close
             .transition_into(command, &mut closed, &mut event)
             .unwrap();
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[closed],
@@ -676,11 +699,13 @@ mod settle_user_funding_batch_tests {
 
     #[test]
     fn maps_funding_position_and_balance_overflow() {
+        let arena = &common_entity::Bump::new();
         let mut funding_value = serde_json::to_value(funding(1, Decimal::ONE)).unwrap();
         funding_value["version"] = serde_json::json!(u64::MAX);
         let funding_version_max: UserFunding = serde_json::from_value(funding_value).unwrap();
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding_version_max],
                 &[valid_position()],
                 &[balance(Decimal::TEN, 4)],
@@ -697,6 +722,7 @@ mod settle_user_funding_batch_tests {
         };
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[position(MarginModeV3::Cross, accumulator, 3)],
                 &[balance(Decimal::TEN, 4)],
@@ -707,6 +733,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[balance(Decimal::MAX, 4)],
@@ -719,6 +746,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[position(
                     MarginModeV3::Cross,
@@ -733,6 +761,7 @@ mod settle_user_funding_batch_tests {
         );
         assert_eq!(
             settle_user_funding_batch(
+                arena,
                 &[funding(1, Decimal::ONE)],
                 &[valid_position()],
                 &[balance(Decimal::TEN, u64::MAX)],

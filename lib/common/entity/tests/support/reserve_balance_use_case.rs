@@ -1,4 +1,4 @@
-use entity::{LogEntry, ReplayableDomainEvent, ReplayableEntityChanged};
+use entity::{LogEntry, ReplayableDomainEventV7, ReplayableEntityChanged};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReserveBalanceCommand {
@@ -17,7 +17,7 @@ pub struct ReserveBalanceStateChanged {
 }
 
 impl ReplayableEntityChanged for ReserveBalanceStateChanged {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&entity::Bump>> {
         Vec::with_capacity(0)
     }
 }
@@ -34,13 +34,14 @@ impl entity::UseCaseV3Kernel for ReserveBalanceUseCase {
     type Command = ReserveBalanceCommand;
     type StateGiven = ReserveBalanceStateGiven;
     type Error = ReserveBalanceError;
-    type StateChanged = ReserveBalanceStateChanged;
+    type StateChanged<'a> = ReserveBalanceStateChanged;
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state_given: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         let available = state_given
             .available

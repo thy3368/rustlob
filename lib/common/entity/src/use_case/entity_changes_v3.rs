@@ -1,15 +1,15 @@
-use crate::fsm_v2::Fsm;
-use crate::{EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEvent, TrackDiff};
+use crate::fsm_v3::Fsm;
+use crate::{Bump, EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEventV7};
 
 /// 新建实体的 after truth 与对应 create event。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreatedEntityEvent<E> {
+pub struct CreatedEntityEvent<'a, E> {
     after: E,
-    event: ReplayableDomainEvent,
+    event: ReplayableDomainEventV7<&'a Bump>,
 }
 
-impl<E> CreatedEntityEvent<E> {
-    pub fn new(after: E, event: ReplayableDomainEvent) -> Self {
+impl<'a, E> CreatedEntityEvent<'a, E> {
+    pub fn new(after: E, event: ReplayableDomainEventV7<&'a Bump>) -> Self {
         Self { after, event }
     }
 
@@ -21,30 +21,22 @@ impl<E> CreatedEntityEvent<E> {
         &mut self.after
     }
 
-    pub fn event(&self) -> &ReplayableDomainEvent {
+    pub fn event(&self) -> &ReplayableDomainEventV7<&'a Bump> {
         &self.event
-    }
-
-    pub fn overwrite(&mut self, after: &E, event: &ReplayableDomainEvent)
-    where
-        E: Clone,
-    {
-        self.after.clone_from(after);
-        self.event.clone_from(event);
     }
 }
 
 /// 一个实体在本次 use case 中的最终 after truth 与有序迁移事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpdatedEntityEvents<E> {
+pub struct UpdatedEntityEvents<'a, E, const N: usize = 1> {
     after: E,
-    events: Vec<ReplayableDomainEvent>,
+    events: [ReplayableDomainEventV7<&'a Bump>; N],
     active_event_count: usize,
 }
 
-impl<E> UpdatedEntityEvents<E> {
+impl<'a, E, const N: usize> UpdatedEntityEvents<'a, E, N> {
     /// 从已完成的迁移结果构造 changes。
-    pub fn new(after: E, events: Vec<ReplayableDomainEvent>) -> Self {
+    pub fn new(after: E, events: [ReplayableDomainEventV7<&'a Bump>; N]) -> Self {
         let active_event_count = events.len();
         Self {
             after,
@@ -54,7 +46,7 @@ impl<E> UpdatedEntityEvents<E> {
     }
 
     /// 接管调用方在热路径外准备的事件 slots；初始时所有 slots 均未激活。
-    pub fn from_event_slots(after: E, events: Vec<ReplayableDomainEvent>) -> Self {
+    pub fn from_event_slots(after: E, events: [ReplayableDomainEventV7<&'a Bump>; N]) -> Self {
         Self {
             after,
             events,
@@ -70,7 +62,7 @@ impl<E> UpdatedEntityEvents<E> {
         &mut self.after
     }
 
-    pub fn events(&self) -> &[ReplayableDomainEvent] {
+    pub fn events(&self) -> &[ReplayableDomainEventV7<&'a Bump>] {
         self.events.get(..self.active_event_count).unwrap_or(&[])
     }
 
@@ -95,23 +87,25 @@ impl<E> UpdatedEntityEvents<E> {
         &mut self,
         before: &E,
         metadata: &LogEntryMetadata,
-    ) -> Result<(), EntityError>
-    where
-        E: TrackDiff,
-    {
+        write: impl FnOnce(
+            &E,
+            &E,
+            &LogEntryMetadata,
+            &mut ReplayableDomainEventV7<&'a Bump>,
+        ) -> Result<(), EntityError>,
+    ) -> Result<(), EntityError> {
         let index = self.active_event_count;
         let event = self
             .events
             .get_mut(index)
             .ok_or(EntityError::BufferExhausted)?;
-        self.after
-            .track_update_event_from_into(before, metadata, event)?;
+        write(&self.after, before, metadata, event)?;
         self.active_event_count = index.checked_add(1).ok_or(EntityError::CapacityOverflow)?;
         Ok(())
     }
 }
 
-impl<E: Fsm> UpdatedEntityEvents<E> {
+impl<'a, E: Fsm, const N: usize> UpdatedEntityEvents<'a, E, N> {
     /// 使用已有日志元数据与预分配 event slot 原地完成一次 FSM 迁移。
     pub fn transition_from_metadata(
         &mut self,
@@ -119,20 +113,7 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
         metadata: &LogEntryMetadata,
         command: E::Command,
     ) -> Result<(), E::Error> {
-        let event = self
-            .events
-            .get_mut(self.active_event_count)
-            .ok_or_else(|| E::Error::from(EntityError::BufferExhausted))?;
-        let event_type = E::event_type(&command);
-        before.derive_transition_into(metadata, command, &mut self.after)?;
-        self.after
-            .track_update_event_from_into(before, metadata, event)?;
-        event.domain_event_type = event_type;
-        self.active_event_count = self
-            .active_event_count
-            .checked_add(1)
-            .ok_or_else(|| E::Error::from(EntityError::CapacityOverflow))?;
-        Ok(())
+        self.transition_from(before, LogEntry::new(*metadata, command))
     }
 
     /// 使用下一个预分配 event slot 原地完成一次 FSM 迁移。
@@ -156,17 +137,17 @@ impl<E: Fsm> UpdatedEntityEvents<E> {
 
 /// `StateChanged` 按确定业务顺序暴露本次 use case 的全部事件。
 pub trait ReplayableEntityChanged {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent>;
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&Bump>>;
 }
 
-impl<E> ReplayableEntityChanged for CreatedEntityEvent<E> {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a, E> ReplayableEntityChanged for CreatedEntityEvent<'a, E> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&Bump>> {
         vec![&self.event]
     }
 }
 
-impl<E> ReplayableEntityChanged for UpdatedEntityEvents<E> {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a, E, const N: usize> ReplayableEntityChanged for UpdatedEntityEvents<'a, E, N> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&Bump>> {
         self.events().iter().collect()
     }
 }

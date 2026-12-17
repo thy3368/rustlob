@@ -29,12 +29,15 @@ fn zero_allocation_assertion_preserves_results_and_detects_allocations()
             amount: 40,
         },
     );
+    let arena = &entity::Bump::new();
+    let arena = &entity::Bump::new();
     let state_given = ReserveBalanceStateGiven { available: 100 };
     let mut state_changed =
         support::reserve_balance_use_case::ReserveBalanceStateChanged { available: 0 };
 
     let result = entity::assert_zero_alloc!({
         use_case.compute_state_changed(
+            arena,
             black_box(&command),
             black_box(&state_given),
             black_box(&mut state_changed),

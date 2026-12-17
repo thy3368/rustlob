@@ -1,4 +1,4 @@
-use common_entity::{Entity, EntityError, EntityFieldChange, TrackDiff};
+use common_entity::{Entity, EntityError};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -163,7 +163,16 @@ impl BalanceV2 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for BalanceV2 {
+impl common_entity::fsm_v3::FsmKernel for BalanceV2 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = BalanceV2Command;
     type Error = BalanceV2Error;
 
@@ -289,129 +298,102 @@ fn checked_sub(a: Decimal, b: Decimal) -> Result<Decimal, BalanceV2Error> {
     a.checked_sub(b).ok_or(BalanceV2Error::ArithmeticOverflow)
 }
 
-impl TrackDiff for BalanceV2 {
-    const MAX_FIELD_CHANGES: usize = 8;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("party_id", "", self.party_id.to_string()),
-            change("account_id", "", self.account_id),
-            change("coin_idx", "", self.coin_idx),
-            EntityFieldChange::new("available", "", self.available.to_string()),
-            EntityFieldChange::new("frozen", "", self.frozen.to_string()),
-            EntityFieldChange::new("status", "", self.status.as_str()),
-            change("created_at", "", self.created_at),
-            change("updated_at", "", self.updated_at),
-        ]
-    }
-    fn diff(&self, o: &Self) -> Vec<EntityFieldChange> {
-        let f = [
-            (
-                "party_id",
-                self.party_id.to_string(),
-                o.party_id.to_string(),
-            ),
-            (
-                "account_id",
-                self.account_id.to_string(),
-                o.account_id.to_string(),
-            ),
-            (
-                "coin_idx",
-                self.coin_idx.to_string(),
-                o.coin_idx.to_string(),
-            ),
-            (
-                "available",
-                self.available.to_string(),
-                o.available.to_string(),
-            ),
-            ("frozen", self.frozen.to_string(), o.frozen.to_string()),
-            (
-                "status",
-                self.status.as_str().into(),
-                o.status.as_str().into(),
-            ),
-            (
-                "created_at",
-                self.created_at.to_string(),
-                o.created_at.to_string(),
-            ),
-            (
-                "updated_at",
-                self.updated_at.to_string(),
-                o.updated_at.to_string(),
-            ),
-        ];
-        f.into_iter()
-            .filter(|(_, a, b)| a != b)
-            .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
-            .collect()
-    }
-    fn track_update_event_from_into(
+impl BalanceV2 {
+    pub const FIELD_COUNT: u16 = 8;
+    pub const AVAILABLE_FIELD: u16 = 4;
+    pub const FROZEN_FIELD: u16 = 5;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.party_id != self.party_id) {
+            event.add_str(
+                1,
+                before.map(|old| old.party_id.as_str()),
+                Some(self.party_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.account_id != self.account_id) {
+            event.add_u64(2, before.map(|old| old.account_id), Some(self.account_id))?;
+        }
+        if before.is_none_or(|old| old.coin_idx != self.coin_idx) {
+            event.add_u64(3, before.map(|old| old.coin_idx), Some(self.coin_idx))?;
+        }
+        if before.is_none_or(|old| old.available != self.available) {
+            event.add_u128(
+                Self::AVAILABLE_FIELD,
+                before.map(|old| u128::from_le_bytes(old.available.serialize())),
+                Some(u128::from_le_bytes(self.available.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.frozen != self.frozen) {
+            event.add_u128(
+                Self::FROZEN_FIELD,
+                before.map(|old| u128::from_le_bytes(old.frozen.serialize())),
+                Some(u128::from_le_bytes(self.frozen.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.status != self.status) {
+            event.add_u32(
+                6,
+                before.map(|old| old.status as u32),
+                Some(self.status as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.created_at != self.created_at) {
+            event.add_u64(7, before.map(|old| old.created_at), Some(self.created_at))?;
+        }
+        if before.is_none_or(|old| old.updated_at != self.updated_at) {
+            event.add_u64(8, before.map(|old| old.updated_at), Some(self.updated_at))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_display_change(
-            changes,
-            "party_id",
-            &old.party_id,
-            &self.party_id,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "account_id",
-            &old.account_id,
-            &self.account_id,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "coin_idx",
-            &old.coin_idx,
-            &self.coin_idx,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "available",
-            &old.available,
-            &self.available,
-            0,
-        );
-        common_entity::push_replay_display_change(changes, "frozen", &old.frozen, &self.frozen, 0);
-        common_entity::push_replay_display_change(
-            changes,
-            "status",
-            &old.status.as_str(),
-            &self.status.as_str(),
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "created_at",
-            &old.created_at,
-            &self.created_at,
-            1,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &old.updated_at,
-            &self.updated_at,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
-fn change(name: &'static str, before: &str, after: u64) -> EntityFieldChange {
-    EntityFieldChange::new(name, before, after.to_string())
-}
+
 impl BalanceV2 {
     pub fn partition(&self) -> u8 {
         (self.account_id % 256) as u8
@@ -452,12 +434,6 @@ impl Entity for BalanceV2 {
     }
     fn command_index(&self) -> u32 {
         self.command_index
-    }
-    fn replay_field_type(f: &str) -> u8 {
-        match f {
-            "available" | "frozen" => 1,
-            _ => 0,
-        }
     }
 }
 
@@ -517,5 +493,11 @@ mod party_id_tests {
         assert_eq!(original, copied);
         assert_eq!(original.party_id().as_ref(), "alice");
         assert_eq!(copied.party_id().as_ref(), "alice");
+    }
+}
+
+impl From<common_entity::ReplayErrorV7> for BalanceV2Error {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
     }
 }

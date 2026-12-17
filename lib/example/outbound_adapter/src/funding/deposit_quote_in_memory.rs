@@ -41,12 +41,17 @@ impl StateSinkV3<DepositQuoteUseCase> for InMemoryDepositQuoteOutbound {
         let mut state = self.store.lock_state()?;
         let balance = changed.updated_quote_balance.after();
         let events = changed.updated_quote_balance.events();
-        state.persisted_events.extend_from_slice(events);
+        let encoded = events
+            .iter()
+            .map(|e| e.encode())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Self::Error::EventDecodeFailed)?;
+        state.persisted_events.extend(encoded.iter().cloned());
         state.balances.insert(
             balance_key(balance.account_id(), balance.coin_idx()),
             balance.clone(),
         );
-        state.published_events.extend_from_slice(events);
+        state.published_events.extend(encoded);
         Ok(())
     }
 }

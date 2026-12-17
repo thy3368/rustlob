@@ -1,4 +1,4 @@
-use common_entity::{EntityError, LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
+use common_entity::{EntityError, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -82,22 +82,23 @@ pub enum PlaceHyperliquidPerpOrderError {
 pub struct PlaceHyperliquidPerpOrderUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlaceHyperliquidPerpOrderChanges {
+pub struct PlaceHyperliquidPerpOrderChanges<'a> {
     pub created_order: PerpOrderV3,
-    pub updated_margin_balance: Option<UpdatedEntityEvents<BalanceV2>>,
-    pub events: Vec<ReplayableDomainEvent>,
+    pub updated_margin_balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
+    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
-impl common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for PlaceHyperliquidPerpOrderChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.events.iter().collect()
     }
 }
 
-pub(crate) fn compute_place_hyperliquid_perp_order_changes(
+pub(crate) fn compute_place_hyperliquid_perp_order_changes<'a>(
+    arena: &'a common_entity::Bump,
     cmd: &LogEntry<PlaceHyperliquidPerpOrderCmd>,
     state: &PlaceHyperliquidPerpOrderState,
-) -> Result<PlaceHyperliquidPerpOrderChanges, PlaceHyperliquidPerpOrderError> {
+) -> Result<PlaceHyperliquidPerpOrderChanges<'a>, PlaceHyperliquidPerpOrderError> {
     let intent = derive_intent(cmd.side, cmd.size, state.position.signed_size())?;
     let (execution, tif) = match cmd.execution {
         PlaceHyperliquidPerpOrderExecution::Limit { time_in_force, .. } => {
@@ -149,19 +150,15 @@ pub(crate) fn compute_place_hyperliquid_perp_order_changes(
     {
         let amount = required_margin(cmd.size, cmd.execution.price(), state.position.leverage())?;
         let before = state.margin_balance.clone();
-        let after = transition_balance(
-            &before,
-            cmd.lsn(),
-            cmd.logical_ts(),
-            BalanceV2Command::Freeze { amount },
-        )
-        .map_err(map_balance_error)?;
-        let event = after.track_update_event_from(&before, cmd.metadata())?;
-        Some(UpdatedEntityEvents::new(after, vec![event]))
+        let (after, event) =
+            transition_balance(arena, cmd, &before, BalanceV2Command::Freeze { amount })
+                .map_err(map_balance_error)?;
+
+        Some(UpdatedEntityEvents::new(after, [event]))
     } else {
         None
     };
-    let mut events = vec![created_order.track_create_event(cmd.metadata())?];
+    let mut events = vec![created_order.create_event(arena, cmd.metadata())?];
     if let Some(balance) = &updated_margin_balance {
         events.extend(balance.events().iter().cloned());
     }
@@ -176,7 +173,7 @@ impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
     type Command = PlaceHyperliquidPerpOrderCmd;
     type StateGiven = PlaceHyperliquidPerpOrderState;
     type Error = PlaceHyperliquidPerpOrderError;
-    type StateChanged = PlaceHyperliquidPerpOrderChanges;
+    type StateChanged<'a> = PlaceHyperliquidPerpOrderChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.size <= Decimal::ZERO {
@@ -221,13 +218,14 @@ impl common_entity::UseCaseV3Kernel for PlaceHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        *state_changed = compute_place_hyperliquid_perp_order_changes(cmd, state)?;
+        *state_changed = compute_place_hyperliquid_perp_order_changes(arena, cmd, state)?;
         Ok(())
     }
 }

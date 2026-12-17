@@ -1,6 +1,6 @@
 use common_entity::{
-    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
-    StateSourceV3, TrackDiff, UpdatedEntityEvents,
+    ExecutionErrorV3, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
+    ReplayableEntityChanged, StateSourceV3, UpdatedEntityEvents,
 };
 use example_core_entity::{BalanceV2, PlaceSpotOrderPipelineV2Cmd, SpotOrderV7};
 use example_core_use_case::PlaceSpotOrderPipelineV2UseCase;
@@ -72,8 +72,8 @@ pub enum SpotBlockErrorV2 {
     MixedShard,
 }
 
-pub type PlaceSpotBlockExecutionResult = Result<
-    PlaceSpotOrderPipelineV2Changes,
+pub type PlaceSpotBlockExecutionResult<'a> = Result<
+    PlaceSpotOrderPipelineV2Changes<'a>,
     ExecutionErrorV3<
         PlaceSpotOrderPipelineV2Error,
         PlaceSpotOrderBuildBlockSourceError,
@@ -81,8 +81,8 @@ pub type PlaceSpotBlockExecutionResult = Result<
     >,
 >;
 
-pub type CancelSpotBlockExecutionResult = Result<
-    CancelSpotOrderFsmV3Changes,
+pub type CancelSpotBlockExecutionResult<'a> = Result<
+    CancelSpotOrderFsmV3Changes<'a>,
     ExecutionErrorV3<
         CancelSpotOrderFsmV3Error,
         CancelSpotOrderBuildBlockSourceError,
@@ -91,24 +91,26 @@ pub type CancelSpotBlockExecutionResult = Result<
 >;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpotBlockCommandExecutionV3 {
+pub enum SpotBlockCommandExecutionV3<'a> {
     Place {
         command: LogEntry<PlaceSpotOrderPipelineV2Cmd>,
-        result: PlaceSpotBlockExecutionResult,
+        result: PlaceSpotBlockExecutionResult<'a>,
     },
     Cancel {
         command: LogEntry<CancelSpotOrderFsmV3Cmd>,
-        result: CancelSpotBlockExecutionResult,
+        result: CancelSpotBlockExecutionResult<'a>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpotBlockExecutionV3 {
-    pub command_results: Vec<SpotBlockCommandExecutionV3>,
+pub struct SpotBlockExecutionV3<'a> {
+    pub command_results: Vec<SpotBlockCommandExecutionV3<'a>>,
 }
 
-impl ReplayableEntityChanged for SpotBlockExecutionV3 {
-    fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
+impl ReplayableEntityChanged for SpotBlockExecutionV3<'_> {
+    fn replayable_events(
+        &self,
+    ) -> Vec<&common_entity::ReplayableDomainEventV7<&common_entity::Bump>> {
         self.command_results
             .iter()
             .flat_map(|item| match item {
@@ -124,10 +126,11 @@ impl ReplayableEntityChanged for SpotBlockExecutionV3 {
     }
 }
 
-pub fn build_block_spot_v3(
+pub fn build_block_spot_v3<'a>(
+    arena: &'a common_entity::Bump,
     cmds: &[LogEntry<SpotBlockCommandV2>],
     state: &mut State4BuildBlock,
-) -> Result<SpotBlockExecutionV3, SpotBlockErrorV2> {
+) -> Result<SpotBlockExecutionV3<'a>, SpotBlockErrorV2> {
     SpotBlockCmds::validate_entries(cmds)?;
     let mut command_results = Vec::with_capacity(cmds.len());
     for item in cmds {
@@ -141,6 +144,7 @@ pub fn build_block_spot_v3(
                     >>::load_given_state(state, &command)
                     .map_err(ExecutionErrorV3::LoadState)?;
                     let mut state_changed = place_spot_order_pipeline_v2(
+                        arena,
                         command.clone(),
                         &given.maker_orders,
                         &given.base_balances,
@@ -151,6 +155,7 @@ pub fn build_block_spot_v3(
                     )
                     .map_err(ExecutionErrorV3::Business)?;
                     execute_place_spot_order_v3(
+                        arena,
                         &command,
                         state,
                         &mut state_changed,
@@ -171,27 +176,24 @@ pub fn build_block_spot_v3(
                         CancelSpotOrderFsmV3UseCase,
                     >>::load_given_state(state, &command)
                     .map_err(ExecutionErrorV3::LoadState)?;
-                    let mut order_event =
-                        ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                    order_event
-                        .field_changes
-                        .reserve(SpotOrderV7::MAX_FIELD_CHANGES);
-                    let mut balance_event =
-                        ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                    balance_event
-                        .field_changes
-                        .reserve(BalanceV2::MAX_FIELD_CHANGES);
+                    let order_event = common_entity::ReplayableDomainEventV7::slot(
+                        arena,
+                        SpotOrderV7::FIELD_COUNT,
+                    );
+                    let balance_event =
+                        common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
                     let mut state_changed = CancelSpotOrderFsmV3Changes {
                         order: UpdatedEntityEvents::from_event_slots(
                             given.order.clone(),
-                            vec![order_event],
+                            [order_event],
                         ),
                         balance: Some(UpdatedEntityEvents::from_event_slots(
                             given.balance.clone(),
-                            vec![balance_event],
+                            [balance_event],
                         )),
                     };
                     execute_cancel_spot_order_v3_in_build_block(
+                        arena,
                         &command,
                         state,
                         &mut state_changed,

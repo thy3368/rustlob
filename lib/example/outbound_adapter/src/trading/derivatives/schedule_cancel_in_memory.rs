@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use common_entity::{
-    Entity, LogEntry, ReplayableDomainEvent, ReplayableEntityChanged, StateSinkV3, StateSourceV3,
-};
+use common_entity::{Entity, LogEntry, ReplayableEntityChanged, StateSinkV3, StateSourceV3};
 use example_core_use_case::{
     BalanceV2, DueScheduledCancelSource, PartyId, PerpOrderV3, ScheduleHyperliquidCancelChanges,
     ScheduleHyperliquidCancelCmd, ScheduleHyperliquidCancelState, ScheduleHyperliquidCancelUseCase,
@@ -18,8 +16,8 @@ struct State {
     spot_orders: HashMap<u64, SpotOrderV7>,
     perp_orders: HashMap<u64, PerpOrderV3>,
     balances: HashMap<u64, BalanceV2>,
-    persisted_events: Vec<ReplayableDomainEvent>,
-    published_events: Vec<ReplayableDomainEvent>,
+    persisted_events: Vec<common_entity::AlignedVec>,
+    published_events: Vec<common_entity::AlignedVec>,
 }
 
 impl State {
@@ -60,6 +58,8 @@ pub struct HyperliquidScheduleCancelSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum HyperliquidScheduleCancelOutboundError {
+    #[error("V7 event encoding failed")]
+    EventEncoding,
     #[error("schedule cancel store unavailable")]
     StoreUnavailable,
     #[error("scheduled cancel state not found")]
@@ -224,9 +224,13 @@ impl StateSinkV3<ScheduleHyperliquidCancelUseCase> for HyperliquidScheduleCancel
         let after = changed.changed_schedule.after();
         next.schedules
             .insert(after.party_id().clone(), after.clone());
-        next.persisted_events
-            .extend(events.iter().map(|event| (*event).clone()));
-        next.published_events.extend(events.into_iter().cloned());
+        let encoded = events
+            .iter()
+            .map(|e| e.encode())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Self::Error::EventEncoding)?;
+        next.persisted_events.extend(encoded.iter().cloned());
+        next.published_events.extend(encoded);
         *state = next;
         Ok(())
     }
@@ -254,9 +258,13 @@ impl StateSinkV3<TriggerScheduledCancelUseCase> for HyperliquidScheduleCancelInM
             next.perp_orders
                 .insert(pair.after().entity_id(), pair.after().clone());
         }
-        next.persisted_events
-            .extend(events.iter().map(|event| (*event).clone()));
-        next.published_events.extend(events.into_iter().cloned());
+        let encoded = events
+            .iter()
+            .map(|e| e.encode())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| Self::Error::EventEncoding)?;
+        next.persisted_events.extend(encoded.iter().cloned());
+        next.published_events.extend(encoded);
         *state = next;
         Ok(())
     }

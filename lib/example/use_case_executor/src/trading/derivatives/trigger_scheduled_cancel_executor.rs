@@ -4,10 +4,11 @@ use example_core_use_case::{
     TriggerScheduledCancelUseCase,
 };
 
-pub fn execute_trigger_scheduled_cancel<S, K>(
+pub fn execute_trigger_scheduled_cancel<'a, S, K>(
+    arena: &'a common_entity::Bump,
     command: &common_entity::LogEntry<TriggerScheduledCancelCmd>,
     source: &S,
-    state_changed: &mut TriggerScheduledCancelChanges,
+    state_changed: &mut TriggerScheduledCancelChanges<'a>,
     sink: &mut K,
 ) -> Result<(), ExecutionErrorV3<TriggerScheduledCancelError, S::Error, K::Error>>
 where
@@ -15,6 +16,7 @@ where
     K: StateSinkV3<TriggerScheduledCancelUseCase>,
 {
     execute_use_case_v3(
+        arena,
         &TriggerScheduledCancelUseCase,
         command,
         source,

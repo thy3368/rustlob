@@ -866,12 +866,13 @@ mod tests {
         let first = trade(8, 10);
         let second = trade(9, 11);
         state.user_symbol_trades.insert(
-            ("maker".into(), symbol),
+            (common_entity::PartyId::new("maker").unwrap(), symbol),
             vec![second.clone(), first.clone()],
         );
-        state
-            .user_symbol_trades
-            .insert(("taker".into(), symbol), vec![first.clone()]);
+        state.user_symbol_trades.insert(
+            (common_entity::PartyId::new("taker").unwrap(), symbol),
+            vec![first.clone()],
+        );
 
         let summary = store.persist_state_diff(&empty_state(), &state).unwrap();
         assert_eq!(summary.trades_created, 2);
@@ -887,12 +888,14 @@ mod tests {
         store.persist_state_diff(&empty_state(), &baseline).unwrap();
         let mut invalid = baseline.clone();
         let symbol = Symbol::new(1, Coin::BTC, Coin::USDT);
-        invalid
-            .user_symbol_trades
-            .insert(("maker".into(), symbol), vec![trade(8, 10)]);
-        invalid
-            .user_symbol_trades
-            .insert(("taker".into(), symbol), vec![trade(8, 11)]);
+        invalid.user_symbol_trades.insert(
+            (common_entity::PartyId::new("maker").unwrap(), symbol),
+            vec![trade(8, 10)],
+        );
+        invalid.user_symbol_trades.insert(
+            (common_entity::PartyId::new("taker").unwrap(), symbol),
+            vec![trade(8, 11)],
+        );
 
         assert!(matches!(
             store.persist_state_diff(&baseline, &invalid),

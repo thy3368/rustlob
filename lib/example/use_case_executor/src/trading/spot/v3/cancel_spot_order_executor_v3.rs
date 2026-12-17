@@ -7,10 +7,11 @@ use example_outbound_adapter::database::build_block_cancel_spot_order::CancelSpo
 use example_outbound_adapter::database::{CancelSpotOrderBuildBlockSourceError, State4BuildBlock};
 
 /// 使用共享 V3 runtime 执行 Cancel Spot Order，分别从 source 读取并向 sink replay。
-pub fn execute_cancel_spot_order_v3_with_outbound<S, K>(
+pub fn execute_cancel_spot_order_v3_with_outbound<'a, S, K>(
+    arena: &'a common_entity::Bump,
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
     source: &S,
-    state_changed: &mut CancelSpotOrderFsmV3Changes,
+    state_changed: &mut CancelSpotOrderFsmV3Changes<'a>,
     sink: &mut K,
 ) -> Result<(), ExecutionErrorV3<CancelSpotOrderFsmV3Error, S::Error, K::Error>>
 where
@@ -18,6 +19,7 @@ where
     K: StateSinkV3<CancelSpotOrderFsmV3UseCase>,
 {
     execute_use_case_v3(
+        arena,
         &CancelSpotOrderFsmV3UseCase,
         command,
         source,
@@ -27,10 +29,11 @@ where
 }
 
 /// 在调用方独占的 build-block 状态上顺序执行取消，不持久化或发布 replay 事件。
-pub fn execute_cancel_spot_order_v3_in_build_block(
+pub fn execute_cancel_spot_order_v3_in_build_block<'a>(
+    arena: &'a common_entity::Bump,
     command: &LogEntry<CancelSpotOrderFsmV3Cmd>,
     source: &State4BuildBlock,
-    state_changed: &mut CancelSpotOrderFsmV3Changes,
+    state_changed: &mut CancelSpotOrderFsmV3Changes<'a>,
     sink: &mut State4BuildBlock,
 ) -> Result<
     (),
@@ -40,5 +43,5 @@ pub fn execute_cancel_spot_order_v3_in_build_block(
         CancelSpotOrderBuildBlockSinkError,
     >,
 > {
-    execute_cancel_spot_order_v3_with_outbound(command, source, state_changed, sink)
+    execute_cancel_spot_order_v3_with_outbound(arena, command, source, state_changed, sink)
 }

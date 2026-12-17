@@ -63,7 +63,7 @@ fn run(path: &Path) -> Result<RunOutcome, Box<dyn Error>> {
         lsn,
         logical_ts,
         order_id,
-        USER_ID.to_owned(),
+        common_entity::PartyId::new(USER_ID)?,
         SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
             party_id: example_core_use_case::PartyId::new(USER_ID).expect("valid static party id"),
             order_id,
@@ -80,7 +80,8 @@ fn run(path: &Path) -> Result<RunOutcome, Box<dyn Error>> {
         }),
     );
 
-    let execution = build_block_spot_v3(&[command], &mut after)
+    let arena = common_entity::Bump::new();
+    let execution = build_block_spot_v3(&arena, &[command], &mut after)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     for result in execution.command_results {
         match result {

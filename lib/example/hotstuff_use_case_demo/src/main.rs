@@ -108,7 +108,7 @@ fn main() -> DemoResult<()> {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some(example_core_entity::Cloid::parse(
+        cloid: Some(common_entity::Cloid::parse(
             "0x00000000000000000000000000000001",
         )?),
         fee_bps: 10,

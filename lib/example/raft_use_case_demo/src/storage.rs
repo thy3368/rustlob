@@ -220,13 +220,16 @@ impl RaftStateMachine<TypeConfig> for SpotStateMachine {
                 EntryPayload::Normal(request) => {
                     let mut candidate = data.state.clone();
                     ///调用状态机的地方，重要！！
-                    match build_block_spot_v3(&request.block.items, &mut candidate) {
-                        Ok(execution) => {
-                            data.state = candidate;
-                            SpotRaftResponse::from_execution(log_id.index, &execution)
-                        }
-                        Err(error) => SpotRaftResponse::rejected_block(log_id.index, error),
-                    }
+                    let arena = common_entity::Bump::new();
+                    let response =
+                        match build_block_spot_v3(&arena, &request.block.items, &mut candidate) {
+                            Ok(execution) => {
+                                data.state = candidate;
+                                SpotRaftResponse::from_execution(log_id.index, &execution)
+                            }
+                            Err(error) => SpotRaftResponse::rejected_block(log_id.index, error),
+                        };
+                    response
                 }
             };
             responses.push(response);

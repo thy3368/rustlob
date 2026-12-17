@@ -1,4 +1,4 @@
-use common_entity::fsm_v2::Fsm;
+use common_entity::fsm_v3::Fsm;
 use common_entity::{LogEntry, LogEntrySequencer, UseCaseV3};
 use example_core_entity::spot::spot_order_v7::SpotOrderV7;
 use example_core_entity::{
@@ -19,13 +19,15 @@ pub struct FreezeSpotOrderV2State {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FreezeSpotOrderV2AfterChanges {
+pub struct FreezeSpotOrderV2AfterChanges<'a> {
     pub balance_after: BalanceV2,
-    pub event: common_entity::ReplayableDomainEvent,
+    pub event: common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
 }
 
-impl common_entity::ReplayableEntityChanged for FreezeSpotOrderV2AfterChanges {
-    fn replayable_events(&self) -> Vec<&common_entity::ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for FreezeSpotOrderV2AfterChanges<'a> {
+    fn replayable_events(
+        &self,
+    ) -> Vec<&common_entity::ReplayableDomainEventV7<&common_entity::Bump>> {
         vec![&self.event]
     }
 }
@@ -57,7 +59,7 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
     type Command = FreezeSpotOrderV2Cmd;
     type StateGiven = FreezeSpotOrderV2State;
     type Error = FreezeSpotOrderV2Error;
-    type StateChanged = FreezeSpotOrderV2AfterChanges;
+    type StateChanged<'a> = FreezeSpotOrderV2AfterChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.order_id == 0 {
@@ -88,14 +90,15 @@ impl common_entity::UseCaseV3Kernel for Freeze4SpotOrderV2UseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         let requirement = given_state.order.taker_freeze_amount()?;
-        state_changed.event.field_changes.clear();
+        state_changed.event.clear_fields();
         let balance_command = LogEntrySequencer::from_metadata_with_topic(
             0,
             given_state.balance.partition(),

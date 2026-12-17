@@ -37,17 +37,18 @@ where
 /// Outbound 通过权威 `StateChanged` 完成唯一一次 replay/写入。
 pub trait StateSinkV3<F: UseCaseV3>: Send + Sync {
     type Error: std::error::Error;
-    fn replay(&mut self, state_changed: &F::StateChanged) -> Result<(), Self::Error>;
+    fn replay(&mut self, state_changed: &F::StateChanged<'_>) -> Result<(), Self::Error>;
 }
 
 /// 从独立 source 装载权威状态，再由 sink 顺序执行可变副作用。
 /// todo 他能变成0分配？
 #[allow(clippy::type_complexity)]
-pub fn execute_use_case_v3<F, S, K>(
+pub fn execute_use_case_v3<'a, F, S, K>(
+    arena: &'a crate::Bump,
     use_case: &F,
     command: &LogEntry<F::Command>,
     source: &S,
-    state_changed: &mut F::StateChanged,
+    state_changed: &mut F::StateChanged<'a>,
     sink: &mut K,
 ) -> Result<(), ExecutionErrorV3<F::Error, S::Error, K::Error>>
 where
@@ -65,7 +66,7 @@ where
         .validate_state_given(command, &state_given)
         .map_err(ExecutionErrorV3::Business)?;
     use_case
-        .compute_state_changed_only_into(command, &state_given, state_changed)
+        .compute_state_changed_only_into(arena, command, &state_given, state_changed)
         .map_err(ExecutionErrorV3::Business)?;
     // validate_events(command.metadata(), state_changed).map_err(ExecutionErrorV3::Contract)?;
     sink.replay(state_changed)

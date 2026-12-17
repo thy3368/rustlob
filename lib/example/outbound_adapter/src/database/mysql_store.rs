@@ -16,7 +16,7 @@ use crate::shared::{StoreError, StoreSnapshot, balance_key, named_params};
 pub(crate) const ACCOUNT_TABLE: &str = "example_place_order_accounts";
 pub(crate) const MARKET_RULES_TABLE: &str = "example_place_order_market_rules";
 pub(crate) const ORDER_TABLE: &str = "example_place_order_orders";
-pub(crate) const EVENT_TABLE: &str = "example_place_order_events";
+pub(crate) const EVENT_TABLE: &str = "example_place_order_events_v7";
 
 #[derive(Debug, Clone)]
 pub struct MySqlStore {
@@ -74,6 +74,7 @@ impl MySqlStore {
         conn.query_drop(format!(
             "CREATE TABLE IF NOT EXISTS {EVENT_TABLE} (
                 id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+                archive LONGBLOB NOT NULL,
                 entity_type TINYINT UNSIGNED NOT NULL,
                 change_type TINYINT UNSIGNED NOT NULL,
                 entity_id BIGINT UNSIGNED NOT NULL,
@@ -82,21 +83,6 @@ impl MySqlStore {
                 lsn BIGINT UNSIGNED NOT NULL,
                 command_index INT UNSIGNED NOT NULL DEFAULT 0,
                 logical_ts BIGINT UNSIGNED NOT NULL,
-                order_id VARCHAR(191) NULL,
-                account_id VARCHAR(191) NULL,
-                asset BIGINT UNSIGNED NULL,
-                symbol VARCHAR(64) NULL,
-                side VARCHAR(16) NULL,
-                execution VARCHAR(16) NULL,
-                time_in_force VARCHAR(16) NULL,
-                qty BIGINT UNSIGNED NULL,
-                price BIGINT UNSIGNED NULL,
-                reserved_base BIGINT UNSIGNED NULL,
-                reserved_quote BIGINT UNSIGNED NULL,
-                available_base BIGINT UNSIGNED NULL,
-                frozen_base BIGINT UNSIGNED NULL,
-                available_quote BIGINT UNSIGNED NULL,
-                frozen_quote BIGINT UNSIGNED NULL,
                 published_at TIMESTAMP NULL DEFAULT NULL,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 ,UNIQUE KEY uq_event_position_entity (lsn, command_index, entity_type, entity_id)
@@ -188,28 +174,28 @@ impl MySqlStore {
             balances.insert(
                 balance_key(account_numeric_id, stable_string_entity_id("BTC")),
                 BalanceV2::new(
-                    account_id.as_str(),
+                    common_entity::PartyId::new(&account_id)
+                        .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
                     account_numeric_id,
                     stable_string_entity_id("BTC"),
                     available_base,
                     frozen_base,
                     version,
                     0,
-                )
-                .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
+                ),
             );
             balances.insert(
                 balance_key(account_numeric_id, stable_string_entity_id("USDT")),
                 BalanceV2::new(
-                    account_id.as_str(),
+                    common_entity::PartyId::new(&account_id)
+                        .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
                     account_numeric_id,
                     stable_string_entity_id("USDT"),
                     available_quote,
                     frozen_quote,
                     version,
                     0,
-                )
-                .map_err(|error| StoreError::InvalidBalance(error.to_string()))?,
+                ),
             );
         }
 
@@ -351,31 +337,54 @@ fn decode_execution_mysql(execution: &str, time_in_force: &str) -> Option<(Price
     Some((execution, tif))
 }
 
-pub(crate) fn event_string_field_mysql(
-    event: &common_entity::ReplayableDomainEvent,
-    field_name: &str,
-) -> Option<String> {
-    event.field_changes.iter().find_map(|change| {
-        if change.field_name_as_str().ok() != Some(field_name) {
-            return None;
+impl MySqlStore {
+    pub(crate) fn store_quote_events<E: From<StoreError> + Clone>(
+        &self,
+        account_id: &str,
+        events: &[common_entity::ReplayableDomainEventV7<&common_entity::Bump>],
+        invalid: E,
+    ) -> Result<(), E> {
+        let mut conn = self.pool.get_conn().map_err(map_mysql_error)?;
+        let mut tx = conn
+            .start_transaction(mysql::TxOpts::default())
+            .map_err(map_mysql_error)?;
+        for event in events {
+            let archive = event.encode().map_err(|_| invalid.clone())?;
+            let view = common_entity::ReplayableDomainEventV7::view(&archive)
+                .map_err(|_| invalid.clone())?;
+            if !view.is_updated() {
+                return Err(invalid.clone());
+            }
+            let available = crate::shared::quote_amount(&view, BalanceV2::AVAILABLE_FIELD)
+                .map_err(|_| invalid.clone())?;
+            let frozen = crate::shared::quote_amount(&view, BalanceV2::FROZEN_FIELD)
+                .map_err(|_| invalid.clone())?;
+            tx.exec_drop(
+                "INSERT INTO example_place_order_events_v7
+ (entity_type, change_type, entity_id, previous_lsn, previous_command_index,
+ lsn, command_index, logical_ts, archive) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    event.entity_type,
+                    event.change_type,
+                    event.entity_id,
+                    event.previous_lsn,
+                    event.previous_command_index,
+                    event.lsn,
+                    event.command_index,
+                    event.logical_ts,
+                    archive.as_slice(),
+                ),
+            )
+            .map_err(map_mysql_error)?;
+            tx.exec_drop(
+                "UPDATE example_place_order_accounts
+ SET available_quote=COALESCE(?,available_quote),
+ frozen_quote=COALESCE(?,frozen_quote),version=? WHERE account_id=?",
+                (available, frozen, view.lsn.to_native(), account_id),
+            )
+            .map_err(map_mysql_error)?;
         }
-
-        Some(String::from_utf8_lossy(change.new_value_bytes()).to_string())
-    })
-}
-
-pub(crate) fn event_u64_field_mysql(
-    event: &common_entity::ReplayableDomainEvent,
-    field_name: &str,
-) -> Option<u64> {
-    event.field_changes.iter().find_map(|change| {
-        if change.field_name_as_str().ok() != Some(field_name) {
-            return None;
-        }
-
-        std::str::from_utf8(change.new_value_bytes())
-            .ok()?
-            .parse::<u64>()
-            .ok()
-    })
+        tx.commit().map_err(map_mysql_error)?;
+        Ok(())
+    }
 }

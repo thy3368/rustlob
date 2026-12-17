@@ -1,9 +1,4 @@
-use std::fmt::{self, Write};
-
-use common_entity::{
-    Entity, EntityChangeType, EntityError, EntityFieldChange, LogEntry, LogEntryMetadata,
-    ReplayFieldChange, ReplayableDomainEvent, TrackDiff,
-};
+use common_entity::{Entity, EntityError, LogEntry, LogEntryMetadata};
 use lob_repo_v2::lob::LobOrder;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -404,7 +399,16 @@ fn copy_order_base_into(source: &OrderBase, target: &mut OrderBase) {
     target.lsn = source.lsn;
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotOrderV7 {
+impl common_entity::fsm_v3::FsmKernel for SpotOrderV7 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = SpotOrderV7Command;
     type Error = EntityError;
 
@@ -535,292 +539,513 @@ fn modified_order(
     Ok(())
 }
 
-impl TrackDiff for SpotOrderV7 {
-    const MAX_FIELD_CHANGES: usize = 15;
+impl SpotOrderV7 {
+    pub const FIELD_COUNT: u16 = 30;
+    fn from_view(
+        event: &common_entity::ReplayableDomainEventViewV7<'_>,
+        previous: Option<Self>,
+        id: u64,
+    ) -> Result<Self, common_entity::ReplayErrorV7> {
+        use common_entity::ReplayErrorV7::InvalidValue;
 
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("order_id", "", self.order_base.order_id.to_string()),
-            EntityFieldChange::new("status", "", format!("{:?}", self.status())),
-        ]
-    }
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let a = &self.order_base;
-        let b = &other.order_base;
-        let mut v = Vec::new();
-        for (n, x, y) in [
-            ("limit_px", a.limit_px.to_string(), b.limit_px.to_string()),
-            ("size", a.size.to_string(), b.size.to_string()),
-            (
-                "orig_size",
-                a.orig_size.to_string(),
-                b.orig_size.to_string(),
-            ),
-            (
-                "status",
-                format!("{:?}", a.status),
-                format!("{:?}", b.status),
-            ),
-            ("tif", format!("{:?}", a.tif), format!("{:?}", b.tif)),
-            ("cloid", format!("{:?}", a.cloid), format!("{:?}", b.cloid)),
-            (
-                "buy_quote_fee_reserve_paid",
-                a.buy_quote_fee_reserve_paid.to_string(),
-                b.buy_quote_fee_reserve_paid.to_string(),
-            ),
-            (
-                "buy_quote_principal_frozen",
-                a.buy_quote_principal_frozen.to_string(),
-                b.buy_quote_principal_frozen.to_string(),
-            ),
-            (
-                "buy_quote_principal_paid",
-                a.buy_quote_principal_paid.to_string(),
-                b.buy_quote_principal_paid.to_string(),
-            ),
-            (
-                "buy_quote_principal_unfrozen",
-                a.buy_quote_principal_unfrozen.to_string(),
-                b.buy_quote_principal_unfrozen.to_string(),
-            ),
-            (
-                "buy_quote_fee_reserve_unfrozen",
-                a.buy_quote_fee_reserve_unfrozen.to_string(),
-                b.buy_quote_fee_reserve_unfrozen.to_string(),
-            ),
-            (
-                "sell_quote_fee_paid",
-                a.sell_quote_fee_paid.to_string(),
-                b.sell_quote_fee_paid.to_string(),
-            ),
-            (
-                "sell_base_principal_frozen",
-                a.sell_base_principal_frozen.to_string(),
-                b.sell_base_principal_frozen.to_string(),
-            ),
-            (
-                "sell_base_principal_unfrozen",
-                a.sell_base_principal_unfrozen.to_string(),
-                b.sell_base_principal_unfrozen.to_string(),
-            ),
-            (
-                "updated_at",
-                a.updated_at.to_string(),
-                b.updated_at.to_string(),
-            ),
-        ] {
-            if x != y {
-                v.push(EntityFieldChange::new(n, x, y));
+        use crate::account::coin::Coin;
+        let mut record = previous.map(|order| order.order_base).unwrap_or_default();
+        let coin = |index: u32| {
+            [
+                Coin::BTC,
+                Coin::ETH,
+                Coin::USDT,
+                Coin::USDC,
+                Coin::USD,
+                Coin::JPY,
+                Coin::SOL,
+            ]
+            .into_iter()
+            .find(|coin| coin.index() == index)
+            .ok_or(InvalidValue)
+        };
+        if previous.is_none()
+            && (!event.is_created()
+                || !event.is_dense()
+                || event.field_change_count() != Self::FIELD_COUNT as usize)
+        {
+            return Err(InvalidValue);
+        }
+        if let Some(before) = previous {
+            if !event.is_updated() || !event.verify_version(before.version()) {
+                return Err(InvalidValue);
             }
         }
-        v
+        if event.entity_id.to_native() != id || event.entity_type != <Self as Entity>::entity_type()
+        {
+            return Err(InvalidValue);
+        }
+        let mut symbol_id = record.symbol.id();
+        let mut base = record.symbol.base;
+        let mut quote = record.symbol.quote;
+        let decimal = |v: u128| Decimal::deserialize(v.to_le_bytes());
+        let mut seen = 0u32;
+        for field in event.iter() {
+            let key = field.field_id();
+            if key > Self::FIELD_COUNT || seen & (1 << key) != 0 {
+                return Err(InvalidValue);
+            }
+            seen |= 1 << key;
+            match key {
+                1 => {
+                    record.owner = common_entity::PartyId::new(event.required_str_field(key)?)
+                        .map_err(|_| InvalidValue)?
+                }
+                2 => record.order_id = event.required_u64_field(key)?,
+                3 => symbol_id = event.required_u32_field(key)?,
+                4 => {
+                    record.side = match event.required_u32_field(key)? {
+                        0 => OrderSide::Buy,
+                        1 => OrderSide::Sell,
+                        _ => return Err(InvalidValue),
+                    }
+                }
+                5 => record.limit_px = decimal(event.required_u128_field(key)?),
+                6 => record.size = decimal(event.required_u128_field(key)?),
+                7 => record.orig_size = decimal(event.required_u128_field(key)?),
+                8 => {
+                    record.execution = match event.required_u32_field(key)? {
+                        0 => PriceType::Limit,
+                        1 => PriceType::Market,
+                        _ => return Err(InvalidValue),
+                    }
+                }
+                9 => {
+                    record.tif = match event.required_u32_field(key)? {
+                        0 => OrderTif::Gtc,
+                        1 => OrderTif::Ioc,
+                        2 => OrderTif::Alo,
+                        _ => return Err(InvalidValue),
+                    }
+                }
+                10 => {
+                    record.trigger = match event.required_u32_field(key)? {
+                        0 => OrderTrigger::None,
+                        1 => OrderTrigger::TakeProfit,
+                        2 => OrderTrigger::StopLoss,
+                        _ => return Err(InvalidValue),
+                    }
+                }
+                11 => record.trigger_px = field.u128_values()?.1.map(decimal),
+                12 => {
+                    record.group_relation = match event.required_u128_field(key)? {
+                        0 => OrderGroupRelation::Standalone,
+                        1 => OrderGroupRelation::NormalTpslParent,
+                        v => OrderGroupRelation::NormalTpslChild {
+                            parent_order_id: u64::try_from(v.saturating_sub(2))
+                                .map_err(|_| InvalidValue)?,
+                        },
+                    }
+                }
+                13 => record.is_position_tpsl = event.required_bool_field(key)?,
+                14 => record.reduce_only = event.required_bool_field(key)?,
+                15 => {
+                    record.status = match event.required_u32_field(key)? {
+                        0 => SpotOrderStatus::Pending,
+                        1 => SpotOrderStatus::Open,
+                        2 => SpotOrderStatus::PartiallyFilled,
+                        3 => SpotOrderStatus::Filled,
+                        4 => SpotOrderStatus::Canceled,
+                        5 => SpotOrderStatus::Rejected,
+                        _ => return Err(InvalidValue),
+                    }
+                }
+                16 => record.buy_quote_principal_frozen = decimal(event.required_u128_field(key)?),
+                17 => record.buy_quote_fee_reserve_bps = event.required_u64_field(key)?,
+                18 => {
+                    record.buy_quote_fee_reserve_frozen = decimal(event.required_u128_field(key)?)
+                }
+                19 => record.buy_quote_principal_paid = decimal(event.required_u128_field(key)?),
+                20 => record.buy_quote_fee_reserve_paid = decimal(event.required_u128_field(key)?),
+                21 => {
+                    record.buy_quote_principal_unfrozen = decimal(event.required_u128_field(key)?)
+                }
+                22 => {
+                    record.buy_quote_fee_reserve_unfrozen = decimal(event.required_u128_field(key)?)
+                }
+                23 => record.sell_quote_fee_paid = decimal(event.required_u128_field(key)?),
+                24 => record.sell_base_principal_frozen = decimal(event.required_u128_field(key)?),
+                25 => {
+                    record.sell_base_principal_unfrozen = decimal(event.required_u128_field(key)?)
+                }
+                26 => {
+                    record.cloid = field
+                        .bytes_values()?
+                        .1
+                        .map(|v| {
+                            v.try_into()
+                                .map(Cloid::from_bytes)
+                                .map_err(|_| InvalidValue)
+                        })
+                        .transpose()?
+                }
+                27 => record.created_at = event.required_u64_field(key)?,
+                28 => record.updated_at = event.required_u64_field(key)?,
+                29 => base = coin(event.required_u32_field(key)?)?,
+                30 => quote = coin(event.required_u32_field(key)?)?,
+                _ => return Err(InvalidValue),
+            }
+        }
+        if record.order_id != id {
+            return Err(InvalidValue);
+        }
+        record.symbol = crate::account::symbol::Symbol::new(symbol_id, base, quote);
+        record.lsn = event.lsn.to_native();
+        Self::from_record_at(record, event.command_index.to_native()).map_err(|_| InvalidValue)
     }
-
-    fn track_update_event_from_into(
+    fn write_fields(
         &self,
-        old_state: &Self,
-        metadata: &LogEntryMetadata,
-        event: &mut ReplayableDomainEvent,
-    ) -> Result<(), EntityError> {
-        if Entity::entity_id(old_state) != Entity::entity_id(self) {
-            return Err(EntityError::EntityIdMismatch {
-                expected: Entity::entity_id(old_state).to_string(),
-                actual: Entity::entity_id(self).to_string(),
-            });
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.order_base.owner != self.order_base.owner) {
+            event.add_str(
+                1,
+                before.map(|old| old.order_base.owner.as_str()),
+                Some(self.order_base.owner.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.order_id != self.order_base.order_id) {
+            event.add_u64(
+                2,
+                before.map(|old| old.order_base.order_id),
+                Some(self.order_base.order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.symbol != self.order_base.symbol) {
+            event.add_u32(
+                3,
+                before.map(|old| old.order_base.symbol.id()),
+                Some(self.order_base.symbol.id()),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.side != self.order_base.side) {
+            event.add_u32(
+                4,
+                before.map(|old| old.order_base.side as u32),
+                Some(self.order_base.side as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.limit_px != self.order_base.limit_px) {
+            event.add_u128(
+                5,
+                before.map(|old| u128::from_le_bytes(old.order_base.limit_px.serialize())),
+                Some(u128::from_le_bytes(self.order_base.limit_px.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.size != self.order_base.size) {
+            event.add_u128(
+                6,
+                before.map(|old| u128::from_le_bytes(old.order_base.size.serialize())),
+                Some(u128::from_le_bytes(self.order_base.size.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.orig_size != self.order_base.orig_size) {
+            event.add_u128(
+                7,
+                before.map(|old| u128::from_le_bytes(old.order_base.orig_size.serialize())),
+                Some(u128::from_le_bytes(self.order_base.orig_size.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.execution != self.order_base.execution) {
+            event.add_u32(
+                8,
+                before.map(|old| old.order_base.execution as u32),
+                Some(self.order_base.execution as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.tif != self.order_base.tif) {
+            event.add_u32(
+                9,
+                before.map(|old| old.order_base.tif as u32),
+                Some(self.order_base.tif as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.trigger != self.order_base.trigger) {
+            event.add_u32(
+                10,
+                before.map(|old| old.order_base.trigger as u32),
+                Some(self.order_base.trigger as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.trigger_px != self.order_base.trigger_px) {
+            event.add_u128(
+                11,
+                before.and_then(|old| {
+                    old.order_base
+                        .trigger_px
+                        .map(|value| u128::from_le_bytes(value.serialize()))
+                }),
+                self.order_base
+                    .trigger_px
+                    .map(|value| u128::from_le_bytes(value.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.group_relation != self.order_base.group_relation)
+        {
+            event.add_u128(
+                12,
+                before.map(|old| match old.order_base.group_relation {
+                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
+                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
+                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
+                        parent_order_id,
+                    } => u128::from(parent_order_id) + 2,
+                }),
+                Some(match self.order_base.group_relation {
+                    crate::common::order_primitives::OrderGroupRelation::Standalone => 0,
+                    crate::common::order_primitives::OrderGroupRelation::NormalTpslParent => 1,
+                    crate::common::order_primitives::OrderGroupRelation::NormalTpslChild {
+                        parent_order_id,
+                    } => u128::from(parent_order_id) + 2,
+                }),
+            )?;
+        }
+        if before
+            .is_none_or(|old| old.order_base.is_position_tpsl != self.order_base.is_position_tpsl)
+        {
+            event.add_bool(
+                13,
+                before.map(|old| old.order_base.is_position_tpsl),
+                Some(self.order_base.is_position_tpsl),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.reduce_only != self.order_base.reduce_only) {
+            event.add_bool(
+                14,
+                before.map(|old| old.order_base.reduce_only),
+                Some(self.order_base.reduce_only),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.status != self.order_base.status) {
+            event.add_u32(
+                15,
+                before.map(|old| old.order_base.status as u32),
+                Some(self.order_base.status as u32),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_principal_frozen != self.order_base.buy_quote_principal_frozen
+        }) {
+            event.add_u128(
+                16,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_principal_frozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_principal_frozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_fee_reserve_bps != self.order_base.buy_quote_fee_reserve_bps
+        }) {
+            event.add_u64(
+                17,
+                before.map(|old| old.order_base.buy_quote_fee_reserve_bps),
+                Some(self.order_base.buy_quote_fee_reserve_bps),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_fee_reserve_frozen
+                != self.order_base.buy_quote_fee_reserve_frozen
+        }) {
+            event.add_u128(
+                18,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_frozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_fee_reserve_frozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_principal_paid != self.order_base.buy_quote_principal_paid
+        }) {
+            event.add_u128(
+                19,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_principal_paid.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_principal_paid.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_fee_reserve_paid != self.order_base.buy_quote_fee_reserve_paid
+        }) {
+            event.add_u128(
+                20,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_paid.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_fee_reserve_paid.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_principal_unfrozen
+                != self.order_base.buy_quote_principal_unfrozen
+        }) {
+            event.add_u128(
+                21,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_principal_unfrozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_principal_unfrozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.buy_quote_fee_reserve_unfrozen
+                != self.order_base.buy_quote_fee_reserve_unfrozen
+        }) {
+            event.add_u128(
+                22,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.buy_quote_fee_reserve_unfrozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.buy_quote_fee_reserve_unfrozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.sell_quote_fee_paid != self.order_base.sell_quote_fee_paid
+        }) {
+            event.add_u128(
+                23,
+                before
+                    .map(|old| u128::from_le_bytes(old.order_base.sell_quote_fee_paid.serialize())),
+                Some(u128::from_le_bytes(
+                    self.order_base.sell_quote_fee_paid.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.sell_base_principal_frozen != self.order_base.sell_base_principal_frozen
+        }) {
+            event.add_u128(
+                24,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.sell_base_principal_frozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.sell_base_principal_frozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| {
+            old.order_base.sell_base_principal_unfrozen
+                != self.order_base.sell_base_principal_unfrozen
+        }) {
+            event.add_u128(
+                25,
+                before.map(|old| {
+                    u128::from_le_bytes(old.order_base.sell_base_principal_unfrozen.serialize())
+                }),
+                Some(u128::from_le_bytes(
+                    self.order_base.sell_base_principal_unfrozen.serialize(),
+                )),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.cloid != self.order_base.cloid) {
+            event.add_bytes(
+                26,
+                before.and_then(|old| {
+                    old.order_base
+                        .cloid
+                        .as_ref()
+                        .map(|value| value.as_bytes().as_slice())
+                }),
+                self.order_base
+                    .cloid
+                    .as_ref()
+                    .map(|value| value.as_bytes().as_slice()),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.created_at != self.order_base.created_at) {
+            event.add_u64(
+                27,
+                before.map(|old| old.order_base.created_at),
+                Some(self.order_base.created_at),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.updated_at != self.order_base.updated_at) {
+            event.add_u64(
+                28,
+                before.map(|old| old.order_base.updated_at),
+                Some(self.order_base.updated_at),
+            )?;
         }
 
-        event.domain_event_type = 0;
-        event.t = metadata.topic();
-        event.p = metadata.partition();
-        event.lsn = metadata.lsn();
-        event.command_index = metadata.command_index();
-        event.entity_id = Entity::entity_id(self);
-        event.entity_type = <Self as Entity>::entity_type();
-        event.previous_lsn = old_state.lsn();
-        event.previous_command_index = old_state.command_index();
-        event.logical_ts = metadata.logical_ts();
-        event.change_type = EntityChangeType::Updated.as_tag();
-        event.field_changes.clear();
-
-        let before = &old_state.order_base;
-        let after = &self.order_base;
-        push_display_change(
-            &mut event.field_changes,
-            "limit_px",
-            &before.limit_px,
-            &after.limit_px,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "size",
-            &before.size,
-            &after.size,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "orig_size",
-            &before.orig_size,
-            &after.orig_size,
-            0,
-        );
-        push_debug_change(
-            &mut event.field_changes,
-            "status",
-            &before.status,
-            &after.status,
-            0,
-        );
-        push_debug_change(&mut event.field_changes, "tif", &before.tif, &after.tif, 0);
-        push_debug_change(
-            &mut event.field_changes,
-            "cloid",
-            &before.cloid,
-            &after.cloid,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "buy_quote_fee_reserve_paid",
-            &before.buy_quote_fee_reserve_paid,
-            &after.buy_quote_fee_reserve_paid,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "buy_quote_principal_frozen",
-            &before.buy_quote_principal_frozen,
-            &after.buy_quote_principal_frozen,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "buy_quote_principal_paid",
-            &before.buy_quote_principal_paid,
-            &after.buy_quote_principal_paid,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "buy_quote_principal_unfrozen",
-            &before.buy_quote_principal_unfrozen,
-            &after.buy_quote_principal_unfrozen,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "buy_quote_fee_reserve_unfrozen",
-            &before.buy_quote_fee_reserve_unfrozen,
-            &after.buy_quote_fee_reserve_unfrozen,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "sell_quote_fee_paid",
-            &before.sell_quote_fee_paid,
-            &after.sell_quote_fee_paid,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "sell_base_principal_frozen",
-            &before.sell_base_principal_frozen,
-            &after.sell_base_principal_frozen,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "sell_base_principal_unfrozen",
-            &before.sell_base_principal_unfrozen,
-            &after.sell_base_principal_unfrozen,
-            0,
-        );
-        push_display_change(
-            &mut event.field_changes,
-            "updated_at",
-            &before.updated_at,
-            &after.updated_at,
-            1,
-        );
-
-        if event.field_changes.is_empty() {
-            return Err(EntityError::NoChangesDetected);
+        if before.is_none_or(|old| old.order_base.symbol.base != self.order_base.symbol.base) {
+            event.add_u32(
+                29,
+                before.map(|old| old.order_base.symbol.base.index()),
+                Some(self.order_base.symbol.base.index()),
+            )?;
+        }
+        if before.is_none_or(|old| old.order_base.symbol.quote != self.order_base.symbol.quote) {
+            event.add_u32(
+                30,
+                before.map(|old| old.order_base.symbol.quote.index()),
+                Some(self.order_base.symbol.quote.index()),
+            )?;
         }
         Ok(())
     }
-}
-
-struct TruncatedValue {
-    bytes: [u8; 64],
-    len: usize,
-}
-
-impl TruncatedValue {
-    const fn new() -> Self {
-        Self {
-            bytes: [0; 64],
-            len: 0,
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::EntityError> {
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
         }
-    }
-
-    fn as_bytes(&self) -> &[u8] {
-        &self.bytes[..self.len]
-    }
-}
-
-impl Write for TruncatedValue {
-    fn write_str(&mut self, value: &str) -> fmt::Result {
-        let remaining = self.bytes.len().saturating_sub(self.len);
-        let len = remaining.min(value.len());
-        self.bytes[self.len..self.len + len].copy_from_slice(&value.as_bytes()[..len]);
-        self.len += len;
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
         Ok(())
     }
-}
-
-fn push_display_change<T: PartialEq + fmt::Display>(
-    changes: &mut Vec<ReplayFieldChange>,
-    field_name: &str,
-    before: &T,
-    after: &T,
-    field_type: u8,
-) {
-    if before == after {
-        return;
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
-    let mut old_value = TruncatedValue::new();
-    let mut new_value = TruncatedValue::new();
-    let _ = write!(&mut old_value, "{before}");
-    let _ = write!(&mut new_value, "{after}");
-    changes.push(ReplayFieldChange::new(
-        ReplayFieldChange::field_name_from_str(field_name),
-        old_value.as_bytes(),
-        new_value.as_bytes(),
-        field_type,
-    ));
-}
-
-fn push_debug_change<T: PartialEq + fmt::Debug>(
-    changes: &mut Vec<ReplayFieldChange>,
-    field_name: &str,
-    before: &T,
-    after: &T,
-    field_type: u8,
-) {
-    if before == after {
-        return;
-    }
-    let mut old_value = TruncatedValue::new();
-    let mut new_value = TruncatedValue::new();
-    let _ = write!(&mut old_value, "{before:?}");
-    let _ = write!(&mut new_value, "{after:?}");
-    changes.push(ReplayFieldChange::new(
-        ReplayFieldChange::field_name_from_str(field_name),
-        old_value.as_bytes(),
-        new_value.as_bytes(),
-        field_type,
-    ));
 }
 
 impl Entity for SpotOrderV7 {
@@ -847,13 +1072,6 @@ impl Entity for SpotOrderV7 {
     }
     fn aggregate_role() -> common_entity::AggregateRole {
         common_entity::AggregateRole::AggregateRoot
-    }
-    fn replay_field_type(name: &str) -> u8 {
-        if matches!(name, "updated_at" | "version") {
-            1
-        } else {
-            0
-        }
     }
 
     fn owner_id(&self) -> common_entity::PartyId {
@@ -917,21 +1135,21 @@ impl LobOrder for SpotOrderV7 {
             SpotOrderStatus::Pending | SpotOrderStatus::Open | SpotOrderStatus::PartiallyFilled
         ) && self.order_base.size > Decimal::ZERO
     }
+    fn entity_command_index(&self) -> u32 {
+        self.command_index
+    }
     fn from_replay_event(
-        _: &common_entity::ReplayableDomainEvent,
-        _: u64,
+        event: &common_entity::ReplayableDomainEventViewV7,
+        id: u64,
     ) -> Result<Self, lob_repo_v2::LobError> {
-        Err(lob_repo_v2::LobError::Event(
-            "SpotOrderV7 replay construction is not wired".into(),
-        ))
+        Self::from_view(event, None, id).map_err(|e| lob_repo_v2::LobError::Event(e.to_string()))
     }
     fn apply_replay_event(
         self,
-        _: &common_entity::ReplayableDomainEvent,
+        event: &common_entity::ReplayableDomainEventViewV7,
     ) -> Result<Self, lob_repo_v2::LobError> {
-        Err(lob_repo_v2::LobError::Event(
-            "SpotOrderV7 replay update is not wired".into(),
-        ))
+        Self::from_view(event, Some(self), self.order_base.order_id)
+            .map_err(|e| lob_repo_v2::LobError::Event(e.to_string()))
     }
 }
 

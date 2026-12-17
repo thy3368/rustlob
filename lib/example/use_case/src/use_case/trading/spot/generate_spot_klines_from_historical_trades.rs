@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use common_entity::{LogEntry, ReplayableDomainEvent, TrackDiff};
+use common_entity::{LogEntry, ReplayableDomainEventV7};
 use example_core_entity::TradeBase;
 use example_core_entity::account::symbol::Symbol;
 use example_core_entity::spot::SpotTradeV3;
@@ -44,13 +44,15 @@ pub enum GenerateSpotKlinesFromHistoricalTradesError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GenerateSpotKlinesFromHistoricalTradesChanges {
+pub struct GenerateSpotKlinesFromHistoricalTradesChanges<'a> {
     pub created_klines: Vec<SpotKline>,
-    pub events: Vec<ReplayableDomainEvent>,
+    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
-impl common_entity::ReplayableEntityChanged for GenerateSpotKlinesFromHistoricalTradesChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged
+    for GenerateSpotKlinesFromHistoricalTradesChanges<'a>
+{
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.events.iter().collect()
     }
 }
@@ -62,7 +64,7 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
     type Command = GenerateSpotKlinesFromHistoricalTradesCmd;
     type StateGiven = GenerateSpotKlinesFromHistoricalTradesState;
     type Error = GenerateSpotKlinesFromHistoricalTradesError;
-    type StateChanged = GenerateSpotKlinesFromHistoricalTradesChanges;
+    type StateChanged<'a> = GenerateSpotKlinesFromHistoricalTradesChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.party_id.is_empty() {
@@ -109,13 +111,14 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             let mut trades: Vec<_> = state
                 .trades
                 .iter()
@@ -161,7 +164,7 @@ impl common_entity::UseCaseV3Kernel for GenerateSpotKlinesFromHistoricalTradesUs
             }
             let mut events = created_klines
                 .iter()
-                .map(|kline| kline.track_create_event(cmd.metadata()))
+                .map(|kline| kline.create_event(arena, cmd.metadata()))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|_| GenerateSpotKlinesFromHistoricalTradesError::ArithmeticOverflow)?;
             for (index, event) in events.iter_mut().enumerate() {

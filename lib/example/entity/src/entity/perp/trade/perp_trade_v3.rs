@@ -1,7 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, EntityError, EntityMutationModel, FourColorArchetype};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -140,7 +137,16 @@ impl PerpTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for PerpTradeV3 {
+impl common_entity::fsm_v3::FsmKernel for PerpTradeV3 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = PerpTradeV3Event;
     type Error = PerpTradeV3Error;
 
@@ -162,152 +168,207 @@ impl common_entity::fsm_v2::FsmKernel for PerpTradeV3 {
     }
 }
 
-impl TrackDiff for PerpTradeV3 {
-    const MAX_FIELD_CHANGES: usize = 16;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        trade_values(self)
-            .into_iter()
-            .map(|(name, value)| EntityFieldChange::new(name, "", value))
-            .collect()
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        trade_values(self)
-            .into_iter()
-            .zip(trade_values(other))
-            .filter(|((_, before), (_, after))| before != after)
-            .map(|((name, before), (_, after))| EntityFieldChange::new(name, before, after))
-            .collect()
-    }
-    fn track_update_event_from_into(
+impl PerpTradeV3 {
+    pub const FIELD_COUNT: u16 = 21;
+    fn write_fields(
         &self,
-        old: &Self,
-        metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
-    ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        let before = &old.trade_base;
-        let after = &self.trade_base;
-        common_entity::push_replay_display_change(
-            changes,
-            "symbol",
-            &before.symbol.id(),
-            &after.symbol.id(),
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "taker_party",
-            &before.taker_party,
-            &after.taker_party,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "maker_party",
-            &before.maker_party,
-            &after.maker_party,
-            0,
-        );
-        common_entity::push_replay_display_change(changes, "price", &before.price, &after.price, 0);
-        common_entity::push_replay_display_change(changes, "size", &before.size, &after.size, 0);
-        common_entity::push_replay_display_change(
-            changes,
-            "taker_fee",
-            &before.taker_fee,
-            &after.taker_fee,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "maker_fee",
-            &before.maker_fee,
-            &after.maker_fee,
-            0,
-        );
-        common_entity::push_replay_debug_change(changes, "kind", &old.kind, &self.kind, 0);
-        common_entity::push_replay_debug_change(changes, "state", &old.state, &self.state, 0);
-        common_entity::push_replay_display_change(
-            changes,
-            "taker_start_position",
-            &old.taker_start_position,
-            &self.taker_start_position,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "maker_start_position",
-            &old.maker_start_position,
-            &self.maker_start_position,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "taker_closed_pnl",
-            &old.taker_closed_pnl,
-            &self.taker_closed_pnl,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "maker_closed_pnl",
-            &old.maker_closed_pnl,
-            &self.maker_closed_pnl,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "created_at",
-            &before.created_at,
-            &after.created_at,
-            1,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &before.updated_at,
-            &after.updated_at,
-            1,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "version",
-            &before.version,
-            &after.version,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
-    }
-}
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.trade_base.trade_id != self.trade_base.trade_id) {
+            event.add_u64(
+                1,
+                before.map(|old| old.trade_base.trade_id),
+                Some(self.trade_base.trade_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.symbol != self.trade_base.symbol) {
+            event.add_u32(
+                2,
+                before.map(|old| old.trade_base.symbol.id()),
+                Some(self.trade_base.symbol.id()),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.taker_party != self.trade_base.taker_party) {
+            event.add_str(
+                3,
+                before.map(|old| old.trade_base.taker_party.as_str()),
+                Some(self.trade_base.taker_party.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.maker_party != self.trade_base.maker_party) {
+            event.add_str(
+                4,
+                before.map(|old| old.trade_base.maker_party.as_str()),
+                Some(self.trade_base.maker_party.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.taker_order_id != self.trade_base.taker_order_id)
+        {
+            event.add_u64(
+                5,
+                before.map(|old| old.trade_base.taker_order_id),
+                Some(self.trade_base.taker_order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.maker_order_id != self.trade_base.maker_order_id)
+        {
+            event.add_u64(
+                6,
+                before.map(|old| old.trade_base.maker_order_id),
+                Some(self.trade_base.maker_order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.taker_side != self.trade_base.taker_side) {
+            event.add_u32(
+                7,
+                before.map(|old| old.trade_base.taker_side as u32),
+                Some(self.trade_base.taker_side as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.price != self.trade_base.price) {
+            event.add_u128(
+                8,
+                before.map(|old| u128::from_le_bytes(old.trade_base.price.serialize())),
+                Some(u128::from_le_bytes(self.trade_base.price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.size != self.trade_base.size) {
+            event.add_u128(
+                9,
+                before.map(|old| u128::from_le_bytes(old.trade_base.size.serialize())),
+                Some(u128::from_le_bytes(self.trade_base.size.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.taker_fee != self.trade_base.taker_fee) {
+            event.add_u128(
+                10,
+                before.map(|old| u128::from_le_bytes(old.trade_base.taker_fee.serialize())),
+                Some(u128::from_le_bytes(self.trade_base.taker_fee.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.maker_fee != self.trade_base.maker_fee) {
+            event.add_u128(
+                11,
+                before.map(|old| u128::from_le_bytes(old.trade_base.maker_fee.serialize())),
+                Some(u128::from_le_bytes(self.trade_base.maker_fee.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.created_at != self.trade_base.created_at) {
+            event.add_u64(
+                12,
+                before.map(|old| old.trade_base.created_at),
+                Some(self.trade_base.created_at),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.updated_at != self.trade_base.updated_at) {
+            event.add_u64(
+                13,
+                before.map(|old| old.trade_base.updated_at),
+                Some(self.trade_base.updated_at),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_base.version != self.trade_base.version) {
+            event.add_u64(
+                14,
+                before.map(|old| old.trade_base.version),
+                Some(self.trade_base.version),
+            )?;
+        }
+        if before.is_none_or(|old| old.state != self.state) {
+            event.add_u32(
+                15,
+                before.map(|old| old.state as u32),
+                Some(self.state as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.kind != self.kind) {
+            event.add_u32(
+                16,
+                before.map(|old| old.kind as u32),
+                Some(self.kind as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.reference_id != self.reference_id) {
+            event.add_str(
+                17,
+                before.and_then(|old| old.reference_id.as_ref().map(|value| value.as_str())),
+                self.reference_id.as_ref().map(|value| value.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.taker_start_position != self.taker_start_position) {
+            event.add_u128(
+                18,
+                before.map(|old| u128::from_le_bytes(old.taker_start_position.serialize())),
+                Some(u128::from_le_bytes(self.taker_start_position.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.maker_start_position != self.maker_start_position) {
+            event.add_u128(
+                19,
+                before.map(|old| u128::from_le_bytes(old.maker_start_position.serialize())),
+                Some(u128::from_le_bytes(self.maker_start_position.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.taker_closed_pnl != self.taker_closed_pnl) {
+            event.add_u128(
+                20,
+                before.map(|old| u128::from_le_bytes(old.taker_closed_pnl.serialize())),
+                Some(u128::from_le_bytes(self.taker_closed_pnl.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.maker_closed_pnl != self.maker_closed_pnl) {
+            event.add_u128(
+                21,
+                before.map(|old| u128::from_le_bytes(old.maker_closed_pnl.serialize())),
+                Some(u128::from_le_bytes(self.maker_closed_pnl.serialize())),
+            )?;
+        }
 
-fn trade_values(trade: &PerpTradeV3) -> Vec<(&'static str, String)> {
-    let base = &trade.trade_base;
-    vec![
-        ("symbol", base.symbol.id().to_string()),
-        ("taker_party", base.taker_party.to_string()),
-        ("maker_party", base.maker_party.to_string()),
-        ("price", base.price.to_string()),
-        ("size", base.size.to_string()),
-        ("taker_fee", base.taker_fee.to_string()),
-        ("maker_fee", base.maker_fee.to_string()),
-        ("kind", format!("{:?}", trade.kind)),
-        ("state", format!("{:?}", trade.state)),
-        (
-            "taker_start_position",
-            trade.taker_start_position.to_string(),
-        ),
-        (
-            "maker_start_position",
-            trade.maker_start_position.to_string(),
-        ),
-        ("taker_closed_pnl", trade.taker_closed_pnl.to_string()),
-        ("maker_closed_pnl", trade.maker_closed_pnl.to_string()),
-        ("created_at", base.created_at.to_string()),
-        ("updated_at", base.updated_at.to_string()),
-        ("version", base.version.to_string()),
-    ]
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::EntityError> {
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
+    }
 }
 
 impl PerpTradeV3 {
@@ -345,21 +406,6 @@ impl Entity for PerpTradeV3 {
         AggregateRole::AggregateRoot
     }
 
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "price"
-            | "size"
-            | "taker_fee"
-            | "maker_fee"
-            | "taker_start_position"
-            | "maker_start_position"
-            | "taker_closed_pnl"
-            | "maker_closed_pnl"
-            | "version" => 1,
-            _ => 0,
-        }
-    }
-
     fn owner_id(&self) -> common_entity::PartyId {
         self.trade_base.taker_party
     }
@@ -387,4 +433,10 @@ pub struct LiqMarker {
 pub enum LiqMethod {
     Market,
     Backstop, // HLP 的 liquidator vault 接盘
+}
+
+impl From<common_entity::ReplayErrorV7> for PerpTradeV3Error {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
+    }
 }

@@ -10,10 +10,11 @@ type PlaceSpotOrderExecutionError<SourceError, SinkError> =
     ExecutionErrorV3<PlaceSpotOrderPipelineV2Error, SourceError, SinkError>;
 
 /// 使用共享运行时执行 Place Spot Order V3，分别从 source 读取并向 sink replay。
-pub fn execute_place_spot_order_v3_with_outbound<S, K>(
+pub fn execute_place_spot_order_v3_with_outbound<'a, S, K>(
+    arena: &'a common_entity::Bump,
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     source: &S,
-    state_changed: &mut PlaceSpotOrderPipelineV2Changes,
+    state_changed: &mut PlaceSpotOrderPipelineV2Changes<'a>,
     sink: &mut K,
 ) -> Result<(), PlaceSpotOrderExecutionError<S::Error, K::Error>>
 where
@@ -21,6 +22,7 @@ where
     K: StateSinkV3<PlaceSpotOrderPipelineV2UseCase>,
 {
     execute_use_case_v3(
+        arena,
         &PlaceSpotOrderPipelineV2UseCase,
         command,
         source,
@@ -30,10 +32,11 @@ where
 }
 
 /// 在 build-block 投影上直接执行完整现货下单 pipeline。
-pub fn execute_place_spot_order_v3(
+pub fn execute_place_spot_order_v3<'a>(
+    arena: &'a common_entity::Bump,
     command: &LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     source: &State4BuildBlock,
-    state_changed: &mut PlaceSpotOrderPipelineV2Changes,
+    state_changed: &mut PlaceSpotOrderPipelineV2Changes<'a>,
     sink: &mut State4BuildBlock,
 ) -> Result<
     (),
@@ -42,5 +45,5 @@ pub fn execute_place_spot_order_v3(
         <State4BuildBlock as StateSinkV3<PlaceSpotOrderPipelineV2UseCase>>::Error,
     >,
 > {
-    execute_place_spot_order_v3_with_outbound(command, source, state_changed, sink)
+    execute_place_spot_order_v3_with_outbound(arena, command, source, state_changed, sink)
 }

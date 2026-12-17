@@ -1,4 +1,4 @@
-use common_entity::{AggregateRole, Entity, EntityFieldChange, FourColorArchetype, TrackDiff};
+use common_entity::{AggregateRole, Entity, FourColorArchetype};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -124,89 +124,96 @@ impl ScheduledCancel {
     }
 }
 
-impl TrackDiff for ScheduledCancel {
-    const MAX_FIELD_CHANGES: usize = 4;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("party_id", "", self.party_id.to_string()),
-            EntityFieldChange::new("cancel_at_ms", "", optional_ms(self.cancel_at_ms)),
-            EntityFieldChange::new("trigger_day_utc", "", optional_ms(self.trigger_day_utc)),
-            EntityFieldChange::new("trigger_count", "", self.trigger_count.to_string()),
-            EntityFieldChange::new("updated_at_ms", "", self.updated_at_ms.to_string()),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        [
-            (
-                "cancel_at_ms",
-                optional_ms(self.cancel_at_ms),
-                optional_ms(other.cancel_at_ms),
-            ),
-            (
-                "trigger_day_utc",
-                optional_ms(self.trigger_day_utc),
-                optional_ms(other.trigger_day_utc),
-            ),
-            (
-                "trigger_count",
-                self.trigger_count.to_string(),
-                other.trigger_count.to_string(),
-            ),
-            (
-                "updated_at_ms",
-                self.updated_at_ms.to_string(),
-                other.updated_at_ms.to_string(),
-            ),
-        ]
-        .into_iter()
-        .filter(|(_, before, after)| before != after)
-        .map(|(name, before, after)| EntityFieldChange::new(name, before, after))
-        .collect()
-    }
-    fn track_update_event_from_into(
+impl ScheduledCancel {
+    pub const FIELD_COUNT: u16 = 6;
+    fn write_fields(
         &self,
-        old: &Self,
-        metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
-    ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_debug_change(
-            changes,
-            "cancel_at_ms",
-            &old.cancel_at_ms,
-            &self.cancel_at_ms,
-            0,
-        );
-        common_entity::push_replay_debug_change(
-            changes,
-            "trigger_day_utc",
-            &old.trigger_day_utc,
-            &self.trigger_day_utc,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "trigger_count",
-            &old.trigger_count,
-            &self.trigger_count,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at_ms",
-            &old.updated_at_ms,
-            &self.updated_at_ms,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
-    }
-}
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.party_id != self.party_id) {
+            event.add_str(
+                1,
+                before.map(|old| old.party_id.as_str()),
+                Some(self.party_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.cancel_at_ms != self.cancel_at_ms) {
+            event.add_u64(
+                2,
+                before.and_then(|old| old.cancel_at_ms),
+                self.cancel_at_ms,
+            )?;
+        }
+        if before.is_none_or(|old| old.trigger_day_utc != self.trigger_day_utc) {
+            event.add_u64(
+                3,
+                before.and_then(|old| old.trigger_day_utc),
+                self.trigger_day_utc,
+            )?;
+        }
+        if before.is_none_or(|old| old.trigger_count != self.trigger_count) {
+            event.add_u32(
+                4,
+                before.map(|old| old.trigger_count as u32),
+                Some(self.trigger_count as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.version != self.version) {
+            event.add_u64(5, before.map(|old| old.version), Some(self.version))?;
+        }
+        if before.is_none_or(|old| old.updated_at_ms != self.updated_at_ms) {
+            event.add_u64(
+                6,
+                before.map(|old| old.updated_at_ms),
+                Some(self.updated_at_ms),
+            )?;
+        }
 
-fn optional_ms(value: Option<u64>) -> String {
-    value.map_or_else(String::new, |value| value.to_string())
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::EntityError> {
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
+    }
 }
 
 impl ScheduledCancel {
@@ -246,17 +253,6 @@ impl Entity for ScheduledCancel {
 
     fn lsn(&self) -> u64 {
         self.version
-    }
-
-    fn replay_field_type(field_name: &str) -> u8 {
-        if matches!(
-            field_name,
-            "cancel_at_ms" | "trigger_day_utc" | "trigger_count" | "updated_at_ms"
-        ) {
-            1
-        } else {
-            0
-        }
     }
 
     fn created_at(&self) -> u64 {

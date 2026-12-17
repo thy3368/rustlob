@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotOrderV7, SpotOrderV7Command};
 use example_core_entity::{
@@ -35,26 +35,27 @@ pub trait DueScheduledCancelSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TriggerScheduledCancelChanges {
-    pub changed_schedule: UpdatedEntityEvents<ScheduledCancel>,
-    pub canceled_spot_orders: Vec<UpdatedEntityEvents<SpotOrderV7>>,
-    pub changed_spot_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
-    pub canceled_perp_orders: Vec<UpdatedEntityEvents<PerpOrderV3>>,
+pub struct TriggerScheduledCancelChanges<'a> {
+    pub changed_schedule: UpdatedEntityEvents<'a, ScheduledCancel>,
+    pub canceled_spot_orders: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
+    pub changed_spot_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
+    pub canceled_perp_orders: Vec<UpdatedEntityEvents<'a, PerpOrderV3>>,
     pub trigger_count_today: u8,
-    events: Vec<ReplayableDomainEvent>,
+    events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
-impl TriggerScheduledCancelChanges {
+impl<'a> TriggerScheduledCancelChanges<'a> {
     /// 在计算窗口外准备可复用的结果容器。
-    pub fn preallocated(state: &TriggerScheduledCancelState) -> Self {
-        let mut schedule_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        schedule_event
-            .field_changes
-            .reserve(ScheduledCancel::MAX_FIELD_CHANGES);
+    pub fn preallocated(
+        arena: &'a common_entity::Bump,
+        state: &TriggerScheduledCancelState,
+    ) -> Self {
+        let mut schedule_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, ScheduledCancel::FIELD_COUNT);
         Self {
             changed_schedule: UpdatedEntityEvents::from_event_slots(
                 state.scheduled_cancel.clone(),
-                vec![schedule_event],
+                [schedule_event],
             ),
             canceled_spot_orders: Vec::with_capacity(state.spot_orders.len()),
             changed_spot_balances: Vec::with_capacity(state.spot_balances.len()),
@@ -67,8 +68,8 @@ impl TriggerScheduledCancelChanges {
     }
 }
 
-impl common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for TriggerScheduledCancelChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.events.iter().collect()
     }
 }
@@ -108,7 +109,7 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
     type Command = TriggerScheduledCancelCmd;
     type StateGiven = TriggerScheduledCancelState;
     type Error = TriggerScheduledCancelError;
-    type StateChanged = TriggerScheduledCancelChanges;
+    type StateChanged<'a> = TriggerScheduledCancelChanges<'a>;
 
     fn validate_state_given_unchecked(
         &self,
@@ -141,13 +142,14 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             let schedule_before = state.scheduled_cancel.clone();
             let mut schedule_after = schedule_before.clone();
             let trigger_count_today = schedule_after.trigger(cmd.now_ms)?;
@@ -164,7 +166,7 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                     common_entity::PartyId::default(),
                     SpotOrderV7Command::Cancel,
                 );
-                let after = crate::support::transition_fsm(before, command)?;
+                let (after, event) = crate::support::transition_fsm(arena, before, command)?;
                 let release = after.terminal_unfreeze_delta(before)?;
                 let coin_idx = u64::from(release.currency().index());
                 let mut matching = balances_after.iter_mut().filter(|balance| {
@@ -176,17 +178,17 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                 if matching.next().is_some() {
                     return Err(TriggerScheduledCancelError::AmbiguousSpotBalance);
                 }
-                *balance = transition_balance(
+                (*balance, _) = transition_balance(
+                    arena,
+                    cmd,
                     &*balance,
-                    cmd.lsn(),
-                    cmd.logical_ts(),
                     BalanceV2Command::UnfreezeAndPay {
                         unfreeze_amount: release.amount(),
                         payment_amount: Decimal::ZERO,
                     },
                 )?;
-                let event = after.track_update_event_from(before, cmd.metadata())?;
-                canceled_spot_orders.push(UpdatedEntityEvents::new(after, vec![event]));
+
+                canceled_spot_orders.push(UpdatedEntityEvents::new(after, [event]));
             }
 
             let changed_spot_balances: Vec<UpdatedEntityEvents<BalanceV2>> = state
@@ -196,8 +198,9 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                 .zip(balances_after)
                 .filter(|(before, after)| before != after)
                 .map(|(before, after)| {
-                    let event = after.track_update_event_from(&before, cmd.metadata())?;
-                    Ok(UpdatedEntityEvents::new(after, vec![event]))
+                    let event = after.update_event(arena, &before, cmd.metadata())?;
+
+                    Ok(UpdatedEntityEvents::new(after, [event]))
                 })
                 .collect::<Result<_, EntityError>>()?;
 
@@ -217,13 +220,14 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                         lsn: cmd.lsn(),
                     },
                 );
-                let after = crate::support::transition_fsm(before, command)?;
-                let event = after.track_update_event_from(before, cmd.metadata())?;
-                canceled_perp_orders.push(UpdatedEntityEvents::new(after, vec![event]));
+                let (after, event) = crate::support::transition_fsm(arena, before, command)?;
+
+                canceled_perp_orders.push(UpdatedEntityEvents::new(after, [event]));
             }
 
-            let schedule_event =
-                schedule_after.track_update_event_from(&schedule_before, cmd.metadata())?;
+            let mut schedule_event =
+                schedule_after.update_event(arena, &schedule_before, cmd.metadata())?;
+            schedule_event.command_index = 0;
             let mut events = vec![schedule_event.clone()];
             for change in &canceled_spot_orders {
                 events.extend(change.events().iter().cloned());
@@ -238,8 +242,7 @@ impl common_entity::UseCaseV3Kernel for TriggerScheduledCancelUseCase {
                 event.command_index = u32::try_from(index)
                     .map_err(|_| TriggerScheduledCancelError::CommandIndexOverflow)?;
             }
-            let changed_schedule =
-                UpdatedEntityEvents::new(schedule_after, vec![events[0].clone()]);
+            let changed_schedule = UpdatedEntityEvents::new(schedule_after, [schedule_event]);
             let changed = TriggerScheduledCancelChanges {
                 changed_schedule,
                 canceled_spot_orders,

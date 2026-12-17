@@ -230,7 +230,7 @@ impl PendingBroker {
             request_id,
             request_id,
             request_id,
-            USER_ID.to_owned(),
+            common_entity::PartyId::new(USER_ID).expect("valid static party id"),
             command,
         );
         let brokered = BrokeredCommand { request_id, entry };
@@ -297,8 +297,10 @@ impl SpotConsensusApp {
             if state_get(&key).is_some() {
                 continue;
             }
-            let execution = build_block_spot_v3(std::slice::from_ref(&brokered.entry), &mut state)
-                .map_err(|error| error.to_string())?;
+            let arena = common_entity::Bump::new();
+            let execution =
+                build_block_spot_v3(&arena, std::slice::from_ref(&brokered.entry), &mut state)
+                    .map_err(|error| error.to_string())?;
             let result = project_result(brokered.request_id, &execution.command_results[0]);
             updates.insert(
                 key,
@@ -786,9 +788,13 @@ mod tests {
         let mut broker = PendingBroker::default();
         let place = broker.enqueue(place_command()).unwrap();
         let rejected = broker.enqueue(cancel_command("missing")).unwrap();
-        let execution =
-            build_block_spot_v3(&[place.entry.clone(), rejected.entry.clone()], &mut state)
-                .unwrap();
+        let arena = common_entity::Bump::new();
+        let execution = build_block_spot_v3(
+            &arena,
+            &[place.entry.clone(), rejected.entry.clone()],
+            &mut state,
+        )
+        .unwrap();
 
         let applied = project_result(1, &execution.command_results[0]);
         let rejected = project_result(2, &execution.command_results[1]);

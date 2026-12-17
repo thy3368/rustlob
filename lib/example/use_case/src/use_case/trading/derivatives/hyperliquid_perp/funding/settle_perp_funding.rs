@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use common_entity::{EntityError, LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
+use common_entity::{EntityError, LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -59,15 +59,15 @@ pub enum SettleHyperliquidPerpFundingError {
 pub struct SettleHyperliquidPerpFundingUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettleHyperliquidPerpFundingChanges {
+pub struct SettleHyperliquidPerpFundingChanges<'a> {
     pub created_fundings: Vec<UserFunding>,
-    pub changed_positions: Vec<UpdatedEntityEvents<PerpPositionV3>>,
-    pub changed_margin_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
-    pub events: Vec<ReplayableDomainEvent>,
+    pub changed_positions: Vec<UpdatedEntityEvents<'a, PerpPositionV3>>,
+    pub changed_margin_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
+    pub events: Vec<ReplayableDomainEventV7<&'a common_entity::Bump>>,
 }
 
-impl common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for SettleHyperliquidPerpFundingChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.events.iter().collect()
     }
 }
@@ -76,7 +76,7 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
     type Command = SettleHyperliquidPerpFundingCmd;
     type StateGiven = SettleHyperliquidPerpFundingState;
     type Error = SettleHyperliquidPerpFundingError;
-    type StateChanged = SettleHyperliquidPerpFundingChanges;
+    type StateChanged<'a> = SettleHyperliquidPerpFundingChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.funding_batch_id == 0 {
@@ -122,6 +122,7 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
         }
         let fundings = self.generate_fundings(cmd, state)?;
         settle_user_funding_batch(
+            &common_entity::Bump::new(),
             &fundings,
             &state.positions,
             &state.margin_balances,
@@ -131,15 +132,17 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let mut changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let mut changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             let fundings = self.generate_fundings(cmd, state)?;
             let output = settle_user_funding_batch(
+                arena,
                 &fundings,
                 &state.positions,
                 &state.margin_balances,
@@ -157,7 +160,7 @@ impl common_entity::UseCaseV3Kernel for SettleHyperliquidPerpFundingUseCase {
                     + output.changed_balances.len(),
             );
             for funding in &created_fundings {
-                events.push(funding.track_create_event(cmd.metadata())?);
+                events.push(funding.create_event(arena, cmd.metadata())?);
             }
             for change in &output.changed_positions {
                 events.extend(change.events().iter().cloned());

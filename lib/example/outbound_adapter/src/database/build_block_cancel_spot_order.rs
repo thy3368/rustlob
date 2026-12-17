@@ -1,7 +1,5 @@
 use base_types_v2::Symbol;
-use common_entity::{
-    Entity, EntityVersion, LogEntry, ReplayableDomainEvent, StateSinkV3, StateSourceV3,
-};
+use common_entity::{Entity, EntityVersion, LogEntry, StateSinkV3, StateSourceV3};
 use example_core_entity::common::identifiers::OrderId;
 use example_core_entity::{OrderSide, SpotOrderV7};
 use example_core_use_case::CancelSpotOrderFsmV3Changes;
@@ -95,7 +93,9 @@ pub enum CancelSpotOrderBuildBlockSinkError {
     Lob(String),
 }
 
-fn previous_order_version(event: &ReplayableDomainEvent) -> EntityVersion {
+fn previous_order_version(
+    event: &common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+) -> EntityVersion {
     EntityVersion {
         lsn: event.previous_lsn,
         command_index: event.previous_command_index,
@@ -223,7 +223,7 @@ impl State4BuildBlock {
 
 #[cfg(test)]
 mod tests {
-    use common_entity::{LogEntryMetadata, TrackDiff, UpdatedEntityEvents};
+    use common_entity::{LogEntryMetadata, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::entity::common::common_order::OrderBase;
     use example_core_entity::{PartyId, SpotOrderStatus};
@@ -268,10 +268,11 @@ mod tests {
             user_symbol_trades: Default::default(),
         };
         let metadata = LogEntryMetadata::new_at(0, 0, 11, 0, 30, 1, owner);
-        let mut event = after.track_update_event_from(&before, &metadata).unwrap();
+        let arena = common_entity::Bump::new();
+        let mut event = after.update_event(&arena, &before, &metadata).unwrap();
         event.domain_event_type = 7;
         let changes = |event| CancelSpotOrderFsmV3Changes {
-            order: UpdatedEntityEvents::new(after, vec![event]),
+            order: UpdatedEntityEvents::new(after, [event]),
             balance: None,
         };
         let mut stale = event.clone();

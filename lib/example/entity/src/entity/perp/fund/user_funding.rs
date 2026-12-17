@@ -1,6 +1,6 @@
 use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel,
-    FinancialClassification, FourColorArchetype, TrackDiff,
+    AggregateRole, Entity, EntityError, EntityMutationModel, FinancialClassification,
+    FourColorArchetype,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -209,7 +209,16 @@ impl UserFunding {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for UserFunding {
+impl common_entity::fsm_v3::FsmKernel for UserFunding {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = UserFundingEvent;
     type Error = UserFundingError;
 
@@ -231,109 +240,110 @@ impl common_entity::fsm_v2::FsmKernel for UserFunding {
     }
 }
 
-impl TrackDiff for UserFunding {
-    const MAX_FIELD_CHANGES: usize = 5;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("funding_id", "", self.funding_id.to_string()),
-            EntityFieldChange::new("party_id", "", self.party_id.to_string()),
-            EntityFieldChange::new("coin", "", self.coin.code()),
-            EntityFieldChange::new("usdc", "", self.usdc.to_string()),
-            EntityFieldChange::new("szi", "", self.szi.to_string()),
-            EntityFieldChange::new("funding_rate", "", self.funding_rate.to_string()),
-            EntityFieldChange::new(
-                "n_samples",
-                "",
-                self.n_samples
-                    .map(|value| value.to_string())
-                    .unwrap_or_default(),
-            ),
-            EntityFieldChange::new("state", "", self.state.as_str()),
-            EntityFieldChange::new("version", "", self.version.to_string()),
-            EntityFieldChange::new("created_at", "", self.created_at.to_string()),
-            EntityFieldChange::new("updated_at", "", self.updated_at.to_string()),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let fields = [
-            (
-                "party_id",
-                self.party_id.to_string(),
-                other.party_id.to_string(),
-            ),
-            (
-                "state",
-                self.state.as_str().to_owned(),
-                other.state.as_str().to_owned(),
-            ),
-            (
-                "version",
-                self.version.to_string(),
-                other.version.to_string(),
-            ),
-            (
-                "created_at",
-                self.created_at.to_string(),
-                other.created_at.to_string(),
-            ),
-            (
-                "updated_at",
-                self.updated_at.to_string(),
-                other.updated_at.to_string(),
-            ),
-        ];
-        fields
-            .into_iter()
-            .filter(|(_, a, b)| a != b)
-            .map(|(n, a, b)| EntityFieldChange::new(n, a, b))
-            .collect()
-    }
-    fn track_update_event_from_into(
+impl UserFunding {
+    pub const FIELD_COUNT: u16 = 11;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.funding_id != self.funding_id) {
+            event.add_u64(1, before.map(|old| old.funding_id), Some(self.funding_id))?;
+        }
+        if before.is_none_or(|old| old.party_id != self.party_id) {
+            event.add_str(
+                2,
+                before.map(|old| old.party_id.as_str()),
+                Some(self.party_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.coin != self.coin) {
+            event.add_u32(3, before.map(|old| old.coin.id()), Some(self.coin.id()))?;
+        }
+        if before.is_none_or(|old| old.usdc != self.usdc) {
+            event.add_u128(
+                4,
+                before.map(|old| u128::from_le_bytes(old.usdc.serialize())),
+                Some(u128::from_le_bytes(self.usdc.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.szi != self.szi) {
+            event.add_u128(
+                5,
+                before.map(|old| u128::from_le_bytes(old.szi.serialize())),
+                Some(u128::from_le_bytes(self.szi.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.funding_rate != self.funding_rate) {
+            event.add_u128(
+                6,
+                before.map(|old| u128::from_le_bytes(old.funding_rate.serialize())),
+                Some(u128::from_le_bytes(self.funding_rate.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.n_samples != self.n_samples) {
+            event.add_u32(7, before.and_then(|old| old.n_samples), self.n_samples)?;
+        }
+        if before.is_none_or(|old| old.state != self.state) {
+            event.add_u32(
+                8,
+                before.map(|old| old.state as u32),
+                Some(self.state as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.version != self.version) {
+            event.add_u64(9, before.map(|old| old.version), Some(self.version))?;
+        }
+        if before.is_none_or(|old| old.created_at != self.created_at) {
+            event.add_u64(10, before.map(|old| old.created_at), Some(self.created_at))?;
+        }
+        if before.is_none_or(|old| old.updated_at != self.updated_at) {
+            event.add_u64(11, before.map(|old| old.updated_at), Some(self.updated_at))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_display_change(
-            changes,
-            "party_id",
-            &old.party_id,
-            &self.party_id,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "state",
-            &old.state.as_str(),
-            &self.state.as_str(),
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "version",
-            &old.version,
-            &self.version,
-            1,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "created_at",
-            &old.created_at,
-            &self.created_at,
-            1,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &old.updated_at,
-            &self.updated_at,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -379,14 +389,6 @@ impl Entity for UserFunding {
         FinancialClassification::BusinessVoucher
     }
 
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "funding_id" | "party_id" | "usdc" | "szi" | "funding_rate" | "n_samples" | "state"
-            | "version" | "created_at" | "updated_at" => 1,
-            _ => 0,
-        }
-    }
-
     fn owner_id(&self) -> common_entity::PartyId {
         self.party_id
     }
@@ -401,5 +403,11 @@ impl Entity for UserFunding {
 
     fn updated_at(&self) -> u64 {
         todo!()
+    }
+}
+
+impl From<common_entity::ReplayErrorV7> for UserFundingError {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
     }
 }

@@ -1,7 +1,5 @@
 use base_types_v2::Symbol;
-use common_entity::{
-    Entity, EntityFieldChange, EntityMutationModel, FourColorArchetype, TrackDiff,
-};
+use common_entity::{Entity, EntityMutationModel, FourColorArchetype};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -74,36 +72,143 @@ impl SpotKline {
     }
 }
 
-impl TrackDiff for SpotKline {
-    const MAX_FIELD_CHANGES: usize = 0;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("symbol", "", self.symbol.id().to_string()),
-            EntityFieldChange::new("interval_ns", "", self.interval_ns.to_string()),
-            EntityFieldChange::new("open_time_ns", "", self.open_time_ns.to_string()),
-            EntityFieldChange::new("close_time_ns", "", self.close_time_ns.to_string()),
-            EntityFieldChange::new("open_price", "", self.open_price.to_string()),
-            EntityFieldChange::new("high_price", "", self.high_price.to_string()),
-            EntityFieldChange::new("low_price", "", self.low_price.to_string()),
-            EntityFieldChange::new("close_price", "", self.close_price.to_string()),
-            EntityFieldChange::new("volume_base", "", self.volume_base.to_string()),
-            EntityFieldChange::new("volume_quote", "", self.volume_quote.to_string()),
-            EntityFieldChange::new("trade_count", "", self.trade_count.to_string()),
-            EntityFieldChange::new("first_trade_id", "", self.first_trade_id.to_string()),
-            EntityFieldChange::new("last_trade_id", "", self.last_trade_id.to_string()),
-        ]
-    }
-    fn diff(&self, _other: &Self) -> Vec<EntityFieldChange> {
-        Vec::new()
-    }
-    fn track_update_event_from_into(
+impl SpotKline {
+    pub const FIELD_COUNT: u16 = 14;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.id != self.id) {
+            event.add_u64(1, before.map(|old| old.id), Some(self.id))?;
+        }
+        if before.is_none_or(|old| old.symbol != self.symbol) {
+            event.add_u32(2, before.map(|old| old.symbol.id()), Some(self.symbol.id()))?;
+        }
+        if before.is_none_or(|old| old.interval_ns != self.interval_ns) {
+            event.add_u64(3, before.map(|old| old.interval_ns), Some(self.interval_ns))?;
+        }
+        if before.is_none_or(|old| old.open_time_ns != self.open_time_ns) {
+            event.add_u64(
+                4,
+                before.map(|old| old.open_time_ns),
+                Some(self.open_time_ns),
+            )?;
+        }
+        if before.is_none_or(|old| old.close_time_ns != self.close_time_ns) {
+            event.add_u64(
+                5,
+                before.map(|old| old.close_time_ns),
+                Some(self.close_time_ns),
+            )?;
+        }
+        if before.is_none_or(|old| old.open_price != self.open_price) {
+            event.add_u128(
+                6,
+                before.map(|old| u128::from_le_bytes(old.open_price.serialize())),
+                Some(u128::from_le_bytes(self.open_price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.high_price != self.high_price) {
+            event.add_u128(
+                7,
+                before.map(|old| u128::from_le_bytes(old.high_price.serialize())),
+                Some(u128::from_le_bytes(self.high_price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.low_price != self.low_price) {
+            event.add_u128(
+                8,
+                before.map(|old| u128::from_le_bytes(old.low_price.serialize())),
+                Some(u128::from_le_bytes(self.low_price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.close_price != self.close_price) {
+            event.add_u128(
+                9,
+                before.map(|old| u128::from_le_bytes(old.close_price.serialize())),
+                Some(u128::from_le_bytes(self.close_price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.volume_base != self.volume_base) {
+            event.add_u128(
+                10,
+                before.map(|old| u128::from_le_bytes(old.volume_base.serialize())),
+                Some(u128::from_le_bytes(self.volume_base.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.volume_quote != self.volume_quote) {
+            event.add_u128(
+                11,
+                before.map(|old| u128::from_le_bytes(old.volume_quote.serialize())),
+                Some(u128::from_le_bytes(self.volume_quote.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.trade_count != self.trade_count) {
+            event.add_u64(
+                12,
+                before.map(|old| old.trade_count),
+                Some(self.trade_count),
+            )?;
+        }
+        if before.is_none_or(|old| old.first_trade_id != self.first_trade_id) {
+            event.add_u64(
+                13,
+                before.map(|old| old.first_trade_id),
+                Some(self.first_trade_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.last_trade_id != self.last_trade_id) {
+            event.add_u64(
+                14,
+                before.map(|old| old.last_trade_id),
+                Some(self.last_trade_id),
+            )?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::project_update_event_from_diff(self, old, metadata, event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -125,13 +230,6 @@ impl Entity for SpotKline {
     }
     fn lsn(&self) -> u64 {
         1
-    }
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "symbol" | "interval_ns" | "open_time_ns" | "close_time_ns" | "trade_count"
-            | "first_trade_id" | "last_trade_id" => 1,
-            _ => 0,
-        }
     }
 
     fn owner_id(&self) -> common_entity::PartyId {
@@ -189,25 +287,15 @@ mod tests {
         assert_eq!(kline.partition(), 10_001_u32 as u8);
         let metadata =
             common_entity::LogEntryMetadata::new(0, 0, 1, 1, 0, common_entity::PartyId::default());
-        let event = kline.track_create_event(&metadata).expect("create event");
-        assert!(
-            event
-                .field_changes
-                .iter()
-                .any(
-                    |change| change.field_name_as_str().ok() == Some("volume_quote")
-                        && change.new_value_bytes() == b"520.25"
-                )
+        let arena = common_entity::Bump::new();
+        let event = kline.create_event(&arena, &metadata).unwrap();
+        let encoded = event.encode().unwrap();
+        let view = common_entity::ReplayableDomainEventV7::view(&encoded).unwrap();
+        assert_eq!(
+            Decimal::deserialize(view.required_u128_field(11).unwrap().to_le_bytes()),
+            kline.volume_quote
         );
-        assert!(
-            event
-                .field_changes
-                .iter()
-                .any(
-                    |change| change.field_name_as_str().ok() == Some("open_time_ns")
-                        && change.new_value_bytes() == b"120"
-                )
-        );
+        assert_eq!(view.required_u64_field(4).unwrap(), 120);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use common_entity::{
-    CreatedEntityEvent, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff,
+    CreatedEntityEvent, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
     UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
@@ -53,14 +53,14 @@ pub enum MatchHyperliquidPerpOrderError {
 pub struct MatchHyperliquidPerpOrderUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MatchHyperliquidPerpOrderChanges {
-    pub created_trades: Vec<CreatedEntityEvent<PerpTradeV3>>,
-    pub updated_maker_orders: Vec<UpdatedEntityEvents<PerpOrderV3>>,
-    pub updated_taker_order: UpdatedEntityEvents<PerpOrderV3>,
+pub struct MatchHyperliquidPerpOrderChanges<'a> {
+    pub created_trades: Vec<CreatedEntityEvent<'a, PerpTradeV3>>,
+    pub updated_maker_orders: Vec<UpdatedEntityEvents<'a, PerpOrderV3>>,
+    pub updated_taker_order: UpdatedEntityEvents<'a, PerpOrderV3>,
 }
 
-impl common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for MatchHyperliquidPerpOrderChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let mut events =
             Vec::with_capacity(self.created_trades.len() + self.updated_maker_orders.len() + 1);
         for (trade, maker) in self.created_trades.iter().zip(&self.updated_maker_orders) {
@@ -76,7 +76,7 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
     type Command = MatchHyperliquidPerpOrderCmd;
     type StateGiven = MatchHyperliquidPerpOrderState;
     type Error = MatchHyperliquidPerpOrderError;
-    type StateChanged = MatchHyperliquidPerpOrderChanges;
+    type StateChanged<'a> = MatchHyperliquidPerpOrderChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.taker_order_id == 0 || cmd.match_id == 0 {
@@ -100,13 +100,14 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             let taker_before = state.taker_order.clone();
             let input = MatchPerpOrderV3Input {
                 match_id: cmd.match_id,
@@ -126,7 +127,8 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                     lsn: cmd.lsn(),
                 },
             );
-            let taker_after = crate::support::transition_fsm(&taker_before, command)?;
+            let (taker_after, mut taker_event) =
+                crate::support::transition_fsm(arena, &taker_before, command)?;
             let (_, maker_orders_after, trades_after) = outcome.into_parts();
             let changed_maker_orders = state
                 .maker_orders
@@ -157,19 +159,17 @@ impl common_entity::UseCaseV3Kernel for MatchHyperliquidPerpOrderUseCase {
                     .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
                 let trade_metadata = LogEntrySequencer::derive_at(cmd, trade_index, ());
                 let maker_metadata = LogEntrySequencer::derive_at(cmd, maker_index, ());
-                let trade_event = trade.track_create_event(trade_metadata.metadata())?;
+                let trade_event = trade.create_event(arena, trade_metadata.metadata())?;
                 let maker_event =
-                    maker_after.track_update_event_from(maker_before, maker_metadata.metadata())?;
+                    maker_after.update_event(arena, maker_before, maker_metadata.metadata())?;
                 created_trades.push(CreatedEntityEvent::new(trade, trade_event));
-                updated_maker_orders.push(UpdatedEntityEvents::new(maker_after, vec![maker_event]));
+                updated_maker_orders.push(UpdatedEntityEvents::new(maker_after, [maker_event]));
             }
             let taker_index = matched_pair_count
                 .checked_mul(2)
                 .ok_or(MatchHyperliquidPerpOrderError::ArithmeticOverflow)?;
-            let taker_metadata = LogEntrySequencer::derive_at(cmd, taker_index, ());
-            let taker_event =
-                taker_after.track_update_event_from(&taker_before, taker_metadata.metadata())?;
-            let updated_taker_order = UpdatedEntityEvents::new(taker_after, vec![taker_event]);
+            taker_event.command_index = taker_index;
+            let updated_taker_order = UpdatedEntityEvents::new(taker_after, [taker_event]);
             Ok(MatchHyperliquidPerpOrderChanges {
                 created_trades,
                 updated_maker_orders,
@@ -225,6 +225,7 @@ mod tests {
 
     #[test]
     fn multiple_makers_keep_trade_ownership_and_replay_in_match_order() {
+        let arena = &common_entity::Bump::new();
         // Rule: 每个成交唯一持有其创建事件，回放按 trade/maker 配对，最后更新 taker。
         // Given: 一个买方 taker 依次吃掉两个卖方 maker。
         let command = LogEntrySequencer::from_metadata_with_topic_at(
@@ -275,12 +276,18 @@ mod tests {
         let mut changes = MatchHyperliquidPerpOrderChanges {
             created_trades: Vec::new(),
             updated_maker_orders: Vec::new(),
-            updated_taker_order: UpdatedEntityEvents::new(state.taker_order.clone(), Vec::new()),
+            updated_taker_order: UpdatedEntityEvents::from_event_slots(
+                state.taker_order.clone(),
+                [common_entity::ReplayableDomainEventV7::slot(
+                    arena,
+                    PerpOrderV3::FIELD_COUNT,
+                )],
+            ),
         };
 
         // When: 撮合 use case 计算本次唯一 after truth。
         MatchHyperliquidPerpOrderUseCase
-            .compute_state_changed(&command, &state, &mut changes)
+            .compute_state_changed(arena, &command, &state, &mut changes)
             .unwrap();
 
         // Then: trade after truth 与 create event 同属一个容器，maker/taker 业务结果不变。

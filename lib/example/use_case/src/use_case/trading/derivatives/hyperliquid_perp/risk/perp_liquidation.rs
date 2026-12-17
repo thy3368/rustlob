@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use common_entity::{LogEntry, ReplayableDomainEvent};
+use common_entity::{LogEntry, ReplayableDomainEventV7};
 use example_core_entity::clearinghouse::perp_clearinghouse_state_v3::PerpClearinghouseStateV3;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -22,7 +22,7 @@ pub struct LiquidationCmd {
 /// 强平又分 1，下强平单，其它动作
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PlaceOnlySpotOrderV3AfterChanges {
+pub enum PlaceOnlySpotOrderV3AfterChanges<'a> {
     NoAction,
     Backstop {
         liquidation_id: String,
@@ -32,12 +32,12 @@ pub enum PlaceOnlySpotOrderV3AfterChanges {
     },
     Orders {
         liquidation_id: String,
-        orders: Vec<PlaceHyperliquidPerpOrderChanges>,
+        orders: Vec<PlaceHyperliquidPerpOrderChanges<'a>>,
     },
 }
 
-impl common_entity::ReplayableEntityChanged for PlaceOnlySpotOrderV3AfterChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for PlaceOnlySpotOrderV3AfterChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         match self {
             Self::Orders { orders, .. } => orders
                 .iter()
@@ -63,15 +63,16 @@ impl common_entity::UseCaseV3Kernel for PerpLiquidation {
     type Command = LiquidationCmd;
     type StateGiven = LiquidationState;
     type Error = LiquidationError;
-    type StateChanged = PlaceOnlySpotOrderV3AfterChanges;
+    type StateChanged<'a> = PlaceOnlySpotOrderV3AfterChanges<'a>;
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         given_state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             let clearinghouse_state = &given_state.clearinghouse_state;
             if cmd.liquidation_id.is_empty()
                 || cmd.maintenance_margin_rate.is_sign_negative()
@@ -122,7 +123,7 @@ impl common_entity::UseCaseV3Kernel for PerpLiquidation {
                         liquidation_id: Some(cmd.liquidation_id.clone()),
                     };
                     let child_log = common_entity::LogEntrySequencer::derive(cmd, child);
-                    let changes = super::super::execution::place_perp_order::compute_place_hyperliquid_perp_order_changes(
+                    let changes = super::super::execution::place_perp_order::compute_place_hyperliquid_perp_order_changes(arena,
                         &child_log,
                         state,
                     )
@@ -166,7 +167,7 @@ mod allocation_contract_tests {
     use std::collections::BTreeMap;
     use std::hint::black_box;
 
-    use common_entity::fsm_v2::FsmKernel;
+    use common_entity::fsm_v3::FsmKernel;
     use common_entity::harness::alloc_guard;
     use common_entity::{LogEntrySequencer, UseCaseV3Kernel};
     use example_core_entity::account::coin::Coin;
@@ -183,6 +184,7 @@ mod allocation_contract_tests {
 
     #[test]
     fn healthy_account_liquidation_returns_no_action_without_allocating() {
+        let arena = &common_entity::Bump::new();
         let owner = PartyId::new("alice").expect("valid static party id");
         let balance = BalanceV2::new(
             owner.clone(),
@@ -212,7 +214,7 @@ mod allocation_contract_tests {
             0,
             2,
             0,
-            "alice".to_owned(),
+            owner,
             PositionEvent::TradeFilled {
                 fill: PositionFill {
                     signed_quantity: Decimal::ONE,
@@ -251,7 +253,7 @@ mod allocation_contract_tests {
             0,
             200,
             0,
-            "alice".to_owned(),
+            owner,
             LiquidationCmd {
                 liquidation_id: "liq-1".to_owned(),
                 mark_prices: BTreeMap::from([("BTC".to_owned(), Decimal::from(100))]),
@@ -263,6 +265,7 @@ mod allocation_contract_tests {
         alloc_guard::reset();
         alloc_guard::enable();
         let result = PerpLiquidation.compute_state_changed_only_into_unchecked(
+            arena,
             black_box(&command),
             black_box(&state),
             black_box(&mut changed),

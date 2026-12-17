@@ -1,7 +1,5 @@
-use common_entity::fsm_v2::Fsm;
-use common_entity::{
-    Entity, EntityFieldChange, LogEntrySequencer, ReplayableDomainEvent, TrackDiff,
-};
+use common_entity::fsm_v3::Fsm;
+use common_entity::{Entity, LogEntrySequencer};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -85,6 +83,7 @@ impl HyperliquidPerpTrade {
     }
     pub fn settle_into_positions(
         &self,
+        arena: &common_entity::Bump,
         taker: &PerpPositionV3,
         maker: &PerpPositionV3,
     ) -> Result<HyperliquidPerpTradePositionSettlement, HyperliquidPerpTradeError> {
@@ -101,10 +100,9 @@ impl HyperliquidPerpTrade {
         let trade = self.trade(tu, mu, base, taker.signed_size(), maker.signed_size())?;
         let taker_pnl_before = taker.realized_pnl();
         let mut ta = taker.clone();
-        let mut taker_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        taker_event
-            .field_changes
-            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
+
+        let mut taker_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
         taker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
@@ -122,10 +120,8 @@ impl HyperliquidPerpTrade {
         )?;
         let maker_pnl_before = maker.realized_pnl();
         let mut ma = maker.clone();
-        let mut maker_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        maker_event
-            .field_changes
-            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
+        let mut maker_event =
+            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
         maker.transition_into(
             LogEntrySequencer::from_metadata(
                 trade.trade_base.version,
@@ -204,22 +200,125 @@ fn parse_coin(s: &str) -> Result<Coin, HyperliquidPerpTradeError> {
         _ => Err(HyperliquidPerpTradeError::InvalidSymbol),
     }
 }
-impl TrackDiff for HyperliquidPerpTrade {
-    const MAX_FIELD_CHANGES: usize = 0;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        Vec::new()
-    }
-    fn diff(&self, _: &Self) -> Vec<EntityFieldChange> {
-        Vec::new()
-    }
-    fn track_update_event_from_into(
+impl HyperliquidPerpTrade {
+    pub const FIELD_COUNT: u16 = 12;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.trade_id != self.trade_id) {
+            event.add_str(
+                1,
+                before.map(|old| old.trade_id.as_str()),
+                Some(self.trade_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.match_id != self.match_id) {
+            event.add_str(
+                2,
+                before.map(|old| old.match_id.as_str()),
+                Some(self.match_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.asset != self.asset) {
+            event.add_u32(3, before.map(|old| old.asset), Some(self.asset))?;
+        }
+        if before.is_none_or(|old| old.symbol != self.symbol) {
+            event.add_str(
+                4,
+                before.map(|old| old.symbol.as_str()),
+                Some(self.symbol.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.taker_order_id != self.taker_order_id) {
+            event.add_u64(
+                5,
+                before.map(|old| old.taker_order_id),
+                Some(self.taker_order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.maker_order_id != self.maker_order_id) {
+            event.add_u64(
+                6,
+                before.map(|old| old.maker_order_id),
+                Some(self.maker_order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.taker_account_id != self.taker_account_id) {
+            event.add_str(
+                7,
+                before.map(|old| old.taker_account_id.as_str()),
+                Some(self.taker_account_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.maker_account_id != self.maker_account_id) {
+            event.add_str(
+                8,
+                before.map(|old| old.maker_account_id.as_str()),
+                Some(self.maker_account_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.taker_side != self.taker_side) {
+            event.add_u32(
+                9,
+                before.map(|old| old.taker_side as u32),
+                Some(self.taker_side as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.price != self.price) {
+            event.add_u64(10, before.map(|old| old.price), Some(self.price))?;
+        }
+        if before.is_none_or(|old| old.qty != self.qty) {
+            event.add_u64(11, before.map(|old| old.qty), Some(self.qty))?;
+        }
+        if before.is_none_or(|old| old.created_at != self.created_at) {
+            event.add_u64(12, before.map(|old| old.created_at), Some(self.created_at))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::project_update_event_from_diff(self, old, metadata, event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 impl HyperliquidPerpTrade {
@@ -239,9 +338,6 @@ impl Entity for HyperliquidPerpTrade {
     }
     fn lsn(&self) -> u64 {
         1
-    }
-    fn replay_field_type(_: &str) -> u8 {
-        0
     }
 
     fn owner_id(&self) -> common_entity::PartyId {

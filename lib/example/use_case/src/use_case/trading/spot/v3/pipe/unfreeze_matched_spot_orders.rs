@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff,
+    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -17,12 +17,12 @@ pub struct UnfreezeMatchedSpotOrdersError(pub String);
 
 /// 撮合终态订单解冻阶段产生的余额变化。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnfreezeMatchedSpotOrdersPipeChanges {
-    pub updated_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
+pub struct UnfreezeMatchedSpotOrdersPipeChanges<'a> {
+    pub updated_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
-impl ReplayableEntityChanged for UnfreezeMatchedSpotOrdersPipeChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for UnfreezeMatchedSpotOrdersPipeChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.updated_balances
             .iter()
             .flat_map(ReplayableEntityChanged::replayable_events)
@@ -46,7 +46,8 @@ struct MatchEventMetadata {
 }
 
 /// 使用显式定序元数据释放终态订单仍持有的冻结资金。
-pub fn unfreeze_matched_spot_orders(
+pub fn unfreeze_matched_spot_orders<'a>(
+    arena: &'a common_entity::Bump,
     taker_before: &SpotOrderV7,
     makers_before: &[SpotOrderV7],
     matched: &MatchSpotOrderPipeChanges,
@@ -57,7 +58,7 @@ pub fn unfreeze_matched_spot_orders(
     logical_ts: u64,
     topic: u8,
     partition: u8,
-) -> Result<UnfreezeMatchedSpotOrdersPipeChanges, UnfreezeMatchedSpotOrdersError> {
+) -> Result<UnfreezeMatchedSpotOrdersPipeChanges<'a>, UnfreezeMatchedSpotOrdersError> {
     let changes = changed_orders(matched);
     if changes.is_empty() {
         return Ok(UnfreezeMatchedSpotOrdersPipeChanges {
@@ -141,11 +142,13 @@ pub fn unfreeze_matched_spot_orders(
         }
     }
     Ok(UnfreezeMatchedSpotOrdersPipeChanges {
-        updated_balances: transition_balances(releases, metadata)?,
+        updated_balances: transition_balances(arena, releases, metadata)?,
     })
 }
 
-fn changed_orders(matched: &MatchSpotOrderPipeChanges) -> Vec<&UpdatedEntityEvents<SpotOrderV7>> {
+fn changed_orders<'a>(
+    matched: &'a MatchSpotOrderPipeChanges<'a>,
+) -> Vec<&'a UpdatedEntityEvents<'a, SpotOrderV7>> {
     match matched {
         MatchSpotOrderPipeChanges::Resting => Vec::new(),
         MatchSpotOrderPipeChanges::Rejected { taker } => vec![taker],
@@ -251,10 +254,11 @@ fn select_held_balance<'a>(
     Ok(balance)
 }
 
-fn transition_balances(
+fn transition_balances<'a>(
+    arena: &'a common_entity::Bump,
     releases: BTreeMap<u64, AggregatedRelease>,
     metadata: MatchEventMetadata,
-) -> Result<Vec<UpdatedEntityEvents<BalanceV2>>, UnfreezeMatchedSpotOrdersError> {
+) -> Result<Vec<UpdatedEntityEvents<'a, BalanceV2>>, UnfreezeMatchedSpotOrdersError> {
     let mut output = Vec::with_capacity(releases.len());
     for (offset, release) in releases.into_values().enumerate() {
         let increment =
@@ -277,8 +281,7 @@ fn transition_balances(
             },
         );
         let mut after = release.balance.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         crate::support::transition_fsm_with_event(
             &release.balance,
             command,
@@ -286,7 +289,7 @@ fn transition_balances(
             &mut event,
         )
         .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after, vec![event]));
+        output.push(UpdatedEntityEvents::new(after, [event]));
     }
     Ok(output)
 }
@@ -299,9 +302,7 @@ fn error(message: impl Into<String>) -> UnfreezeMatchedSpotOrdersError {
 mod tests {
     use std::collections::BTreeMap;
 
-    use common_entity::{
-        Entity, LogEntrySequencer, ReplayableEntityChanged, TrackDiff, UpdatedEntityEvents,
-    };
+    use common_entity::{Entity, LogEntrySequencer, ReplayableEntityChanged, UpdatedEntityEvents};
     use example_core_entity::account::coin::Coin;
     use example_core_entity::account::symbol::Symbol;
     use example_core_entity::entity::common::PriceType;
@@ -360,11 +361,12 @@ mod tests {
         )
     }
 
-    fn updated_balance(
+    fn updated_balance<'a>(
+        arena: &'a common_entity::Bump,
         party_id: u64,
         coin_idx: u64,
         command_index: u32,
-    ) -> UpdatedEntityEvents<BalanceV2> {
+    ) -> UpdatedEntityEvents<'a, BalanceV2> {
         let before = BalanceV2::new(party_id.into(), party_id, coin_idx, 10, 2, 1, 1);
         let command = LogEntrySequencer::from_metadata_with_topic_at(
             4,
@@ -380,11 +382,10 @@ mod tests {
             },
         );
         let mut after = before.clone();
-        let mut event = common_entity::ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         crate::support::transition_fsm_with_event(&before, command, &mut after, &mut event)
             .expect("余额解冻应成功");
-        UpdatedEntityEvents::new(after, vec![event])
+        UpdatedEntityEvents::new(after, [event])
     }
 
     #[test]
@@ -405,10 +406,11 @@ mod tests {
 
     #[test]
     fn multiple_unfreeze_changes_preserve_balance_and_event_order() {
+        let arena = &common_entity::Bump::new();
         // Rule: 解冻事件必须按 updated_balances 的业务顺序稳定投影。
         // Given: 两个余额依次完成解冻。
-        let first = updated_balance(10, 1, 7);
-        let second = updated_balance(20, 2, 8);
+        let first = updated_balance(arena, 10, 1, 7);
+        let second = updated_balance(arena, 20, 2, 8);
         let expected_entity_ids = [first.after().entity_id(), second.after().entity_id()];
         let changes = UnfreezeMatchedSpotOrdersPipeChanges {
             updated_balances: vec![first, second],
@@ -478,6 +480,7 @@ mod tests {
 
     #[test]
     fn aggregated_releases_transition_once_in_balance_id_order() {
+        let arena = &common_entity::Bump::new();
         let first = balance("party-2", 20, Coin::BTC, 5);
         let second = balance("party-1", 10, Coin::BTC, 5);
         let expected_ids = {
@@ -503,6 +506,7 @@ mod tests {
         ]);
 
         let changes = transition_balances(
+            arena,
             releases,
             MatchEventMetadata {
                 lsn: 9,

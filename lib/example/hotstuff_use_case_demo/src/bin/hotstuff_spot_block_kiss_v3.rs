@@ -326,7 +326,7 @@ impl PendingBroker {
             request_id,
             request_id,
             request_id,
-            USER_ID.to_owned(),
+            common_entity::PartyId::new(USER_ID).expect("valid static party id"),
             command,
         );
         let brokered = BrokeredCommand { request_id, entry };
@@ -384,8 +384,10 @@ impl SpotConsensusApp {
             if state_get(&key).is_some() {
                 continue;
             }
-            let execution = build_block_spot_v3(std::slice::from_ref(&brokered.entry), &mut state)
-                .map_err(|error| error.to_string())?;
+            let arena = common_entity::Bump::new();
+            let execution =
+                build_block_spot_v3(&arena, std::slice::from_ref(&brokered.entry), &mut state)
+                    .map_err(|error| error.to_string())?;
             let result = project_result(brokered.request_id, &execution.command_results[0]);
             updates.insert(
                 key,

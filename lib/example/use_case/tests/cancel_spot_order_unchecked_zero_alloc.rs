@@ -2,7 +2,7 @@
 
 use common_entity::harness::alloc_guard::Guard;
 use common_entity::{
-    LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents, UseCaseV3Kernel,
+    LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents, UseCaseV3Kernel,
 };
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::symbol::Symbol;
@@ -24,13 +24,15 @@ fn allocation_guard_is_installed() {
     common_entity::harness::alloc_guard::AllocationProbe::assert_installed();
 }
 
-fn slot(capacity: usize) -> ReplayableDomainEvent {
-    let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    event.field_changes.reserve(capacity);
-    event
+fn slot(
+    arena: &common_entity::Bump,
+    capacity: u16,
+) -> ReplayableDomainEventV7<&common_entity::Bump> {
+    ReplayableDomainEventV7::slot(arena, capacity)
 }
 
-fn check_cancel(
+fn check_cancel<'a>(
+    arena: &'a common_entity::Bump,
     order: OrderBase,
     coin: Coin,
     frozen: u64,
@@ -74,18 +76,19 @@ fn check_cancel(
     let mut changes = CancelSpotOrderFsmV3Changes {
         order: UpdatedEntityEvents::from_event_slots(
             state.order.clone(),
-            vec![slot(SpotOrderV7::MAX_FIELD_CHANGES)],
+            [slot(arena, SpotOrderV7::FIELD_COUNT)],
         ),
         balance: with_buffer.then(|| {
             UpdatedEntityEvents::from_event_slots(
                 state.balance.clone(),
-                vec![slot(BalanceV2::MAX_FIELD_CHANGES)],
+                [slot(arena, BalanceV2::FIELD_COUNT)],
             )
         }),
     };
 
     let result = common_entity::assert_zero_heap_activity!({
         CancelSpotOrderFsmV3UseCase.compute_state_changed_only_into_unchecked(
+            arena,
             &cmd,
             &state,
             &mut changes,
@@ -98,7 +101,7 @@ fn check_cancel(
         };
         assert_eq!(event.command_index, 0);
         assert_eq!(event.lsn, cmd.lsn());
-        assert!(!event.field_changes.is_empty());
+        assert!(!event.metadata().is_empty());
     }
     verify(result, &changes);
 }
@@ -114,7 +117,7 @@ fn assert_release(changes: &CancelSpotOrderFsmV3Changes, coin: Coin, amount: u64
     };
     assert_eq!(event.command_index, 1);
     assert_eq!(event.lsn, changes.order.events()[0].lsn);
-    assert!(!event.field_changes.is_empty());
+    assert!(!event.metadata().is_empty());
 }
 
 fn open_buy() -> OrderBase {
@@ -130,14 +133,23 @@ fn open_buy() -> OrderBase {
 
 #[test]
 fn open_buy_releases_quote() {
-    check_cancel(open_buy(), Coin::USDT, 105, true, |result, changes| {
-        result.unwrap();
-        assert_release(changes, Coin::USDT, 100);
-    });
+    let arena = &common_entity::Bump::new();
+    check_cancel(
+        arena,
+        open_buy(),
+        Coin::USDT,
+        105,
+        true,
+        |result, changes| {
+            result.unwrap();
+            assert_release(changes, Coin::USDT, 100);
+        },
+    );
 }
 
 #[test]
 fn open_sell_releases_base() {
+    let arena = &common_entity::Bump::new();
     let order = OrderBase {
         side: OrderSide::Sell,
         status: SpotOrderStatus::Open,
@@ -146,7 +158,7 @@ fn open_sell_releases_base() {
         sell_base_principal_frozen: Decimal::ONE,
         ..OrderBase::default()
     };
-    check_cancel(order, Coin::BTC, 6, true, |result, changes| {
+    check_cancel(arena, order, Coin::BTC, 6, true, |result, changes| {
         result.unwrap();
         assert_release(changes, Coin::BTC, 1);
     });
@@ -154,13 +166,14 @@ fn open_sell_releases_base() {
 
 #[test]
 fn partially_filled_buy_releases_only_unpaid_principal() {
+    let arena = &common_entity::Bump::new();
     let order = OrderBase {
         status: SpotOrderStatus::PartiallyFilled,
         size: Decimal::new(6, 1),
         buy_quote_principal_paid: Decimal::from(40),
         ..open_buy()
     };
-    check_cancel(order, Coin::USDT, 65, true, |result, changes| {
+    check_cancel(arena, order, Coin::USDT, 65, true, |result, changes| {
         result.unwrap();
         assert_release(changes, Coin::USDT, 60);
     });
@@ -168,12 +181,13 @@ fn partially_filled_buy_releases_only_unpaid_principal() {
 
 #[test]
 fn pending_emits_only_order_event() {
+    let arena = &common_entity::Bump::new();
     let order = OrderBase {
         status: SpotOrderStatus::Pending,
         buy_quote_principal_frozen: Decimal::ZERO,
         ..open_buy()
     };
-    check_cancel(order, Coin::USDT, 0, true, |result, changes| {
+    check_cancel(arena, order, Coin::USDT, 0, true, |result, changes| {
         result.unwrap();
         assert!(changes.balance.is_none());
     });
@@ -181,13 +195,21 @@ fn pending_emits_only_order_event() {
 
 #[test]
 fn missing_balance_buffer_rejects_before_order_transition() {
-    check_cancel(open_buy(), Coin::USDT, 105, false, |result, changes| {
-        assert_eq!(
-            result,
-            Err(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)
-        );
-        assert!(changes.order.events().is_empty());
-        assert_eq!(changes.order.after().status(), SpotOrderStatus::Open);
-        assert!(changes.balance.is_none());
-    });
+    let arena = &common_entity::Bump::new();
+    check_cancel(
+        arena,
+        open_buy(),
+        Coin::USDT,
+        105,
+        false,
+        |result, changes| {
+            assert_eq!(
+                result,
+                Err(CancelSpotOrderFsmV3Error::ReplayEventBufferUnavailable)
+            );
+            assert!(changes.order.events().is_empty());
+            assert_eq!(changes.order.after().status(), SpotOrderStatus::Open);
+            assert!(changes.balance.is_none());
+        },
+    );
 }

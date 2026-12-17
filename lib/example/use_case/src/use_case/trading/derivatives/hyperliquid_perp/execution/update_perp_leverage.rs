@@ -1,5 +1,5 @@
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
 };
 use rust_decimal::Decimal;
 use thiserror::Error;
@@ -42,24 +42,22 @@ pub enum UpdateHyperliquidPerpLeverageError {
 pub struct UpdateHyperliquidPerpLeverageUseCase;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpdateHyperliquidPerpLeverageChanges {
-    pub changed_position: UpdatedEntityEvents<PerpPositionV3>,
+pub struct UpdateHyperliquidPerpLeverageChanges<'a> {
+    pub changed_position: UpdatedEntityEvents<'a, PerpPositionV3>,
 }
 
-impl common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.changed_position.events().iter().collect()
     }
 }
 
-impl UpdateHyperliquidPerpLeverageChanges {
-    pub fn preallocated(position: PerpPositionV3) -> Self {
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event
-            .field_changes
-            .reserve(PerpPositionV3::MAX_FIELD_CHANGES);
+impl<'a> UpdateHyperliquidPerpLeverageChanges<'a> {
+    pub fn preallocated(arena: &'a common_entity::Bump, position: PerpPositionV3) -> Self {
+        let event =
+            common_entity::ReplayableDomainEventV7::slot(arena, PerpPositionV3::FIELD_COUNT);
         Self {
-            changed_position: UpdatedEntityEvents::from_event_slots(position, vec![event]),
+            changed_position: UpdatedEntityEvents::from_event_slots(position, [event]),
         }
     }
 }
@@ -68,7 +66,7 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
     type Command = UpdateHyperliquidPerpLeverageCmd;
     type StateGiven = UpdateHyperliquidPerpLeverageState;
     type Error = UpdateHyperliquidPerpLeverageError;
-    type StateChanged = UpdateHyperliquidPerpLeverageChanges;
+    type StateChanged<'a> = UpdateHyperliquidPerpLeverageChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.leverage <= Decimal::ZERO {
@@ -94,11 +92,12 @@ impl common_entity::UseCaseV3Kernel for UpdateHyperliquidPerpLeverageUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         state_changed.changed_position.reset_from(&state.position);
         state_changed

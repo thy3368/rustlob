@@ -1,4 +1,4 @@
-use common_entity::{Entity, EntityFieldChange, FourColorArchetype, TrackDiff};
+use common_entity::{Entity, FourColorArchetype};
 
 use crate::entity::common::InlineId;
 
@@ -108,75 +108,112 @@ impl CexOptionInstrument {
     }
 }
 
-impl TrackDiff for CexOptionInstrument {
-    const MAX_FIELD_CHANGES: usize = 7;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("instrument_id", "", self.instrument_id.as_str()),
-            EntityFieldChange::new("underlying_asset", "", self.underlying_asset.as_str()),
-            EntityFieldChange::new("quote_asset", "", self.quote_asset.as_str()),
-            EntityFieldChange::new("settle_asset", "", self.settle_asset.as_str()),
-            EntityFieldChange::new("expiry_time", "", self.expiry_time.to_string()),
-            EntityFieldChange::new("strike_price", "", self.strike_price.to_string()),
-            EntityFieldChange::new("option_type", "", self.option_type.as_str()),
-            EntityFieldChange::new("status", "", self.status.as_str()),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let mut changes = Vec::with_capacity(0);
-        push_change(
-            &mut changes,
-            "underlying_asset",
-            self.underlying_asset.as_str(),
-            other.underlying_asset.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "quote_asset",
-            self.quote_asset.as_str(),
-            other.quote_asset.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "settle_asset",
-            self.settle_asset.as_str(),
-            other.settle_asset.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "expiry_time",
-            self.expiry_time.to_string(),
-            other.expiry_time.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "strike_price",
-            self.strike_price.to_string(),
-            other.strike_price.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "option_type",
-            self.option_type.as_str(),
-            other.option_type.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "status",
-            self.status.as_str(),
-            other.status.as_str(),
-        );
-        changes
-    }
-    fn track_update_event_from_into(
+impl CexOptionInstrument {
+    pub const FIELD_COUNT: u16 = 9;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.instrument_id != self.instrument_id) {
+            event.add_str(
+                1,
+                before.map(|old| old.instrument_id.as_str()),
+                Some(self.instrument_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.underlying_asset != self.underlying_asset) {
+            event.add_str(
+                2,
+                before.map(|old| old.underlying_asset.as_str()),
+                Some(self.underlying_asset.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.quote_asset != self.quote_asset) {
+            event.add_str(
+                3,
+                before.map(|old| old.quote_asset.as_str()),
+                Some(self.quote_asset.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.settle_asset != self.settle_asset) {
+            event.add_str(
+                4,
+                before.map(|old| old.settle_asset.as_str()),
+                Some(self.settle_asset.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.expiry_time != self.expiry_time) {
+            event.add_u64(5, before.map(|old| old.expiry_time), Some(self.expiry_time))?;
+        }
+        if before.is_none_or(|old| old.strike_price != self.strike_price) {
+            event.add_u64(
+                6,
+                before.map(|old| old.strike_price),
+                Some(self.strike_price),
+            )?;
+        }
+        if before.is_none_or(|old| old.option_type != self.option_type) {
+            event.add_u32(
+                7,
+                before.map(|old| old.option_type as u32),
+                Some(self.option_type as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.status != self.status) {
+            event.add_u32(
+                8,
+                before.map(|old| old.status as u32),
+                Some(self.status as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.version != self.version) {
+            event.add_u64(9, before.map(|old| old.version), Some(self.version))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::project_update_event_from_diff(self, old, metadata, event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -218,31 +255,11 @@ impl Entity for CexOptionInstrument {
         self.version
     }
 
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "expiry_time" | "strike_price" => 1,
-            _ => 0,
-        }
-    }
-
     fn created_at(&self) -> u64 {
         todo!()
     }
 
     fn updated_at(&self) -> u64 {
         todo!()
-    }
-}
-
-fn push_change(
-    changes: &mut Vec<EntityFieldChange>,
-    field_name: &'static str,
-    old_value: impl Into<String>,
-    new_value: impl Into<String>,
-) {
-    let old_value = old_value.into();
-    let new_value = new_value.into();
-    if old_value != new_value {
-        changes.push(EntityFieldChange::new(field_name, old_value, new_value));
     }
 }

@@ -1,4 +1,4 @@
-use common_entity::{LogEntry, ReplayableDomainEvent, TrackDiff, UpdatedEntityEvents};
+use common_entity::{LogEntry, ReplayableDomainEventV7, UpdatedEntityEvents};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -24,22 +24,21 @@ pub enum DepositQuoteError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DepositQuoteChanges {
-    pub updated_quote_balance: UpdatedEntityEvents<BalanceV2>,
+pub struct DepositQuoteChanges<'a> {
+    pub updated_quote_balance: UpdatedEntityEvents<'a, BalanceV2>,
 }
 
-impl common_entity::ReplayableEntityChanged for DepositQuoteChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> common_entity::ReplayableEntityChanged for DepositQuoteChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.updated_quote_balance.replayable_events()
     }
 }
 
-impl DepositQuoteChanges {
-    pub fn preallocated(balance: BalanceV2) -> Self {
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+impl<'a> DepositQuoteChanges<'a> {
+    pub fn preallocated(arena: &'a common_entity::Bump, balance: BalanceV2) -> Self {
+        let event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         Self {
-            updated_quote_balance: UpdatedEntityEvents::from_event_slots(balance, vec![event]),
+            updated_quote_balance: UpdatedEntityEvents::from_event_slots(balance, [event]),
         }
     }
 }
@@ -51,7 +50,7 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
     type Command = DepositQuoteCmd;
     type StateGiven = DepositQuoteState;
     type Error = DepositQuoteError;
-    type StateChanged = DepositQuoteChanges;
+    type StateChanged<'a> = DepositQuoteChanges<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         if cmd.amount == 0 {
@@ -69,11 +68,12 @@ impl common_entity::UseCaseV3Kernel for DepositQuoteUseCase {
         Ok(())
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         state_changed
             .updated_quote_balance

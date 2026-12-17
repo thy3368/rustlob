@@ -1,4 +1,6 @@
-pub use entity_derive::{action_type, function, ActionType, ObjectType};
+#![feature(allocator_api)]
+
+pub use entity_derive::{ActionType, ObjectType, action_type, function};
 
 mod cloid;
 pub use cloid::{Cloid, CloidError};
@@ -14,7 +16,7 @@ macro_rules! assert_no_drop {
 }
 
 mod entity_v2;
-pub use entity_v2::fsm_v2;
+pub use entity_v2::fsm_v3;
 mod stable_id;
 pub use stable_id::{stable_formatted_entity_id, stable_string_entity_id};
 
@@ -24,15 +26,10 @@ mod use_case;
 pub mod harness;
 
 pub use entity_v2::entity::{
-    finish_update_event, prepare_update_event, project_update_event_from_diff, push_replay_debug_change, push_replay_display_change,
     AggregateRole, Entity, EntityMutationModel, EntityVersion, FinancialClassification,
-    FourColorArchetype, TrackDiff,
+    FourColorArchetype,
 };
-pub use entity_v2::entity_replayable_event::{
-    EntityChangeType, EntityFieldChange, ReplayEventFieldParseError, ReplayFieldChange,
-    ReplayableDomainEvent,
-};
-pub use entity_v2::entity_replayable_event_v6::*;
+pub use entity_v2::entity_replayable_event_v7::*;
 pub use entity_v2::read_model::{DomainReadSnapshot, ReadModel};
 pub use sequence::id_generator::EntityIdGenerator;
 pub use sequence::log_entry_sequencer::{LogEntrySequenceError, LogEntrySequencer, SYSTEM_USER_ID};
@@ -43,7 +40,7 @@ pub use use_case::entity_changes_v3::{
 };
 pub use use_case::event_handler::EntityReplayableEventHandler;
 pub use use_case::executor_v3::{
-    execute_use_case_v3, ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError,
+    ExecutionErrorV3, StateSinkV3, StateSourceV3, UseCaseContractError, execute_use_case_v3,
 };
 pub use use_case::function::{
     ComputeView, Function, FunctionExecutor, QueryExecutionError, ReadModelSource,
@@ -115,5 +112,20 @@ impl From<String> for EntityError {
 impl From<&str> for EntityError {
     fn from(value: &str) -> Self {
         Self::Custom(value.to_string())
+    }
+}
+
+pub use bumpalo::Bump;
+pub use rkyv::util::AlignedVec;
+
+impl From<ReplayErrorV7> for EntityError {
+    fn from(value: ReplayErrorV7) -> Self {
+        match value {
+            ReplayErrorV7::FieldCapacity
+            | ReplayErrorV7::PayloadCapacity
+            | ReplayErrorV7::IndexCapacity => Self::BufferExhausted,
+            ReplayErrorV7::Overflow => Self::CapacityOverflow,
+            _ => Self::Static("invalid V7 event"),
+        }
     }
 }

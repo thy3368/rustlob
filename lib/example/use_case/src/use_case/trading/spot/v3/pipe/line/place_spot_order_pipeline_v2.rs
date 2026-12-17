@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use common_entity::{
-    Entity, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent,
+    Entity, EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7,
     ReplayableEntityChanged,
 };
 use example_core_entity::account::symbol::Symbol;
@@ -27,42 +27,42 @@ use crate::pipe::unfreeze_matched_spot_orders::{
 
 /// 独立现货下单 pipe_line 的分支化业务事实。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PlaceSpotOrderPipelineV2Changes {
+pub enum PlaceSpotOrderPipelineV2Changes<'a> {
     Resting {
-        created_order: PlaceSpotOrderPipeChanges,
-        frozen: FreezeSpotOrderPipeChanges,
+        created_order: PlaceSpotOrderPipeChanges<'a>,
+        frozen: FreezeSpotOrderPipeChanges<'a>,
     },
     Rejected {
-        created_order: PlaceSpotOrderPipeChanges,
-        frozen: FreezeSpotOrderPipeChanges,
-        matched: MatchSpotOrderPipeChanges,
-        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges,
+        created_order: PlaceSpotOrderPipeChanges<'a>,
+        frozen: FreezeSpotOrderPipeChanges<'a>,
+        matched: MatchSpotOrderPipeChanges<'a>,
+        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges<'a>,
     },
     PartiallyFilled {
-        created_order: PlaceSpotOrderPipeChanges,
-        frozen: FreezeSpotOrderPipeChanges,
-        matched: MatchSpotOrderPipeChanges,
-        settled: SettleTradesPipeChanges,
-        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges,
+        created_order: PlaceSpotOrderPipeChanges<'a>,
+        frozen: FreezeSpotOrderPipeChanges<'a>,
+        matched: MatchSpotOrderPipeChanges<'a>,
+        settled: SettleTradesPipeChanges<'a>,
+        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges<'a>,
     },
     Filled {
-        created_order: PlaceSpotOrderPipeChanges,
-        frozen: FreezeSpotOrderPipeChanges,
-        matched: MatchSpotOrderPipeChanges,
-        settled: SettleTradesPipeChanges,
-        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges,
+        created_order: PlaceSpotOrderPipeChanges<'a>,
+        frozen: FreezeSpotOrderPipeChanges<'a>,
+        matched: MatchSpotOrderPipeChanges<'a>,
+        settled: SettleTradesPipeChanges<'a>,
+        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges<'a>,
     },
     CanceledAfterPartialFill {
-        created_order: PlaceSpotOrderPipeChanges,
-        frozen: FreezeSpotOrderPipeChanges,
-        matched: MatchSpotOrderPipeChanges,
-        settled: SettleTradesPipeChanges,
-        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges,
+        created_order: PlaceSpotOrderPipeChanges<'a>,
+        frozen: FreezeSpotOrderPipeChanges<'a>,
+        matched: MatchSpotOrderPipeChanges<'a>,
+        settled: SettleTradesPipeChanges<'a>,
+        unfrozen: UnfreezeMatchedSpotOrdersPipeChanges<'a>,
     },
 }
 
-impl ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let (created, frozen, matched, settled, unfrozen) = match self {
             Self::Resting {
                 created_order,
@@ -152,7 +152,8 @@ impl std::error::Error for PlaceSpotOrderPipelineV2Error {}
 
 /// 纯计算地执行创建、冻结、撮合、结算与终态解冻。
 #[allow(clippy::too_many_arguments)]
-pub fn place_spot_order_pipeline_v2(
+pub fn place_spot_order_pipeline_v2<'a>(
+    arena: &'a common_entity::Bump,
     command: LogEntry<PlaceSpotOrderPipelineV2Cmd>,
     maker_orders: &[SpotOrderV7],
     base_balances: &BTreeMap<PartyId, BalanceV2>,
@@ -160,7 +161,7 @@ pub fn place_spot_order_pipeline_v2(
     trade_id_start: u64,
     maker_fee_bps: u64,
     taker_fee_bps: u64,
-) -> Result<PlaceSpotOrderPipelineV2Changes, PlaceSpotOrderPipelineV2Error> {
+) -> Result<PlaceSpotOrderPipelineV2Changes<'a>, PlaceSpotOrderPipelineV2Error> {
     let lsn = command.lsn();
     let logical_ts = command.logical_ts();
     let topic = command.topic();
@@ -173,14 +174,14 @@ pub fn place_spot_order_pipeline_v2(
         trade_id_start,
         lsn,
     )?;
-    let created_order = place_spot_order(LogEntrySequencer::derive_at(
-        &command,
-        0,
-        command.payload().clone(),
-    ))
+    let created_order = place_spot_order(
+        arena,
+        LogEntrySequencer::derive_at(&command, 0, command.payload().clone()),
+    )
     .map_err(PlaceSpotOrderPipelineV2Error::Place)?;
     let held = held_balance(created_order.after(), base_balances, quote_balances)?;
     let frozen = freeze_spot_order_from(
+        arena,
         created_order.after(),
         held,
         lsn,
@@ -200,6 +201,7 @@ pub fn place_spot_order_pipeline_v2(
     )?;
     let match_start = 3;
     let matched = match_spot_order_from(
+        arena,
         frozen.order.after(),
         maker_orders,
         MatchSpotOrderInput {
@@ -216,6 +218,7 @@ pub fn place_spot_order_pipeline_v2(
     .map_err(PlaceSpotOrderPipelineV2Error::Match)?;
     let settle_start = next_command_index(match_start, &matched)?;
     let settled = settle_matched_spot_trades_from(
+        arena,
         &matched,
         &working_quote_balances,
         &working_base_balances,
@@ -239,6 +242,7 @@ pub fn place_spot_order_pipeline_v2(
         .or_else(|| last_position(&matched))
         .unwrap_or((lsn, settle_start.saturating_sub(1)));
     let unfrozen = unfreeze_matched_spot_orders(
+        arena,
         frozen.order.after(),
         maker_orders,
         &matched,

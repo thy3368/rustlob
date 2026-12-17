@@ -1,5 +1,5 @@
 use common_entity::{
-    EntityError, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff,
+    EntityError, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::{
@@ -8,13 +8,13 @@ use example_core_entity::{
 
 /// 冻结现货订单步骤产生的订单与余额变化。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FreezeSpotOrderPipeChanges {
-    pub order: UpdatedEntityEvents<SpotOrderV7>,
-    pub balance: UpdatedEntityEvents<BalanceV2>,
+pub struct FreezeSpotOrderPipeChanges<'a> {
+    pub order: UpdatedEntityEvents<'a, SpotOrderV7>,
+    pub balance: UpdatedEntityEvents<'a, BalanceV2>,
 }
 
-impl ReplayableEntityChanged for FreezeSpotOrderPipeChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for FreezeSpotOrderPipeChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let mut events = self.order.replayable_events();
         events.extend(self.balance.replayable_events());
         events
@@ -22,7 +22,8 @@ impl ReplayableEntityChanged for FreezeSpotOrderPipeChanges {
 }
 
 /// 从指定 `command_index` 起连续生成订单和余额冻结事件。
-pub fn freeze_spot_order_from(
+pub fn freeze_spot_order_from<'a>(
+    arena: &'a common_entity::Bump,
     order: &SpotOrderV7,
     balance: &BalanceV2,
     lsn: u64,
@@ -30,7 +31,7 @@ pub fn freeze_spot_order_from(
     logical_ts: u64,
     topic: u8,
     partition: u8,
-) -> Result<FreezeSpotOrderPipeChanges, EntityError> {
+) -> Result<FreezeSpotOrderPipeChanges<'a>, EntityError> {
     if balance.party_id() != &order.order_base().owner {
         return Err(EntityError::Custom(
             "balance owner does not match the order owner".to_owned(),
@@ -47,17 +48,15 @@ pub fn freeze_spot_order_from(
         SpotOrderV7Command::Freeze,
     );
     let mut order_after = order.clone();
-    let mut order_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    order_event
-        .field_changes
-        .reserve(SpotOrderV7::MAX_FIELD_CHANGES);
+    let mut order_event =
+        common_entity::ReplayableDomainEventV7::slot(arena, SpotOrderV7::FIELD_COUNT);
     crate::support::transition_fsm_with_event(
         order,
         order_command,
         &mut order_after,
         &mut order_event,
     )?;
-    let order_changes = UpdatedEntityEvents::new(order_after, vec![order_event]);
+    let order_changes = UpdatedEntityEvents::new(order_after, [order_event]);
     let requirement = order_changes
         .after()
         .taker_freeze_amount()
@@ -83,10 +82,8 @@ pub fn freeze_spot_order_from(
         },
     );
     let mut balance_after = balance.clone();
-    let mut balance_event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    balance_event
-        .field_changes
-        .reserve(BalanceV2::MAX_FIELD_CHANGES);
+    let mut balance_event =
+        common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
     crate::support::transition_fsm_with_event(
         balance,
         balance_command,
@@ -94,7 +91,7 @@ pub fn freeze_spot_order_from(
         &mut balance_event,
     )
     .map_err(map_balance_error)?;
-    let balance_changes = UpdatedEntityEvents::new(balance_after, vec![balance_event]);
+    let balance_changes = UpdatedEntityEvents::new(balance_after, [balance_event]);
 
     Ok(FreezeSpotOrderPipeChanges {
         order: order_changes,

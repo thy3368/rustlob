@@ -171,25 +171,23 @@ fn nested_stack_depth_uses_local_baseline() {
 
 #[cfg(feature = "work-contract")]
 #[test]
-fn v2_lookup_reports_exact_linear_scan_for_early_late_and_missing_keys() {
-    use entity::{ReplayFieldChangeV2, ReplayableDomainEventV2};
-    for count in [1, 10, 100, 1_000, 10_000, 100_000] {
+fn v7_dense_lookup_reads_early_late_and_missing_keys() -> Result<(), entity::ReplayErrorV7> {
+    use entity::ReplayableDomainEventV7;
+    for count in [1u16, 10, 100, 1000, 10000, 60000] {
         let arena = Bump::new();
-        let mut event = ReplayableDomainEventV2::new_in(&arena, count, 0, 0, 0, 0, 0, 0);
-        for i in 0..count {
-            let name = ReplayFieldChangeV2::field_name_from_str(&i.to_string());
-            event.add_field_change(ReplayFieldChangeV2::new(name, &[], b"hit", 0));
+        let mut event =
+            ReplayableDomainEventV7::new_created_in(&arena, usize::from(count), 0, 0, 1, 1)?;
+        for id in 1..=count {
+            event.add_u32(id, None, Some(u32::from(id)))?;
         }
-        for i in [0, count / 2, count - 1, count] {
-            let key = i.to_string();
-            let (value, stats) = WorkProbe::measure(|| event.field_value(&key));
-            assert_eq!(value, (i < count).then_some(b"hit".as_slice()));
-            let visits = ((i + 1).min(count)) as u64;
-            assert_eq!((stats.records_scanned, stats.comparisons), (visits, visits));
-            stats.check_max_records_scanned(visits).unwrap();
-            assert!(stats.check_max_records_scanned(visits - 1).is_err());
+        assert!(event.is_dense());
+        for id in [1, count / 2 + 1, count, count + 1] {
+            let (field, stats) = WorkProbe::measure(|| event.field(id));
+            assert_eq!(field.map(|v| v.field_id()), (id <= count).then_some(id));
+            assert_eq!(stats.records_scanned, 0);
         }
     }
+    Ok(())
 }
 
 #[test]

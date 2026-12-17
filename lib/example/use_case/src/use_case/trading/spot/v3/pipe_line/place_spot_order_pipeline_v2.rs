@@ -25,7 +25,7 @@ impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
     type Command = PlaceSpotOrderPipelineV2Cmd;
     type StateGiven = PlaceSpotOrderPipelineV2State;
     type Error = PlaceSpotOrderPipelineV2Error;
-    type StateChanged = PlaceSpotOrderPipelineV2Changes;
+    type StateChanged<'a> = PlaceSpotOrderPipelineV2Changes<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         validate_place_spot_order_pipeline_v2_command(&cmd.payload())?;
@@ -52,14 +52,16 @@ impl common_entity::UseCaseV3Kernel for PlaceSpotOrderPipelineV2UseCase {
         )
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
-        let changed = (|| -> Result<Self::StateChanged, Self::Error> {
+        let changed = (|| -> Result<Self::StateChanged<'a>, Self::Error> {
             place_spot_order_pipeline_v2(
+                arena,
                 cmd.clone(),
                 &state.maker_orders,
                 &state.base_balances,

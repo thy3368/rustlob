@@ -1,17 +1,19 @@
-//! REV6 列式事件。预留足够的 Bump 空间，持久化时保存整个对齐的 rkyv 归档。
+//! REV7 列式事件。构造时一次性预分配四列，持久化时保存整个对齐的 rkyv 归档。
 #![allow(clippy::too_many_arguments)]
-use ReplayErrorV6 as Error;
-use ReplayFieldTypeV6 as Kind;
-use bumpalo::Bump;
-use bumpalo::collections::Vec as BumpVec;
+use std::alloc::{Allocator, Global};
+
+use ReplayErrorV7 as Error;
+use ReplayFieldTypeV7 as Kind;
 use rkyv::util::AlignedVec;
+
+use crate::EntityVersion;
 
 const OLD: u8 = 1;
 const NEW: u8 = 2;
-const MAGIC: [u8; 4] = *b"REV6";
+const MAGIC: [u8; 4] = *b"REV7";
 
 #[derive(Debug, thiserror::Error)]
-pub enum ReplayErrorV6 {
+pub enum ReplayErrorV7 {
     #[error("rkyv 归档错误: {0}")]
     Archive(#[from] rkyv::rancor::Error),
     #[error("字段容量不足")]
@@ -51,25 +53,25 @@ pub enum ReplayErrorV6 {
 }
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EntityChangeTypeV6 {
+pub enum EntityChangeTypeV7 {
     Created,
     Updated,
     Deleted,
 }
-impl EntityChangeTypeV6 {
+impl EntityChangeTypeV7 {
     pub const fn as_tag(self) -> u8 {
         self as u8
     }
 }
 fn check_change(tag: u8) -> Result<()> {
-    if tag > EntityChangeTypeV6::Deleted.as_tag() {
+    if tag > EntityChangeTypeV7::Deleted.as_tag() {
         return Err(Error::InvalidChange);
     }
     Ok(())
 }
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize)]
-pub enum ReplayFieldTypeV6 {
+pub enum ReplayFieldTypeV7 {
     Bool = 1,
     U32 = 2,
     U64 = 3,
@@ -84,16 +86,16 @@ type Result<T> = std::result::Result<T, Error>;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, rkyv::Archive, rkyv::Serialize)]
-pub struct FieldMetaV6 {
+pub struct FieldMetaV7 {
     pub field_id: u16,
     pub field_type: Kind,
     pub flags: u8,
 }
-const _: [(); 4] = [(); std::mem::size_of::<FieldMetaV6>()];
+const _: [(); 4] = [(); std::mem::size_of::<FieldMetaV7>()];
 
-/// rkyv 归档使用的借用投影。它把 V6 的列复制到对齐归档缓冲区，读取时可直接借用。
+/// rkyv 归档使用的借用投影。它把 V7 的列复制到对齐归档缓冲区，读取时可直接借用。
 #[derive(rkyv::Archive, rkyv::Serialize)]
-pub struct ReplayableDomainEventArchiveV6<'a> {
+pub struct ReplayableDomainEventArchiveV7<'a> {
     pub magic: [u8; 4],
     pub domain_event_type: u8,
     pub t: u8,
@@ -107,7 +109,7 @@ pub struct ReplayableDomainEventArchiveV6<'a> {
     pub logical_ts: u64,
     pub change_type: u8,
     #[rkyv(with = rkyv::with::AsVec)]
-    pub metadata: &'a [FieldMetaV6],
+    pub metadata: &'a [FieldMetaV7],
     #[rkyv(with = rkyv::with::AsVec)]
     pub old_values: &'a [u64],
     #[rkyv(with = rkyv::with::AsVec)]
@@ -115,7 +117,7 @@ pub struct ReplayableDomainEventArchiveV6<'a> {
     #[rkyv(with = rkyv::with::AsVec)]
     pub payload: &'a [u8],
 }
-impl FieldMetaV6 {
+impl FieldMetaV7 {
     pub fn field_id(&self) -> u16 {
         self.field_id
     }
@@ -131,33 +133,43 @@ impl FieldMetaV6 {
 }
 
 #[derive(Debug)]
-pub struct ReplayFieldsV6<'a> {
-    metadata: BumpVec<'a, FieldMetaV6>,
-    old_values: BumpVec<'a, u64>,
-    new_values: BumpVec<'a, u64>,
-    payload: BumpVec<'a, u8>,
+pub struct ReplayFieldsV7<A: Allocator = Global> {
+    metadata: Vec<FieldMetaV7, A>,
+    old_values: Vec<u64, A>,
+    new_values: Vec<u64, A>,
+    payload: Vec<u8, A>,
+    // 分配器可能返回更大的内存块，写入仍以调用方指定的容量为限。
+    field_capacity: usize,
+    payload_capacity: usize,
     dense: bool,
 }
 
-fn reserve<T>(arena: &Bump, count: usize) -> Result<BumpVec<'_, T>> {
-    let mut values = BumpVec::new_in(arena);
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| Error::FieldCapacity)?;
+fn reserve<T, A: Allocator>(
+    alloc: A,
+    count: usize,
+) -> std::result::Result<Vec<T, A>, std::collections::TryReserveError> {
+    let mut values = Vec::new_in(alloc);
+    values.try_reserve_exact(count)?;
     Ok(values)
 }
-impl<'a> ReplayFieldsV6<'a> {
-    fn new(arena: &'a Bump, count: usize, len: usize) -> Result<Self> {
+
+impl<A: Allocator + Clone> ReplayFieldsV7<A> {
+    fn new(alloc: A, count: usize, len: usize) -> Result<Self> {
         Ok(Self {
-            old_values: reserve(arena, count)?,
-            new_values: reserve(arena, count)?,
-            metadata: reserve(arena, count)?,
-            payload: reserve(arena, len).map_err(|_| Error::PayloadCapacity)?,
+            old_values: reserve(alloc.clone(), count).map_err(|_| Error::FieldCapacity)?,
+            new_values: reserve(alloc.clone(), count).map_err(|_| Error::FieldCapacity)?,
+            metadata: reserve(alloc.clone(), count).map_err(|_| Error::FieldCapacity)?,
+            payload: reserve(alloc, len).map_err(|_| Error::PayloadCapacity)?,
+            field_capacity: count,
+            payload_capacity: len,
             dense: true,
         })
     }
+}
+
+impl<A: Allocator> ReplayFieldsV7<A> {
     #[inline]
-    fn append(&mut self, meta: FieldMetaV6, old: u64, new: u64) {
+    fn append(&mut self, meta: FieldMetaV7, old: u64, new: u64) {
         self.metadata.push(meta);
         self.dense &= usize::from(meta.field_id) == self.metadata.len();
         self.old_values.push(old);
@@ -165,15 +177,15 @@ impl<'a> ReplayFieldsV6<'a> {
     }
 }
 
-const _: [(); 4] = [(); std::mem::size_of::<ArchivedFieldMetaV6>()];
-impl From<&FieldMetaV6> for FieldMetaV6 {
-    fn from(m: &FieldMetaV6) -> Self {
+const _: [(); 4] = [(); std::mem::size_of::<ArchivedFieldMetaV7>()];
+impl From<&FieldMetaV7> for FieldMetaV7 {
+    fn from(m: &FieldMetaV7) -> Self {
         *m
     }
 }
-impl From<&ArchivedFieldMetaV6> for FieldMetaV6 {
-    fn from(m: &ArchivedFieldMetaV6) -> Self {
-        use ArchivedReplayFieldTypeV6 as A;
+impl From<&ArchivedFieldMetaV7> for FieldMetaV7 {
+    fn from(m: &ArchivedFieldMetaV7) -> Self {
+        use ArchivedReplayFieldTypeV7 as A;
         Self {
             field_id: m.field_id.to_native(),
             flags: m.flags,
@@ -193,13 +205,13 @@ impl From<&ArchivedFieldMetaV6> for FieldMetaV6 {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct ReplayFieldRefV6<'a> {
-    pub meta: FieldMetaV6,
+pub struct ReplayFieldRefV7<'a> {
+    pub meta: FieldMetaV7,
     old_value: u64,
     new_value: u64,
     payload: &'a [u8],
 }
-impl ReplayFieldRefV6<'_> {
+impl ReplayFieldRefV7<'_> {
     pub fn field_id(&self) -> u16 {
         self.meta.field_id
     }
@@ -267,7 +279,7 @@ fn wide(value: &[u8]) -> Result<[u8; 16]> {
 
 macro_rules! readers {
     ($( $pair:ident, $required:ident, $kind:ident, $ty:ty, |$data:ident, $v:ident| $expr:expr );* $(;)?) => {
-        impl<'a> ReplayFieldRefV6<'a> {
+        impl<'a> ReplayFieldRefV7<'a> {
             $(
                 pub fn $pair(self) -> Result<(Option<$ty>, Option<$ty>)> {
                     if self.meta.field_type != Kind::$kind {
@@ -310,16 +322,16 @@ readers! {
 }
 
 /// 使用调用方的缓冲区，按 ID 直接寻址。重复 ID 取首个位置。
-pub struct ReplayIndexV6<'a> {
+pub struct ReplayIndexV7<'a, A: Allocator = Global> {
     positions: &'a [u32],
-    source: Source<'a>,
+    source: Source<'a, A>,
 }
-enum Source<'a> {
-    Memory(&'a ReplayableDomainEventV6<'a>),
-    Archive(&'a ReplayableDomainEventViewV6<'a>),
+enum Source<'a, A: Allocator> {
+    Memory(&'a ReplayableDomainEventV7<A>),
+    Archive(&'a ReplayableDomainEventViewV7<'a>),
 }
-impl ReplayIndexV6<'_> {
-    pub fn field(&self, id: u16) -> Option<ReplayFieldRefV6<'_>> {
+impl<A: Allocator> ReplayIndexV7<'_, A> {
+    pub fn field(&self, id: u16) -> Option<ReplayFieldRefV7<'_>> {
         let i = *self.positions.get(usize::from(id))? as usize;
         match self.source {
             Source::Memory(e) => e.at(i),
@@ -329,18 +341,19 @@ impl ReplayIndexV6<'_> {
 }
 
 macro_rules! queries {
-    ($source:ident) => {
+    ($source:ident,$alloc:ty) => {
         pub fn is_created(&self) -> bool {
-            self.change_type == EntityChangeTypeV6::Created.as_tag()
+            self.change_type == EntityChangeTypeV7::Created.as_tag()
         }
         pub fn is_updated(&self) -> bool {
-            self.change_type == EntityChangeTypeV6::Updated.as_tag()
+            self.change_type == EntityChangeTypeV7::Updated.as_tag()
         }
         pub fn is_deleted(&self) -> bool {
-            self.change_type == EntityChangeTypeV6::Deleted.as_tag()
+            self.change_type == EntityChangeTypeV7::Deleted.as_tag()
         }
-        pub fn verify_version(&self, expected_version: u64) -> bool {
-            u64::from(self.previous_lsn) == expected_version
+        pub fn verify_version(&self, expected_version: EntityVersion) -> bool {
+            u64::from(self.previous_lsn) == expected_version.lsn
+                && u32::from(self.previous_command_index) == expected_version.command_index
         }
 
         pub fn field_change_count(&self) -> usize {
@@ -349,16 +362,16 @@ macro_rules! queries {
 
         pub fn iter_metadata(
             &self,
-        ) -> impl ExactSizeIterator<Item = FieldMetaV6> + DoubleEndedIterator + '_ {
-            self.metadata().iter().map(FieldMetaV6::from)
+        ) -> impl ExactSizeIterator<Item = FieldMetaV7> + DoubleEndedIterator + '_ {
+            self.metadata().iter().map(FieldMetaV7::from)
         }
         pub fn iter(
             &self,
-        ) -> impl ExactSizeIterator<Item = ReplayFieldRefV6<'_>> + DoubleEndedIterator + '_ {
+        ) -> impl ExactSizeIterator<Item = ReplayFieldRefV7<'_>> + DoubleEndedIterator + '_ {
             self.iter_metadata()
                 .zip(self.old_values())
                 .zip(self.new_values())
-                .map(|((meta, &old), &new)| ReplayFieldRefV6 {
+                .map(|((meta, &old), &new)| ReplayFieldRefV7 {
                     meta,
                     old_value: old.into(),
                     new_value: new.into(),
@@ -368,7 +381,7 @@ macro_rules! queries {
         /// 只扫描元数据与新值列。扩展值返回长度和偏移组成的槽。
         pub fn iter_new(
             &self,
-        ) -> impl ExactSizeIterator<Item = (FieldMetaV6, Option<u64>)> + DoubleEndedIterator + '_ {
+        ) -> impl ExactSizeIterator<Item = (FieldMetaV7, Option<u64>)> + DoubleEndedIterator + '_ {
             self.iter_metadata()
                 .zip(self.new_values())
                 .map(|(m, &v)| (m, m.has_new().then_some(v.into())))
@@ -376,7 +389,7 @@ macro_rules! queries {
         /// 只扫描元数据与旧值列，可用 rev() 逆序回滚。
         pub fn iter_old(
             &self,
-        ) -> impl ExactSizeIterator<Item = (FieldMetaV6, Option<u64>)> + DoubleEndedIterator + '_ {
+        ) -> impl ExactSizeIterator<Item = (FieldMetaV7, Option<u64>)> + DoubleEndedIterator + '_ {
             self.iter_metadata()
                 .zip(self.old_values())
                 .map(|(m, &v)| (m, m.has_old().then_some(v.into())))
@@ -388,22 +401,22 @@ macro_rules! queries {
                 self.iter_metadata().position(|m| m.field_id == id)
             }
         }
-        fn at(&self, i: usize) -> Option<ReplayFieldRefV6<'_>> {
-            Some(ReplayFieldRefV6 {
+        fn at(&self, i: usize) -> Option<ReplayFieldRefV7<'_>> {
+            Some(ReplayFieldRefV7 {
                 meta: self.metadata().get(i)?.into(),
                 old_value: (*self.old_values().get(i)?).into(),
                 new_value: (*self.new_values().get(i)?).into(),
                 payload: self.payload(),
             })
         }
-        pub fn field(&self, id: u16) -> Option<ReplayFieldRefV6<'_>> {
+        pub fn field(&self, id: u16) -> Option<ReplayFieldRefV7<'_>> {
             self.at(self.position(id)?)
         }
-        fn new_field(&self, id: u16) -> Option<ReplayFieldRefV6<'_>> {
+        fn new_field(&self, id: u16) -> Option<ReplayFieldRefV7<'_>> {
             let i = self.position(id)?;
-            let mut meta = FieldMetaV6::from(self.metadata().get(i)?);
+            let mut meta = FieldMetaV7::from(self.metadata().get(i)?);
             meta.flags &= NEW;
-            Some(ReplayFieldRefV6 {
+            Some(ReplayFieldRefV7 {
                 meta,
                 old_value: 0,
                 new_value: (*self.new_values().get(i)?).into(),
@@ -411,7 +424,10 @@ macro_rules! queries {
             })
         }
         required_fields!();
-        pub fn index_in<'b>(&'b self, positions: &'b mut [u32]) -> Result<ReplayIndexV6<'b>> {
+        pub fn index_in<'b>(
+            &'b self,
+            positions: &'b mut [u32],
+        ) -> Result<ReplayIndexV7<'b, $alloc>> {
             positions.fill(u32::MAX);
             for (i, m) in self.iter_metadata().enumerate() {
                 let slot = positions
@@ -419,7 +435,7 @@ macro_rules! queries {
                     .ok_or(Error::IndexCapacity)?;
                 *slot = (*slot).min(i as u32);
             }
-            Ok(ReplayIndexV6 {
+            Ok(ReplayIndexV7 {
                 positions,
                 source: Source::$source(self),
             })
@@ -427,8 +443,8 @@ macro_rules! queries {
     };
 }
 
-#[derive(Debug)]
-pub struct ReplayableDomainEventV6<'a> {
+#[derive(Debug, Clone)]
+pub struct ReplayableDomainEventV7<A: Allocator = Global> {
     pub domain_event_type: u8,
     pub t: u8,
     pub p: u8,
@@ -441,7 +457,7 @@ pub struct ReplayableDomainEventV6<'a> {
     pub logical_ts: u64,
     pub change_type: u8,
 
-    fields: ReplayFieldsV6<'a>,
+    fields: ReplayFieldsV7<A>,
 }
 macro_rules! inline_field {
     ($method:ident,$kind:ident,$ty:ty,$convert:expr) => {
@@ -453,10 +469,10 @@ macro_rules! inline_field {
         }
     };
 }
-impl<'arena> ReplayableDomainEventV6<'arena> {
+impl<A: Allocator> ReplayableDomainEventV7<A> {
     /// 借用事件的 rkyv 归档投影，序列化时写入紧凑的对齐归档缓冲区。
-    pub fn archive_projection(&self) -> ReplayableDomainEventArchiveV6<'_> {
-        ReplayableDomainEventArchiveV6 {
+    pub fn archive_projection(&self) -> ReplayableDomainEventArchiveV7<'_> {
+        ReplayableDomainEventArchiveV7 {
             magic: MAGIC,
             domain_event_type: self.domain_event_type,
             t: self.t,
@@ -491,8 +507,12 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         )?;
         Ok(out.len())
     }
+    queries!(Memory, A);
+}
+
+impl ReplayableDomainEventV7 {
     /// 输入应为完整、对齐的单条归档。先检查 rkyv 结构，再校验各列的业务约束。
-    pub fn view(input: &[u8]) -> Result<ReplayableDomainEventViewV6<'_>> {
+    pub fn view(input: &[u8]) -> Result<ReplayableDomainEventViewV7<'_>> {
         let root = rkyv::access::<ArchiveRoot, rkyv::rancor::Error>(input)?;
         if root.magic != MAGIC {
             return Err(Error::InvalidMagic);
@@ -503,7 +523,7 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         {
             return Err(Error::InvalidLength);
         }
-        let mut view = ReplayableDomainEventViewV6 { root, dense: true };
+        let mut view = ReplayableDomainEventViewV7 { root, dense: true };
         let mut dense = true;
         for (i, f) in view.iter().enumerate() {
             f.validate()?;
@@ -512,9 +532,11 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         view.dense = dense;
         Ok(view)
     }
-    queries!(Memory);
+}
+
+impl<A: Allocator + Clone> ReplayableDomainEventV7<A> {
     pub fn new_at_in(
-        arena: &'arena Bump,
+        alloc: A,
         count: usize,
         len: usize,
         t: u8,
@@ -548,11 +570,11 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
             previous_command_index,
             logical_ts,
             change_type,
-            fields: ReplayFieldsV6::new(arena, count, len)?,
+            fields: ReplayFieldsV7::new(alloc, count, len)?,
         })
     }
     pub fn new_in(
-        arena: &'arena Bump,
+        alloc: A,
         count: usize,
         len: usize,
         ts: u64,
@@ -562,20 +584,20 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         ty: u8,
         change: u8,
     ) -> Result<Self> {
-        Self::new_at_in(arena, count, len, 0, 0, ts, prev, 0, lsn, 0, id, ty, change)
+        Self::new_at_in(alloc, count, len, 0, 0, ts, prev, 0, lsn, 0, id, ty, change)
     }
     pub fn new_created_in(
-        arena: &'arena Bump,
+        alloc: A,
         count: usize,
         len: usize,
         ts: u64,
         id: u64,
         ty: u8,
     ) -> Result<Self> {
-        Self::new_in(arena, count, len, ts, 0, 0, id, ty, 0)
+        Self::new_in(alloc, count, len, ts, 0, 0, id, ty, 0)
     }
     pub fn new_updated_in(
-        arena: &'arena Bump,
+        alloc: A,
         count: usize,
         len: usize,
         ts: u64,
@@ -584,10 +606,10 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         id: u64,
         ty: u8,
     ) -> Result<Self> {
-        Self::new_in(arena, count, len, ts, prev, lsn, id, ty, 1)
+        Self::new_in(alloc, count, len, ts, prev, lsn, id, ty, 1)
     }
     pub fn new_deleted_in(
-        arena: &'arena Bump,
+        alloc: A,
         count: usize,
         len: usize,
         ts: u64,
@@ -596,12 +618,32 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         id: u64,
         ty: u8,
     ) -> Result<Self> {
-        Self::new_in(arena, count, len, ts, prev, lsn, id, ty, 2)
+        Self::new_in(alloc, count, len, ts, prev, lsn, id, ty, 2)
     }
-    pub fn field_changes(&self) -> &ReplayFieldsV6<'arena> {
+}
+
+impl<A: Allocator> ReplayableDomainEventV7<A> {
+    /// 保留事件头与预分配空间，清空所有字段，恢复稠密寻址。
+    pub fn clear_fields(&mut self) {
+        self.fields.metadata.clear();
+        self.fields.old_values.clear();
+        self.fields.new_values.clear();
+        self.fields.payload.clear();
+        self.fields.dense = true;
+    }
+
+    pub fn field_capacity(&self) -> usize {
+        self.fields.field_capacity
+    }
+
+    pub fn payload_capacity(&self) -> usize {
+        self.fields.payload_capacity
+    }
+
+    pub fn field_changes(&self) -> &ReplayFieldsV7<A> {
         &self.fields
     }
-    pub fn metadata(&self) -> &[FieldMetaV6] {
+    pub fn metadata(&self) -> &[FieldMetaV7] {
         &self.fields.metadata
     }
     pub fn old_values(&self) -> &[u64] {
@@ -621,7 +663,7 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
         if id == 0 {
             return Err(Error::InvalidId);
         }
-        if self.fields.metadata.len() == self.fields.metadata.capacity() {
+        if self.fields.metadata.len() == self.field_capacity() {
             return Err(Error::FieldCapacity);
         }
         Ok(())
@@ -630,7 +672,7 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
     fn push(&mut self, field_id: u16, field_type: Kind, old: Option<u64>, new: Option<u64>) {
         let flags = u8::from(old.is_some()) | (u8::from(new.is_some()) << 1);
         self.fields.append(
-            FieldMetaV6 {
+            FieldMetaV7 {
                 field_id,
                 field_type,
                 flags,
@@ -660,9 +702,7 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
             .ok_or(Error::Overflow)?;
         if required
             > self
-                .fields
-                .payload
-                .capacity()
+                .payload_capacity()
                 .saturating_sub(self.fields.payload.len())
         {
             return Err(Error::PayloadCapacity);
@@ -721,21 +761,21 @@ impl<'arena> ReplayableDomainEventV6<'arena> {
     }
 }
 // AsVec 归档后不再持有投影的引用。此处固定投影的类型参数，实际归档借用期由视图约束。
-type ArchiveRoot = ArchivedReplayableDomainEventArchiveV6<'static>;
+type ArchiveRoot = ArchivedReplayableDomainEventArchiveV7<'static>;
 
 /// 已校验的只读视图。列和扩展数据直接借用输入缓冲区。
-pub struct ReplayableDomainEventViewV6<'a> {
+pub struct ReplayableDomainEventViewV7<'a> {
     root: &'a ArchiveRoot,
     dense: bool,
 }
-impl<'a> std::ops::Deref for ReplayableDomainEventViewV6<'a> {
+impl<'a> std::ops::Deref for ReplayableDomainEventViewV7<'a> {
     type Target = ArchiveRoot;
     fn deref(&self) -> &Self::Target {
         self.root
     }
 }
-impl ReplayableDomainEventViewV6<'_> {
-    pub fn metadata(&self) -> &[ArchivedFieldMetaV6] {
+impl ReplayableDomainEventViewV7<'_> {
+    pub fn metadata(&self) -> &[ArchivedFieldMetaV7] {
         &self.root.metadata
     }
     pub fn old_values(&self) -> &[rkyv::Archived<u64>] {
@@ -750,5 +790,108 @@ impl ReplayableDomainEventViewV6<'_> {
     pub fn is_dense(&self) -> bool {
         self.dense
     }
-    queries!(Archive);
+    queries!(Archive, Global);
+}
+
+impl<A: Allocator + Clone> Clone for ReplayFieldsV7<A> {
+    fn clone(&self) -> Self {
+        // 克隆后仍可复用原有容量。
+        let mut fields = Self::with_capacity_in(
+            self.metadata.allocator().clone(),
+            self.field_capacity,
+            self.payload_capacity,
+        );
+        fields.metadata.extend_from_slice(&self.metadata);
+        fields.old_values.extend_from_slice(&self.old_values);
+        fields.new_values.extend_from_slice(&self.new_values);
+        fields.payload.extend_from_slice(&self.payload);
+        fields.dense = self.dense;
+        fields
+    }
+}
+
+impl<A: Allocator + Clone> ReplayFieldsV7<A> {
+    fn with_capacity_in(alloc: A, count: usize, len: usize) -> Self {
+        Self {
+            metadata: Vec::with_capacity_in(count, alloc.clone()),
+            old_values: Vec::with_capacity_in(count, alloc.clone()),
+            new_values: Vec::with_capacity_in(count, alloc.clone()),
+            payload: Vec::with_capacity_in(len, alloc),
+            field_capacity: count,
+            payload_capacity: len,
+            dense: true,
+        }
+    }
+}
+impl<A: Allocator> PartialEq for ReplayableDomainEventV7<A> {
+    fn eq(&self, other: &Self) -> bool {
+        self.domain_event_type == other.domain_event_type
+            && self.t == other.t
+            && self.p == other.p
+            && self.lsn == other.lsn
+            && self.command_index == other.command_index
+            && self.entity_id == other.entity_id
+            && self.entity_type == other.entity_type
+            && self.previous_lsn == other.previous_lsn
+            && self.previous_command_index == other.previous_command_index
+            && self.logical_ts == other.logical_ts
+            && self.change_type == other.change_type
+            && self.fields.metadata == other.fields.metadata
+            && self.fields.old_values == other.fields.old_values
+            && self.fields.new_values == other.fields.new_values
+            && self.fields.payload == other.fields.payload
+    }
+}
+impl<A: Allocator> Eq for ReplayableDomainEventV7<A> {}
+
+impl<'a> ReplayableDomainEventV7<&'a crate::Bump> {
+    /// 在热路径外为每个字段预留两个扩展值（含最长 42 字节的 PartyId）。
+    pub fn slot(arena: &'a crate::Bump, count: u16) -> Self {
+        let count = usize::from(count);
+        Self {
+            domain_event_type: 0,
+            t: 0,
+            p: 0,
+            lsn: 0,
+            command_index: 0,
+            entity_id: 0,
+            entity_type: 0,
+            previous_lsn: 0,
+            previous_command_index: 0,
+            logical_ts: 0,
+            change_type: 0,
+            fields: ReplayFieldsV7::with_capacity_in(
+                arena,
+                count,
+                count.saturating_mul(2 * crate::PartyId::MAX_LEN),
+            ),
+        }
+    }
+    pub fn reset_header<E: crate::Entity>(
+        &mut self,
+        entity: &E,
+        metadata: &crate::LogEntryMetadata,
+        kind: EntityChangeTypeV7,
+    ) {
+        self.clear_fields();
+        self.domain_event_type = 0;
+        self.t = metadata.topic();
+        self.p = metadata.partition();
+        self.logical_ts = metadata.logical_ts();
+        self.lsn = metadata.lsn();
+        self.command_index = metadata.command_index();
+        self.entity_id = entity.entity_id();
+        self.entity_type = E::entity_type();
+        let version = if kind == EntityChangeTypeV7::Created {
+            EntityVersion {
+                lsn: 0,
+                command_index: 0,
+            }
+        } else {
+            entity.version()
+        };
+        self.previous_lsn = version.lsn;
+        self.previous_command_index = version.command_index;
+        self.change_type = kind.as_tag();
+    }
 }

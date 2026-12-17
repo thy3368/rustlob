@@ -1,5 +1,5 @@
 use base_types_v2::Symbol;
-use common_entity::ReplayableDomainEvent;
+use common_entity::ReplayableDomainEventViewV7;
 use rust_decimal::Decimal;
 
 use crate::LobError;
@@ -18,9 +18,18 @@ pub trait LobOrder: Copy + std::fmt::Debug + Send + Sync + 'static {
     fn size(&self) -> Decimal;
     fn created_at(&self) -> u64;
     fn entity_ver(&self) -> u64;
+    fn entity_command_index(&self) -> u32 {
+        0
+    }
     fn is_active(&self) -> bool;
-    fn from_replay_event(event: &ReplayableDomainEvent, id: u64) -> Result<Self, crate::LobError>;
-    fn apply_replay_event(self, event: &ReplayableDomainEvent) -> Result<Self, crate::LobError>;
+    fn from_replay_event(
+        event: &ReplayableDomainEventViewV7,
+        id: u64,
+    ) -> Result<Self, crate::LobError>;
+    fn apply_replay_event(
+        self,
+        event: &ReplayableDomainEventViewV7,
+    ) -> Result<Self, crate::LobError>;
 }
 
 pub trait AssetLobV2 {
@@ -48,6 +57,6 @@ pub trait AssetLobV2 {
 
     fn symbol(&self) -> Symbol;
 
-    fn replay_events(&mut self, events: &[ReplayableDomainEvent]) -> Result<(), LobError>;
-    fn replay_event(&mut self, event: &ReplayableDomainEvent) -> Result<(), LobError>;
+    fn replay_events(&mut self, events: &[ReplayableDomainEventViewV7]) -> Result<(), LobError>;
+    fn replay_event(&mut self, event: &ReplayableDomainEventViewV7) -> Result<(), LobError>;
 }

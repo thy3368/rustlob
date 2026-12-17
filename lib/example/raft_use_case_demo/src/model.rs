@@ -125,7 +125,15 @@ fn request(items: Vec<common_entity::LogEntry<SpotBlockCommandV2>>) -> SpotRaftR
 }
 
 fn entry(lsn: u64, command: SpotBlockCommandV2) -> common_entity::LogEntry<SpotBlockCommandV2> {
-    LogEntrySequencer::from_metadata_with_topic(0, 0, lsn, lsn, lsn, USER_ID.to_owned(), command)
+    LogEntrySequencer::from_metadata_with_topic(
+        0,
+        0,
+        lsn,
+        lsn,
+        lsn,
+        common_entity::PartyId::new(USER_ID).expect("valid static party id"),
+        command,
+    )
 }
 
 fn place_command() -> SpotBlockCommandV2 {
@@ -138,7 +146,7 @@ fn place_command() -> SpotBlockCommandV2 {
         size: Decimal::from(2),
         order_type: OrderType::Limit { tif: OrderTif::Gtc },
         relation: OrderGroupRelation::Standalone,
-        cloid: Some(example_core_entity::Cloid::parse(CLOID).unwrap()),
+        cloid: Some(common_entity::Cloid::parse(CLOID).unwrap()),
         fee_bps: 10,
     })
 }

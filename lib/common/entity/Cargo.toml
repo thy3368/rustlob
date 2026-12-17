@@ -17,7 +17,7 @@ hardware-profile = []
 performance-contract = ["allocation-contract", "work-contract", "contention-contract", "copy-contract", "capacity-contract"]
 
 [dependencies]
-bumpalo = { version = "3.19", features = ["collections", "serde"] }
+bumpalo = { version = "3.19", features = ["collections", "serde", "allocator_api"] }
 bincode = "1.3.3"
 entity_derive = { path = "../entity_derive" }
 minstant = "0.1"

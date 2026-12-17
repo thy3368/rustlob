@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use common_entity::{
     CreatedEntityEvent, Entity, EntityError, LogEntryMetadata, LogEntrySequencer,
-    ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff, UpdatedEntityEvents,
+    ReplayableDomainEventV7, ReplayableEntityChanged, UpdatedEntityEvents,
 };
 use example_core_entity::entity::common::common_trade::TradeBase;
 use example_core_entity::spot::{SpotTradeSettlementStatus, SpotTradeV3};
@@ -22,30 +22,30 @@ pub struct MatchSpotOrderInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MatchSpotOrderPipeChanges {
+pub enum MatchSpotOrderPipeChanges<'a> {
     Resting,
     PartiallyFilled {
-        taker: UpdatedEntityEvents<SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<SpotTradeV3>>,
+        taker: UpdatedEntityEvents<'a, SpotOrderV7>,
+        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     Filled {
-        taker: UpdatedEntityEvents<SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<SpotTradeV3>>,
+        taker: UpdatedEntityEvents<'a, SpotOrderV7>,
+        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     CanceledAfterPartialFill {
-        taker: UpdatedEntityEvents<SpotOrderV7>,
-        makers: Vec<UpdatedEntityEvents<SpotOrderV7>>,
-        trades: Vec<CreatedEntityEvent<SpotTradeV3>>,
+        taker: UpdatedEntityEvents<'a, SpotOrderV7>,
+        makers: Vec<UpdatedEntityEvents<'a, SpotOrderV7>>,
+        trades: Vec<CreatedEntityEvent<'a, SpotTradeV3>>,
     },
     Rejected {
-        taker: UpdatedEntityEvents<SpotOrderV7>,
+        taker: UpdatedEntityEvents<'a, SpotOrderV7>,
     },
 }
 
-impl ReplayableEntityChanged for MatchSpotOrderPipeChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for MatchSpotOrderPipeChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let (taker, makers, trades) = match self {
             Self::Resting => return Vec::new(),
             Self::PartiallyFilled {
@@ -92,21 +92,23 @@ struct PlannedFill {
 }
 
 /// 从只读订单快照生成一次现货撮合的实体变化与可重放事件。
-pub fn match_spot_order(
+pub fn match_spot_order<'a>(
+    arena: &'a common_entity::Bump,
     taker_before: &SpotOrderV7,
     makers: &[SpotOrderV7],
     input: MatchSpotOrderInput,
-) -> Result<MatchSpotOrderPipeChanges, EntityError> {
-    match_spot_order_from(taker_before, makers, input, 0)
+) -> Result<MatchSpotOrderPipeChanges<'a>, EntityError> {
+    match_spot_order_from(arena, taker_before, makers, input, 0)
 }
 
 /// 从指定 `command_index` 起生成撮合订单和成交事件。
-pub fn match_spot_order_from(
+pub fn match_spot_order_from<'a>(
+    arena: &'a common_entity::Bump,
     taker_before: &SpotOrderV7,
     makers: &[SpotOrderV7],
     input: MatchSpotOrderInput,
     command_index_start: u32,
-) -> Result<MatchSpotOrderPipeChanges, EntityError> {
+) -> Result<MatchSpotOrderPipeChanges<'a>, EntityError> {
     validate_orders(taker_before, makers)?;
     let taker_facts = taker_before.order_base();
     let crosses = |maker: &SpotOrderV7| match taker_facts.side {
@@ -116,6 +118,7 @@ pub fn match_spot_order_from(
 
     if taker_facts.effective_tif() == OrderTif::Alo && makers.iter().any(crosses) {
         let taker = transition_order(
+            arena,
             taker_before,
             SpotOrderV7Command::RejectedAsTaker,
             input.lsn,
@@ -185,6 +188,7 @@ pub fn match_spot_order_from(
     }
 
     let taker = transition_order(
+        arena,
         taker_before,
         SpotOrderV7Command::MatchedAsTaker {
             filled_size,
@@ -207,6 +211,7 @@ pub fn match_spot_order_from(
             .checked_add(increment)
             .ok_or_else(|| match_error("command index overflow"))?;
         maker_changes.push(transition_order(
+            arena,
             maker,
             SpotOrderV7Command::MatchedAsMaker {
                 filled_size: fill.size,
@@ -237,6 +242,7 @@ pub fn match_spot_order_from(
             .checked_add(increment)
             .ok_or_else(|| match_error("command index overflow"))?;
         trades.push(create_trade(
+            arena,
             &taker,
             maker,
             *fill,
@@ -285,13 +291,14 @@ fn validate_orders(taker: &SpotOrderV7, makers: &[SpotOrderV7]) -> Result<(), En
     Ok(())
 }
 
-fn transition_order(
+fn transition_order<'a>(
+    arena: &'a common_entity::Bump,
     before: &SpotOrderV7,
     command: SpotOrderV7Command,
     lsn: u64,
     command_index: u32,
     input: MatchSpotOrderInput,
-) -> Result<UpdatedEntityEvents<SpotOrderV7>, EntityError> {
+) -> Result<UpdatedEntityEvents<'a, SpotOrderV7>, EntityError> {
     let command = LogEntrySequencer::from_metadata_with_topic_at(
         input.topic,
         input.partition,
@@ -303,20 +310,20 @@ fn transition_order(
         command,
     );
     let mut after = before.clone();
-    let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-    event.field_changes.reserve(SpotOrderV7::MAX_FIELD_CHANGES);
+    let mut event = common_entity::ReplayableDomainEventV7::slot(arena, SpotOrderV7::FIELD_COUNT);
     crate::support::transition_fsm_with_event(before, command, &mut after, &mut event)?;
-    Ok(UpdatedEntityEvents::new(after, vec![event]))
+    Ok(UpdatedEntityEvents::new(after, [event]))
 }
 
-fn create_trade(
+fn create_trade<'a>(
+    arena: &'a common_entity::Bump,
     taker: &UpdatedEntityEvents<SpotOrderV7>,
     maker: &SpotOrderV7,
     fill: PlannedFill,
     lsn: u64,
     command_index: u32,
     input: MatchSpotOrderInput,
-) -> Result<CreatedEntityEvent<SpotTradeV3>, EntityError> {
+) -> Result<CreatedEntityEvent<'a, SpotTradeV3>, EntityError> {
     let taker_facts = taker.after().order_base();
     let mut trade = SpotTradeV3 {
         comon_trade: TradeBase {
@@ -348,7 +355,7 @@ fn create_trade(
         0,
         common_entity::PartyId::default(),
     );
-    let mut event = trade.track_create_event(&metadata)?;
+    let mut event = trade.create_event(arena, &metadata)?;
     event.domain_event_type = 1;
     Ok(CreatedEntityEvent::new(trade, event))
 }

@@ -143,7 +143,8 @@ impl SpotOrderApp {
             return Ok(None);
         }
         let mut state = decode_build_block_state(parent_state).map_err(|_| ())?;
-        let result = build_block_spot_v3(&command.items, &mut state).map_err(|_| ())?;
+        let arena = common_entity::Bump::new();
+        let result = build_block_spot_v3(&arena, &command.items, &mut state).map_err(|_| ())?;
         let applied_count = result
             .command_results
             .iter()
@@ -301,7 +302,7 @@ pub fn presequence_commands(
         let lsn = prefix
             .checked_add(ordinal)
             .ok_or("spot block LSN overflows")?;
-        let user = "buyer".to_owned();
+        let user = common_entity::PartyId::new("buyer").map_err(|_| "invalid buyer")?;
         items.push(common_entity::LogEntrySequencer::from_metadata_with_topic(
             0, 0, lsn, lsn, ordinal, user, command,
         ));

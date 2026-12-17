@@ -1,5 +1,5 @@
 use common_entity::{
-    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged,
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents, UseCaseV3,
 };
 use example_core_entity::common::identifiers::OrderId;
@@ -24,13 +24,13 @@ pub struct CancelSpotOrderFsmV3State {
 
 /// 取消后的聚合状态与 FSM 原生 replay 事件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CancelSpotOrderFsmV3Changes {
-    pub order: UpdatedEntityEvents<SpotOrderV7>,
-    pub balance: Option<UpdatedEntityEvents<BalanceV2>>,
+pub struct CancelSpotOrderFsmV3Changes<'a> {
+    pub order: UpdatedEntityEvents<'a, SpotOrderV7>,
+    pub balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
-impl ReplayableEntityChanged for CancelSpotOrderFsmV3Changes {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for CancelSpotOrderFsmV3Changes<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         let mut events = self.order.replayable_events();
         if let Some(balance) = &self.balance {
             events.extend(balance.replayable_events());
@@ -70,7 +70,7 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
     type Command = CancelSpotOrderFsmV3Cmd;
     type StateGiven = CancelSpotOrderFsmV3State;
     type Error = CancelSpotOrderFsmV3Error;
-    type StateChanged = CancelSpotOrderFsmV3Changes;
+    type StateChanged<'a> = CancelSpotOrderFsmV3Changes<'a>;
 
     fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
         match &cmd.payload().order_id {
@@ -87,11 +87,12 @@ impl common_entity::UseCaseV3Kernel for CancelSpotOrderFsmV3UseCase {
         validate_state(cmd, state)
     }
 
-    fn compute_state_changed_only_into_unchecked(
+    fn compute_state_changed_only_into_unchecked<'a>(
         &self,
+        _arena: &'a common_entity::Bump,
         cmd: &LogEntry<Self::Command>,
         state: &Self::StateGiven,
-        state_changed: &mut Self::StateChanged,
+        state_changed: &mut Self::StateChanged<'a>,
     ) -> Result<(), Self::Error> {
         compute_changes_into(
             &state.order,

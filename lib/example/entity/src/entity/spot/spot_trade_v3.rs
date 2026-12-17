@@ -1,7 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, EntityMutationModel, FourColorArchetype,
-    TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, EntityError, EntityMutationModel, FourColorArchetype};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -62,70 +59,166 @@ pub struct SpotTradeV3 {
     pub command_index: u32,
 }
 
-impl TrackDiff for SpotTradeV3 {
-    const MAX_FIELD_CHANGES: usize = 2;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        let trade = &self.comon_trade;
-        vec![
-            EntityFieldChange::new("trade_id", "", trade.trade_id.to_string()),
-            EntityFieldChange::new("taker_order_id", "", trade.taker_order_id.to_string()),
-            EntityFieldChange::new("maker_order_id", "", trade.maker_order_id.to_string()),
-            EntityFieldChange::new("price", "", trade.price.to_string()),
-            EntityFieldChange::new("size", "", trade.size.to_string()),
-            EntityFieldChange::new("taker_fee", "", trade.taker_fee.to_string()),
-            EntityFieldChange::new("maker_fee", "", trade.maker_fee.to_string()),
-            EntityFieldChange::new(
-                "settlement_status",
-                "",
-                format!("{:?}", self.settlement_status),
-            ),
-            EntityFieldChange::new("created_at", "", trade.created_at.to_string()),
-            EntityFieldChange::new("updated_at", "", trade.updated_at.to_string()),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let mut changes = Vec::new();
-        if self.settlement_status != other.settlement_status {
-            changes.push(EntityFieldChange::new(
-                "settlement_status",
-                format!("{:?}", self.settlement_status),
-                format!("{:?}", other.settlement_status),
-            ));
-        }
-        if self.comon_trade.updated_at != other.comon_trade.updated_at {
-            changes.push(EntityFieldChange::new(
-                "updated_at",
-                self.comon_trade.updated_at.to_string(),
-                other.comon_trade.updated_at.to_string(),
-            ));
-        }
-        changes
-    }
-    fn track_update_event_from_into(
+impl SpotTradeV3 {
+    pub const FIELD_COUNT: u16 = 15;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.comon_trade.trade_id != self.comon_trade.trade_id) {
+            event.add_u64(
+                1,
+                before.map(|old| old.comon_trade.trade_id),
+                Some(self.comon_trade.trade_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.symbol != self.comon_trade.symbol) {
+            event.add_u32(
+                2,
+                before.map(|old| old.comon_trade.symbol.id()),
+                Some(self.comon_trade.symbol.id()),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.taker_party != self.comon_trade.taker_party) {
+            event.add_str(
+                3,
+                before.map(|old| old.comon_trade.taker_party.as_str()),
+                Some(self.comon_trade.taker_party.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.maker_party != self.comon_trade.maker_party) {
+            event.add_str(
+                4,
+                before.map(|old| old.comon_trade.maker_party.as_str()),
+                Some(self.comon_trade.maker_party.as_str()),
+            )?;
+        }
+        if before
+            .is_none_or(|old| old.comon_trade.taker_order_id != self.comon_trade.taker_order_id)
+        {
+            event.add_u64(
+                5,
+                before.map(|old| old.comon_trade.taker_order_id),
+                Some(self.comon_trade.taker_order_id),
+            )?;
+        }
+        if before
+            .is_none_or(|old| old.comon_trade.maker_order_id != self.comon_trade.maker_order_id)
+        {
+            event.add_u64(
+                6,
+                before.map(|old| old.comon_trade.maker_order_id),
+                Some(self.comon_trade.maker_order_id),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.taker_side != self.comon_trade.taker_side) {
+            event.add_u32(
+                7,
+                before.map(|old| old.comon_trade.taker_side as u32),
+                Some(self.comon_trade.taker_side as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.price != self.comon_trade.price) {
+            event.add_u128(
+                8,
+                before.map(|old| u128::from_le_bytes(old.comon_trade.price.serialize())),
+                Some(u128::from_le_bytes(self.comon_trade.price.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.size != self.comon_trade.size) {
+            event.add_u128(
+                9,
+                before.map(|old| u128::from_le_bytes(old.comon_trade.size.serialize())),
+                Some(u128::from_le_bytes(self.comon_trade.size.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.taker_fee != self.comon_trade.taker_fee) {
+            event.add_u128(
+                10,
+                before.map(|old| u128::from_le_bytes(old.comon_trade.taker_fee.serialize())),
+                Some(u128::from_le_bytes(self.comon_trade.taker_fee.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.maker_fee != self.comon_trade.maker_fee) {
+            event.add_u128(
+                11,
+                before.map(|old| u128::from_le_bytes(old.comon_trade.maker_fee.serialize())),
+                Some(u128::from_le_bytes(self.comon_trade.maker_fee.serialize())),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.created_at != self.comon_trade.created_at) {
+            event.add_u64(
+                12,
+                before.map(|old| old.comon_trade.created_at),
+                Some(self.comon_trade.created_at),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.updated_at != self.comon_trade.updated_at) {
+            event.add_u64(
+                13,
+                before.map(|old| old.comon_trade.updated_at),
+                Some(self.comon_trade.updated_at),
+            )?;
+        }
+        if before.is_none_or(|old| old.comon_trade.version != self.comon_trade.version) {
+            event.add_u64(
+                14,
+                before.map(|old| old.comon_trade.version),
+                Some(self.comon_trade.version),
+            )?;
+        }
+        if before.is_none_or(|old| old.settlement_status != self.settlement_status) {
+            event.add_u32(
+                15,
+                before.map(|old| old.settlement_status as u32),
+                Some(self.settlement_status as u32),
+            )?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_debug_change(
-            changes,
-            "settlement_status",
-            &old.settlement_status,
-            &self.settlement_status,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &old.comon_trade.updated_at,
-            &self.comon_trade.updated_at,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -153,13 +246,6 @@ impl Entity for SpotTradeV3 {
     }
     fn aggregate_role() -> AggregateRole {
         AggregateRole::AggregateRoot
-    }
-    fn replay_field_type(name: &str) -> u8 {
-        if matches!(name, "created_at" | "updated_at") {
-            1
-        } else {
-            0
-        }
     }
 
     fn owner_id(&self) -> common_entity::PartyId {
@@ -237,7 +323,16 @@ impl SpotTradeV3 {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotTradeV3 {
+impl common_entity::fsm_v3::FsmKernel for SpotTradeV3 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = SpotTradeV3Command;
     type Error = SpotTradeStateError;
 
@@ -274,5 +369,11 @@ impl common_entity::fsm_v2::FsmKernel for SpotTradeV3 {
                 Err(SpotTradeStateError::AlreadySettled)
             }
         }
+    }
+}
+
+impl From<common_entity::ReplayErrorV7> for SpotTradeStateError {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
     }
 }

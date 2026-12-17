@@ -1,7 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityFieldChange, FinancialClassification, FourColorArchetype,
-    ReplayableDomainEvent, TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, FinancialClassification, FourColorArchetype};
 use lob_repo_v2::LobError;
 use lob_repo_v2::lob::LobOrder;
 use rust_decimal::Decimal;
@@ -425,155 +422,158 @@ impl HyperliquidPerpOrder {
     }
 }
 
-impl TrackDiff for HyperliquidPerpOrder {
-    const MAX_FIELD_CHANGES: usize = 15;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("order_id", "", self.order_id.to_string()),
-            EntityFieldChange::new("exchange_oid", "", option_u64_value(self.exchange_oid)),
-            EntityFieldChange::new("asset", "", self.asset.to_string()),
-            EntityFieldChange::new("account_id", "", self.account_id.as_str()),
-            EntityFieldChange::new("symbol", "", self.symbol.as_str()),
-            EntityFieldChange::new("side", "", self.side.as_str()),
-            EntityFieldChange::new("execution", "", self.execution.as_str()),
-            EntityFieldChange::new("time_in_force", "", self.time_in_force.as_str()),
-            EntityFieldChange::new("price", "", self.order_price().to_string()),
-            EntityFieldChange::new("qty", "", self.sz.to_string()),
-            EntityFieldChange::new("filled_qty", "", self.filled_sz.to_string()),
-            EntityFieldChange::new("status", "", self.status.as_str()),
-            EntityFieldChange::new("reduce_only", "", self.reduce_only.to_string()),
-            EntityFieldChange::new("is_liquidation", "", self.is_liquidation.to_string()),
-            EntityFieldChange::new(
-                "liquidation_id",
-                "",
-                self.liquidation_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_default(),
-            ),
-            EntityFieldChange::new(
-                "client_order_id",
-                "",
-                self.client_order_id
-                    .map(|id| id.to_string())
-                    .unwrap_or_default(),
-            ),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let mut changes = Vec::with_capacity(0);
-
-        push_change(
-            &mut changes,
-            "exchange_oid",
-            option_u64_value(self.exchange_oid),
-            option_u64_value(other.exchange_oid),
-        );
-        push_change(
-            &mut changes,
-            "asset",
-            self.asset.to_string(),
-            other.asset.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "account_id",
-            self.account_id.as_str(),
-            other.account_id.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "symbol",
-            self.symbol.as_str(),
-            other.symbol.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "side",
-            self.side.as_str(),
-            other.side.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "execution",
-            self.execution.as_str(),
-            other.execution.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "time_in_force",
-            self.time_in_force.as_str(),
-            other.time_in_force.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "price",
-            self.order_price().to_string(),
-            other.order_price().to_string(),
-        );
-        push_change(
-            &mut changes,
-            "qty",
-            self.sz.to_string(),
-            other.sz.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "filled_qty",
-            self.filled_sz.to_string(),
-            other.filled_sz.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "status",
-            self.status.as_str(),
-            other.status.as_str(),
-        );
-        push_change(
-            &mut changes,
-            "reduce_only",
-            self.reduce_only.to_string(),
-            other.reduce_only.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "is_liquidation",
-            self.is_liquidation.to_string(),
-            other.is_liquidation.to_string(),
-        );
-        push_change(
-            &mut changes,
-            "liquidation_id",
-            self.liquidation_id
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-            other
-                .liquidation_id
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-        );
-        push_change(
-            &mut changes,
-            "client_order_id",
-            self.client_order_id
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-            other
-                .client_order_id
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-        );
-
-        changes
-    }
-    fn track_update_event_from_into(
+impl HyperliquidPerpOrder {
+    pub const FIELD_COUNT: u16 = 17;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.order_id != self.order_id) {
+            event.add_u64(1, before.map(|old| old.order_id), Some(self.order_id))?;
+        }
+        if before.is_none_or(|old| old.exchange_oid != self.exchange_oid) {
+            event.add_u64(
+                2,
+                before.and_then(|old| old.exchange_oid),
+                self.exchange_oid,
+            )?;
+        }
+        if before.is_none_or(|old| old.asset != self.asset) {
+            event.add_u32(3, before.map(|old| old.asset), Some(self.asset))?;
+        }
+        if before.is_none_or(|old| old.account_id != self.account_id) {
+            event.add_str(
+                4,
+                before.map(|old| old.account_id.as_str()),
+                Some(self.account_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.symbol != self.symbol) {
+            event.add_str(
+                5,
+                before.map(|old| old.symbol.as_str()),
+                Some(self.symbol.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.side != self.side) {
+            event.add_u32(6, before.map(|old| old.side as u32), Some(self.side as u32))?;
+        }
+        if before.is_none_or(|old| old.execution.as_str() != self.execution.as_str()) {
+            event.add_str(
+                7,
+                before.map(|old| old.execution.as_str()),
+                Some(self.execution.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.execution.order_price() != self.execution.order_price()) {
+            event.add_u64(
+                8,
+                before.map(|old| old.execution.order_price()),
+                Some(self.execution.order_price()),
+            )?;
+        }
+        if before.is_none_or(|old| old.time_in_force != self.time_in_force) {
+            event.add_u32(
+                9,
+                before.map(|old| old.time_in_force as u32),
+                Some(self.time_in_force as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.sz != self.sz) {
+            event.add_u64(10, before.map(|old| old.sz), Some(self.sz))?;
+        }
+        if before.is_none_or(|old| old.filled_sz != self.filled_sz) {
+            event.add_u64(11, before.map(|old| old.filled_sz), Some(self.filled_sz))?;
+        }
+        if before.is_none_or(|old| old.status != self.status) {
+            event.add_u32(
+                12,
+                before.map(|old| old.status as u32),
+                Some(self.status as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.reduce_only != self.reduce_only) {
+            event.add_bool(
+                13,
+                before.map(|old| old.reduce_only),
+                Some(self.reduce_only),
+            )?;
+        }
+        if before.is_none_or(|old| old.is_liquidation != self.is_liquidation) {
+            event.add_bool(
+                14,
+                before.map(|old| old.is_liquidation),
+                Some(self.is_liquidation),
+            )?;
+        }
+        if before.is_none_or(|old| old.liquidation_id != self.liquidation_id) {
+            event.add_str(
+                15,
+                before.and_then(|old| old.liquidation_id.as_ref().map(|value| value.as_str())),
+                self.liquidation_id.as_ref().map(|value| value.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.client_order_id != self.client_order_id) {
+            event.add_bytes(
+                16,
+                before.and_then(|old| {
+                    old.client_order_id
+                        .as_ref()
+                        .map(|value| value.as_bytes().as_slice())
+                }),
+                self.client_order_id
+                    .as_ref()
+                    .map(|value| value.as_bytes().as_slice()),
+            )?;
+        }
+        if before.is_none_or(|old| old.version != self.version) {
+            event.add_u64(17, before.map(|old| old.version), Some(self.version))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::project_update_event_from_diff(self, old, metadata, event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -616,15 +616,6 @@ impl Entity for HyperliquidPerpOrder {
     fn lsn(&self) -> u64 {
         self.version
     }
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "order_id" | "account_id" | "symbol" | "side" | "execution" | "time_in_force"
-            | "status" | "reduce_only" | "is_liquidation" | "liquidation_id"
-            | "client_order_id" => 0,
-            "exchange_oid" | "asset" | "price" | "qty" | "filled_qty" => 1,
-            _ => 0,
-        }
-    }
 
     fn is_derived() -> bool {
         false
@@ -644,23 +635,6 @@ impl Entity for HyperliquidPerpOrder {
 
     fn updated_at(&self) -> u64 {
         todo!()
-    }
-}
-
-fn option_u64_value(value: Option<u64>) -> String {
-    value.map(|value| value.to_string()).unwrap_or_default()
-}
-
-fn push_change(
-    changes: &mut Vec<EntityFieldChange>,
-    field_name: &'static str,
-    old_value: impl Into<String>,
-    new_value: impl Into<String>,
-) {
-    let old_value = old_value.into();
-    let new_value = new_value.into();
-    if old_value != new_value {
-        changes.push(EntityFieldChange::new(field_name, old_value, new_value));
     }
 }
 
@@ -711,11 +685,17 @@ impl LobOrder for HyperliquidPerpOrder {
         todo!()
     }
 
-    fn from_replay_event(_event: &ReplayableDomainEvent, _id: u64) -> Result<Self, LobError> {
+    fn from_replay_event(
+        _event: &common_entity::ReplayableDomainEventViewV7,
+        _id: u64,
+    ) -> Result<Self, LobError> {
         todo!()
     }
 
-    fn apply_replay_event(self, _event: &ReplayableDomainEvent) -> Result<Self, LobError> {
+    fn apply_replay_event(
+        self,
+        _event: &common_entity::ReplayableDomainEventViewV7,
+    ) -> Result<Self, LobError> {
         todo!()
     }
 }

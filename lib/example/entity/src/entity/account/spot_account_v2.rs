@@ -1,6 +1,4 @@
-use common_entity::{
-    AggregateRole, Entity, EntityError, EntityFieldChange, FourColorArchetype, PartyId, TrackDiff,
-};
+use common_entity::{AggregateRole, Entity, EntityError, FourColorArchetype, PartyId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -135,7 +133,16 @@ impl SpotAccount {
     }
 }
 
-impl common_entity::fsm_v2::FsmKernel for SpotAccount {
+impl common_entity::fsm_v3::FsmKernel for SpotAccount {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
     type Command = SpotAccountEvent;
     type Error = SpotAccountError;
 
@@ -188,75 +195,87 @@ impl common_entity::fsm_v2::FsmKernel for SpotAccount {
     }
 }
 
-impl TrackDiff for SpotAccount {
-    const MAX_FIELD_CHANGES: usize = 3;
-
-    fn created_field_changes(&self) -> Vec<EntityFieldChange> {
-        vec![
-            EntityFieldChange::new("account_id", "", self.account_id.to_string()),
-            EntityFieldChange::new("party_id", "", self.party_id.to_string()),
-            EntityFieldChange::new("status", "", self.status.as_str()),
-            EntityFieldChange::new("operator_id", "", self.operator_id()),
-            EntityFieldChange::new("created_at", "", self.created_at.to_string()),
-            EntityFieldChange::new("updated_at", "", self.updated_at.to_string()),
-        ]
-    }
-
-    fn diff(&self, other: &Self) -> Vec<EntityFieldChange> {
-        let mut changes = Vec::with_capacity(3);
-        if self.status != other.status {
-            changes.push(EntityFieldChange::new(
-                "status",
-                self.status.as_str(),
-                other.status.as_str(),
-            ));
-        }
-        if self.operator_id != other.operator_id {
-            changes.push(EntityFieldChange::new(
-                "operator_id",
-                self.operator_id(),
-                other.operator_id(),
-            ));
-        }
-        if self.updated_at != other.updated_at {
-            changes.push(EntityFieldChange::new(
-                "updated_at",
-                self.updated_at.to_string(),
-                other.updated_at.to_string(),
-            ));
-        }
-        changes
-    }
-    fn track_update_event_from_into(
+impl SpotAccount {
+    pub const FIELD_COUNT: u16 = 6;
+    fn write_fields(
         &self,
-        old: &Self,
+        before: Option<&Self>,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        if before.is_none_or(|old| old.account_id != self.account_id) {
+            event.add_u64(1, before.map(|old| old.account_id), Some(self.account_id))?;
+        }
+        if before.is_none_or(|old| old.party_id != self.party_id) {
+            event.add_str(
+                2,
+                before.map(|old| old.party_id.as_str()),
+                Some(self.party_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.status != self.status) {
+            event.add_u32(
+                3,
+                before.map(|old| old.status as u32),
+                Some(self.status as u32),
+            )?;
+        }
+        if before.is_none_or(|old| old.operator_id != self.operator_id) {
+            event.add_str(
+                4,
+                before.map(|old| old.operator_id.as_str()),
+                Some(self.operator_id.as_str()),
+            )?;
+        }
+        if before.is_none_or(|old| old.created_at != self.created_at) {
+            event.add_u64(5, before.map(|old| old.created_at), Some(self.created_at))?;
+        }
+        if before.is_none_or(|old| old.updated_at != self.updated_at) {
+            event.add_u64(6, before.map(|old| old.updated_at), Some(self.updated_at))?;
+        }
+
+        Ok(())
+    }
+    pub fn create_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
         metadata: &common_entity::LogEntryMetadata,
-        event: &mut common_entity::ReplayableDomainEvent,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        event.reset_header(self, metadata, common_entity::EntityChangeTypeV7::Created);
+        self.write_fields(None, &mut event)?;
+        Ok(event)
+    }
+    pub fn write_update(
+        &self,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
     ) -> Result<(), common_entity::EntityError> {
-        common_entity::prepare_update_event(self, old, metadata, event)?;
-        let changes = &mut event.field_changes;
-        common_entity::push_replay_display_change(
-            changes,
-            "status",
-            &old.status.as_str(),
-            &self.status.as_str(),
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "operator_id",
-            &old.operator_id,
-            &self.operator_id,
-            0,
-        );
-        common_entity::push_replay_display_change(
-            changes,
-            "updated_at",
-            &old.updated_at,
-            &self.updated_at,
-            1,
-        );
-        common_entity::finish_update_event::<Self>(event)
+        if common_entity::Entity::entity_id(self) != common_entity::Entity::entity_id(before) {
+            return Err(common_entity::EntityError::Static("entity ID mismatch"));
+        }
+        event.reset_header(before, metadata, common_entity::EntityChangeTypeV7::Updated);
+        self.write_fields(Some(before), event)?;
+        if event.field_change_count() == 0 {
+            return Err(common_entity::EntityError::NoChangesDetected);
+        }
+        Ok(())
+    }
+    pub fn update_event<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        before: &Self,
+        metadata: &common_entity::LogEntryMetadata,
+    ) -> Result<
+        common_entity::ReplayableDomainEventV7<&'a common_entity::Bump>,
+        common_entity::EntityError,
+    > {
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, Self::FIELD_COUNT);
+        self.write_update(before, metadata, &mut event)?;
+        Ok(event)
     }
 }
 
@@ -300,10 +319,10 @@ impl Entity for SpotAccount {
     fn aggregate_role() -> AggregateRole {
         AggregateRole::AggregateRoot
     }
-    fn replay_field_type(field_name: &str) -> u8 {
-        match field_name {
-            "account_id" | "party_id" | "operator_id" | "created_at" | "updated_at" => 1,
-            _ => 0,
-        }
+}
+
+impl From<common_entity::ReplayErrorV7> for SpotAccountError {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
     }
 }

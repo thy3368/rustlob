@@ -1,6 +1,6 @@
 //! 新增 FsmKernel 实体或命令时，在此补充成功与业务拒绝用例。
 use common_entity::LogEntrySequencer;
-use common_entity::fsm_v2::Fsm;
+use common_entity::fsm_v3::Fsm;
 use common_entity::harness::alloc_guard::Guard;
 use example_core_entity::account::coin::Coin;
 use example_core_entity::account::spot_account_v2::*;
@@ -31,11 +31,13 @@ fn symbol() -> Symbol {
 
 #[track_caller]
 fn transition<E: Fsm>(before: &E, command: E::Command) -> Result<E, E::Error> {
-    let (metadata, command) =
-        LogEntrySequencer::from_metadata(11, 99, 0, party(), command).into_parts();
+    let command = LogEntrySequencer::from_metadata(11, 99, 0, party(), command);
+    let arena = common_entity::Bump::new();
+    let mut event =
+        common_entity::ReplayableDomainEventV7::slot(&arena, E::MAX_FIELD_CHANGES as u16);
     let mut after = *before;
     let result = common_entity::assert_zero_alloc!({
-        before.derive_transition_into(&metadata, command, &mut after)
+        before.transition_into(command, &mut after, &mut event)
     });
     result.map(|_| after)
 }

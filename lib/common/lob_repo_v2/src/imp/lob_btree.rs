@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use base_types_v2::Symbol;
-use common_entity::{EntityChangeType, ReplayableDomainEvent};
+use common_entity::{EntityChangeTypeV7, ReplayableDomainEventViewV7};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,7 @@ pub struct LocalLobBtree<O: LobOrder> {
     asks: BTreeMap<Px, Vec<SlotIndex>>,
     /// 最后成功回放的事件 LSN，用于拒绝旧事件或重复事件。
     sequence: u64,
+    command_index: u32,
 }
 impl<O: LobOrder> LocalLobBtree<O> {
     pub fn new(symbol: Symbol) -> Self {
@@ -44,6 +45,7 @@ impl<O: LobOrder> LocalLobBtree<O> {
             bids: BTreeMap::new(),
             asks: BTreeMap::new(),
             sequence: 0,
+            command_index: 0,
         }
     }
     pub fn sequence(&self) -> u64 {
@@ -206,7 +208,7 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
     fn symbol(&self) -> Symbol {
         self.symbol
     }
-    fn replay_events(&mut self, events: &[ReplayableDomainEvent]) -> Result<(), LobError> {
+    fn replay_events(&mut self, events: &[ReplayableDomainEventViewV7]) -> Result<(), LobError> {
         let mut next = self.clone();
         for event in events {
             next.replay_event(event)?;
@@ -214,17 +216,22 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
         *self = next;
         Ok(())
     }
-    fn replay_event(&mut self, event: &ReplayableDomainEvent) -> Result<(), LobError> {
+    fn replay_event(&mut self, event: &ReplayableDomainEventViewV7) -> Result<(), LobError> {
         if event.entity_type != O::entity_type() {
             return Err(LobError::Event("wrong entity type".into()));
         }
-        let id = event.entity_id;
-        if event.lsn <= self.sequence {
+        let id = event.entity_id.to_native();
+        if (event.lsn.to_native(), event.command_index.to_native())
+            <= (self.sequence, self.command_index)
+        {
             return Err(LobError::Event("nonconsecutive event sequence".into()));
         }
         match event.change_type {
-            t if t == EntityChangeType::Created.as_tag() => {
-                if self.ids.contains_key(&id) || event.previous_lsn != 0 {
+            t if t == EntityChangeTypeV7::Created.as_tag() => {
+                if self.ids.contains_key(&id)
+                    || event.previous_lsn.to_native() != 0
+                    || event.previous_command_index.to_native() != 0
+                {
                     return Err(LobError::Event("invalid create".into()));
                 }
                 let order = O::from_replay_event(event, id)?;
@@ -233,11 +240,16 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
                 }
                 self.put(order);
             }
-            t if t == EntityChangeType::Updated.as_tag() => {
+            t if t == EntityChangeTypeV7::Updated.as_tag() => {
                 let old = self
                     .order(id)
                     .ok_or_else(|| LobError::Event("order does not exist".into()))?;
-                if old.entity_ver() != event.previous_lsn {
+                if (old.entity_ver(), old.entity_command_index())
+                    != (
+                        event.previous_lsn.to_native(),
+                        event.previous_command_index.to_native(),
+                    )
+                {
                     return Err(LobError::Event("invalid update".into()));
                 }
                 let order = old.apply_replay_event(event)?;
@@ -246,18 +258,24 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
                 }
                 self.put(order);
             }
-            t if t == EntityChangeType::Deleted.as_tag() => {
+            t if t == EntityChangeTypeV7::Deleted.as_tag() => {
                 let old = self
                     .order(id)
                     .ok_or_else(|| LobError::Event("order does not exist".into()))?;
-                if old.entity_ver() != event.previous_lsn {
+                if (old.entity_ver(), old.entity_command_index())
+                    != (
+                        event.previous_lsn.to_native(),
+                        event.previous_command_index.to_native(),
+                    )
+                {
                     return Err(LobError::Event("invalid delete".into()));
                 }
                 self.delete(id);
             }
             _ => return Err(LobError::Event("unknown change type".into())),
         }
-        self.sequence = event.lsn;
+        self.sequence = event.lsn.to_native();
+        self.command_index = event.command_index.to_native();
         Ok(())
     }
 }
@@ -265,7 +283,7 @@ impl<O: LobOrder> AssetLobV2 for LocalLobBtree<O> {
 #[cfg(test)]
 mod tests {
     use base_types_v2::{Coin, Symbol};
-    use common_entity::ReplayableDomainEvent;
+    use common_entity::ReplayableDomainEventViewV7;
     use rust_decimal::Decimal;
     use serde::{Deserialize, Serialize};
 
@@ -350,10 +368,10 @@ mod tests {
         fn is_active(&self) -> bool {
             true
         }
-        fn from_replay_event(_: &ReplayableDomainEvent, _: u64) -> Result<Self, LobError> {
+        fn from_replay_event(_: &ReplayableDomainEventViewV7, _: u64) -> Result<Self, LobError> {
             unreachable!("test orders are inserted directly")
         }
-        fn apply_replay_event(self, _: &ReplayableDomainEvent) -> Result<Self, LobError> {
+        fn apply_replay_event(self, _: &ReplayableDomainEventViewV7) -> Result<Self, LobError> {
             unreachable!("test orders are inserted directly")
         }
     }

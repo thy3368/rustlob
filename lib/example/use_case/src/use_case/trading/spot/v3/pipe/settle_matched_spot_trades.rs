@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use common_entity::{
-    Entity, LogEntrySequencer, ReplayableDomainEvent, ReplayableEntityChanged, TrackDiff,
+    Entity, LogEntrySequencer, ReplayableDomainEventV7, ReplayableEntityChanged,
     UpdatedEntityEvents,
 };
 use example_core_entity::spot::{SpotTradeV3, SpotTradeV3Command};
@@ -19,13 +19,13 @@ pub struct SettleMatchedSpotTradesInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettleTradesPipeChanges {
-    pub settled_trades: Vec<UpdatedEntityEvents<SpotTradeV3>>,
-    pub updated_balances: Vec<UpdatedEntityEvents<BalanceV2>>,
+pub struct SettleTradesPipeChanges<'a> {
+    pub settled_trades: Vec<UpdatedEntityEvents<'a, SpotTradeV3, 2>>,
+    pub updated_balances: Vec<UpdatedEntityEvents<'a, BalanceV2>>,
 }
 
-impl ReplayableEntityChanged for SettleTradesPipeChanges {
-    fn replayable_events(&self) -> Vec<&ReplayableDomainEvent> {
+impl<'a> ReplayableEntityChanged for SettleTradesPipeChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
         self.settled_trades
             .iter()
             .flat_map(ReplayableEntityChanged::replayable_events)
@@ -44,13 +44,14 @@ pub struct SettleMatchedSpotTradesError(pub String);
 /// 从指定 `command_index` 起结算同一 pipeline 产生的可信撮合结果。
 ///
 /// 结算负责派生并聚合余额变化；成交与余额的不变量由各自实体 FSM 校验。
-pub(crate) fn settle_matched_spot_trades_from(
-    matched: &MatchSpotOrderPipeChanges,
+pub(crate) fn settle_matched_spot_trades_from<'a>(
+    arena: &'a common_entity::Bump,
+    matched: &MatchSpotOrderPipeChanges<'a>,
     quote_balances: &BTreeMap<PartyId, BalanceV2>,
     base_balances: &BTreeMap<PartyId, BalanceV2>,
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
-) -> Result<SettleTradesPipeChanges, SettleMatchedSpotTradesError> {
+) -> Result<SettleTradesPipeChanges<'a>, SettleMatchedSpotTradesError> {
     let trades = match matched {
         MatchSpotOrderPipeChanges::Resting | MatchSpotOrderPipeChanges::Rejected { .. } => {
             return Ok(empty_changes());
@@ -120,8 +121,9 @@ pub(crate) fn settle_matched_spot_trades_from(
         }
     }
 
-    let settled_trades = transition_trades(trades, input, command_index_start)?;
+    let settled_trades = transition_trades(arena, trades, input, command_index_start)?;
     let updated_balances = transition_balances(
+        arena,
         balance_changes,
         settled_trades.len(),
         input,
@@ -133,7 +135,7 @@ pub(crate) fn settle_matched_spot_trades_from(
     })
 }
 
-fn empty_changes() -> SettleTradesPipeChanges {
+fn empty_changes<'a>() -> SettleTradesPipeChanges<'a> {
     SettleTradesPipeChanges {
         settled_trades: Vec::new(),
         updated_balances: Vec::new(),
@@ -194,11 +196,12 @@ fn aggregate(
     Ok(())
 }
 
-fn transition_trades(
-    trades: &[common_entity::CreatedEntityEvent<SpotTradeV3>],
+fn transition_trades<'a>(
+    arena: &'a common_entity::Bump,
+    trades: &[common_entity::CreatedEntityEvent<'a, SpotTradeV3>],
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
-) -> Result<Vec<UpdatedEntityEvents<SpotTradeV3>>, SettleMatchedSpotTradesError> {
+) -> Result<Vec<UpdatedEntityEvents<'a, SpotTradeV3, 2>>, SettleMatchedSpotTradesError> {
     let mut output = Vec::with_capacity(trades.len());
     for (index, created) in trades.iter().enumerate() {
         let increment = u32::try_from(index).map_err(|_| error("event position overflow"))?;
@@ -217,24 +220,25 @@ fn transition_trades(
             SpotTradeV3Command::Settle,
         );
         let mut after = trade.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(SpotTradeV3::MAX_FIELD_CHANGES);
+        let mut event =
+            common_entity::ReplayableDomainEventV7::slot(arena, SpotTradeV3::FIELD_COUNT);
         crate::support::transition_fsm_with_event(trade, command, &mut after, &mut event)
             .map_err(|cause| error(format!("trade transition failed: {cause}")))?;
         output.push(UpdatedEntityEvents::new(
             after,
-            vec![created.event().clone(), event],
+            [created.event().clone(), event],
         ));
     }
     Ok(output)
 }
 
-fn transition_balances(
+fn transition_balances<'a>(
+    arena: &'a common_entity::Bump,
     changes: BTreeMap<u64, (BalanceV2, BalanceV2Command)>,
     trade_count: usize,
     input: SettleMatchedSpotTradesInput,
     command_index_start: u32,
-) -> Result<Vec<UpdatedEntityEvents<BalanceV2>>, SettleMatchedSpotTradesError> {
+) -> Result<Vec<UpdatedEntityEvents<'a, BalanceV2>>, SettleMatchedSpotTradesError> {
     let mut output = Vec::with_capacity(changes.len());
     for (offset, (balance, command)) in changes.into_values().enumerate() {
         let index = trade_count
@@ -255,11 +259,10 @@ fn transition_balances(
             command,
         );
         let mut after = balance.clone();
-        let mut event = ReplayableDomainEvent::new_at(0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-        event.field_changes.reserve(BalanceV2::MAX_FIELD_CHANGES);
+        let mut event = common_entity::ReplayableDomainEventV7::slot(arena, BalanceV2::FIELD_COUNT);
         crate::support::transition_fsm_with_event(&balance, command, &mut after, &mut event)
             .map_err(|cause| error(format!("balance transition failed: {cause}")))?;
-        output.push(UpdatedEntityEvents::new(after, vec![event]));
+        output.push(UpdatedEntityEvents::new(after, [event]));
     }
     Ok(output)
 }
@@ -324,8 +327,13 @@ mod tests {
         .expect("测试订单应有效")
     }
 
-    fn matched(taker: &SpotOrderV7, makers: &[SpotOrderV7]) -> MatchSpotOrderPipeChanges {
+    fn matched<'a>(
+        arena: &'a common_entity::Bump,
+        taker: &SpotOrderV7,
+        makers: &[SpotOrderV7],
+    ) -> MatchSpotOrderPipeChanges<'a> {
         match_spot_order_from(
+            arena,
             taker,
             makers,
             MatchSpotOrderInput {
@@ -377,13 +385,15 @@ mod tests {
         (quote, base)
     }
 
-    fn settle(
-        matched: &MatchSpotOrderPipeChanges,
+    fn settle<'a>(
+        arena: &'a common_entity::Bump,
+        matched: &MatchSpotOrderPipeChanges<'a>,
         quote: &BTreeMap<PartyId, BalanceV2>,
         base: &BTreeMap<PartyId, BalanceV2>,
         command_index_start: u32,
-    ) -> Result<SettleTradesPipeChanges, SettleMatchedSpotTradesError> {
+    ) -> Result<SettleTradesPipeChanges<'a>, SettleMatchedSpotTradesError> {
         settle_matched_spot_trades_from(
+            arena,
             matched,
             quote,
             base,
@@ -399,12 +409,13 @@ mod tests {
 
     #[test]
     fn settles_real_match_with_stable_event_order() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let matched = matched(&taker, &[maker]);
+        let matched = matched(arena, &taker, &[maker]);
         let (quote, base) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
 
-        let changes = settle(&matched, &quote, &base, 3).expect("结算应成功");
+        let changes = settle(arena, &matched, &quote, &base, 3).expect("结算应成功");
 
         assert_eq!(changes.settled_trades.len(), 1);
         assert_eq!(changes.updated_balances.len(), 4);
@@ -422,19 +433,20 @@ mod tests {
 
     #[test]
     fn aggregates_shared_buyer_balances_across_makers() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 2, OrderTif::Gtc);
         let makers = [
             order("seller-a", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc),
             order("seller-b", 3, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc),
         ];
-        let matched = matched(&taker, &makers);
+        let matched = matched(arena, &taker, &makers);
         let (quote, base) = balances(&[
             ("buyer", 11, 200, 0),
             ("seller-a", 22, 0, 1),
             ("seller-b", 33, 0, 1),
         ]);
 
-        let changes = settle(&matched, &quote, &base, 5).expect("结算应成功");
+        let changes = settle(arena, &matched, &quote, &base, 5).expect("结算应成功");
 
         assert_eq!(changes.settled_trades.len(), 2);
         assert_eq!(changes.updated_balances.len(), 6);
@@ -448,29 +460,34 @@ mod tests {
 
     #[test]
     fn non_trade_match_results_produce_no_changes() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 99, 1, OrderTif::Gtc);
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let resting = matched(&taker, &[maker]);
+        let resting = matched(arena, &taker, &[maker]);
         let (quote, base) = balances(&[]);
-        assert_eq!(settle(&resting, &quote, &base, 1).unwrap(), empty_changes());
+        assert_eq!(
+            settle(arena, &resting, &quote, &base, 1).unwrap(),
+            empty_changes()
+        );
 
         let alo = order("buyer", 3, 11, OrderSide::Buy, 100, 1, OrderTif::Alo);
         let maker = order("seller", 4, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let rejected = matched(&alo, &[maker]);
+        let rejected = matched(arena, &alo, &[maker]);
         assert_eq!(
-            settle(&rejected, &quote, &base, 1).unwrap(),
+            settle(arena, &rejected, &quote, &base, 1).unwrap(),
             empty_changes()
         );
     }
 
     #[test]
     fn rejects_missing_balance_and_same_participant() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let match_result = matched(&taker, &[maker]);
+        let match_result = matched(arena, &taker, &[maker]);
         let (quote, base) = balances(&[("buyer", 11, 100, 0)]);
         assert!(
-            settle(&match_result, &quote, &base, 3)
+            settle(arena, &match_result, &quote, &base, 3)
                 .unwrap_err()
                 .0
                 .contains("missing")
@@ -478,10 +495,10 @@ mod tests {
 
         let self_taker = order("same", 3, 33, OrderSide::Buy, 100, 1, OrderTif::Gtc);
         let self_maker = order("same", 4, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let self_matched = matched(&self_taker, &[self_maker]);
+        let self_matched = matched(arena, &self_taker, &[self_maker]);
         let (quote, base) = balances(&[("same", 33, 100, 1)]);
         assert!(
-            settle(&self_matched, &quote, &base, 3)
+            settle(arena, &self_matched, &quote, &base, 3)
                 .unwrap_err()
                 .0
                 .contains("same participant")
@@ -490,27 +507,30 @@ mod tests {
 
     #[test]
     fn cumulative_frozen_shortfall_is_rejected_by_balance_fsm() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 2, OrderTif::Gtc);
         let makers = [
             order("seller-a", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc),
             order("seller-b", 3, 33, OrderSide::Sell, 100, 1, OrderTif::Gtc),
         ];
-        let matched = matched(&taker, &makers);
+        let matched = matched(arena, &taker, &makers);
         let (quote, base) = balances(&[
             ("buyer", 11, 150, 0),
             ("seller-a", 22, 0, 1),
             ("seller-b", 33, 0, 1),
         ]);
 
-        let failure = settle(&matched, &quote, &base, 5).unwrap_err();
+        let failure = settle(arena, &matched, &quote, &base, 5).unwrap_err();
         assert!(failure.0.contains("frozen balance is insufficient"));
     }
 
     #[test]
     fn zero_seller_quote_receipt_does_not_create_a_balance_change() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
         let matched = match_spot_order_from(
+            arena,
             &taker,
             &[maker],
             MatchSpotOrderInput {
@@ -527,7 +547,7 @@ mod tests {
         .expect("撮合应成功");
         let (quote, base) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
 
-        let changes = settle(&matched, &quote, &base, 3).expect("结算应成功");
+        let changes = settle(arena, &matched, &quote, &base, 3).expect("结算应成功");
 
         assert_eq!(changes.updated_balances.len(), 3);
         assert!(
@@ -539,9 +559,10 @@ mod tests {
 
     #[test]
     fn rejects_one_balance_assigned_to_conflicting_roles() {
+        let arena = &common_entity::Bump::new();
         let taker = order("buyer", 1, 11, OrderSide::Buy, 100, 1, OrderTif::Gtc);
         let maker = order("seller", 2, 22, OrderSide::Sell, 100, 1, OrderTif::Gtc);
-        let matched = matched(&taker, &[maker]);
+        let matched = matched(arena, &taker, &[maker]);
         let shared_base = BalanceV2::new(
             PartyId::new("shared").expect("valid static party id"),
             99,
@@ -563,7 +584,7 @@ mod tests {
         ]);
         let (quote, _) = balances(&[("buyer", 11, 100, 0), ("seller", 22, 0, 1)]);
 
-        let failure = settle(&matched, &quote, &base, 3).unwrap_err();
+        let failure = settle(arena, &matched, &quote, &base, 3).unwrap_err();
         assert!(failure.0.contains("conflicting snapshot or role"));
     }
 }

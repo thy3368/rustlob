@@ -1,4 +1,4 @@
-use crate::ReplayableDomainEvent;
+use crate::ReplayableDomainEventV7;
 
 /// 统一处理可回放实体事件的静态 handler 抽象。
 ///
@@ -10,6 +10,6 @@ pub trait EntityReplayableEventHandler {
 
     fn handle(
         &mut self,
-        event: &ReplayableDomainEvent,
+        event: &ReplayableDomainEventV7<&crate::Bump>,
     ) -> Result<Option<Self::Output>, Self::Error>;
 }
