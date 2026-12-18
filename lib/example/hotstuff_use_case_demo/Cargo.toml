@@ -17,6 +17,7 @@ example_outbound_adapter = { path = "../outbound_adapter", features = ["test-sup
 hotstuff_rs = { path = "../../common/hotstuff_rs" }
 lob_repo_v2 = { path = "../../common/lob_repo_v2" }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rust_decimal = "1"

@@ -514,6 +514,31 @@ pub struct ReplayableDomainEventV7<A: Allocator = Global> {
 
     fields: ReplayFieldsV7<A>,
 }
+
+impl<A: Allocator> serde::Serialize for ReplayableDomainEventV7<A> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let encoded = self.encode().map_err(serde::ser::Error::custom)?;
+        let mut event = serializer.serialize_struct("ReplayableDomainEventV7", 12)?;
+        event.serialize_field("domain_event_type", &self.domain_event_type)?;
+        event.serialize_field("t", &self.t)?;
+        event.serialize_field("p", &self.p)?;
+        event.serialize_field("lsn", &self.lsn)?;
+        event.serialize_field("command_index", &self.command_index)?;
+        event.serialize_field("entity_id", &self.entity_id)?;
+        event.serialize_field("entity_type", &self.entity_type)?;
+        event.serialize_field("previous_lsn", &self.previous_lsn)?;
+        event.serialize_field("previous_command_index", &self.previous_command_index)?;
+        event.serialize_field("logical_ts", &self.logical_ts)?;
+        event.serialize_field("change_type", &self.change_type)?;
+        event.serialize_field("encoded", &encoded[..])?;
+        event.end()
+    }
+}
+
 macro_rules! inline_field {
     ($method:ident,$kind:ident,$ty:ty,$convert:expr) => {
         #[inline]

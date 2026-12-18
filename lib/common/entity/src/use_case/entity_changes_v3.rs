@@ -3,10 +3,18 @@ use arrayvec::ArrayVec;
 use crate::fsm_v4::FsmV4;
 use crate::{Bump, EntityError, LogEntry, LogEntryMetadata, ReplayableDomainEventV7};
 
+fn serialize_events<S: serde::Serializer>(
+    events: &[ReplayableDomainEventV7<&Bump>],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(events)
+}
+
 /// 新建实体的 after truth 与按生成顺序排列的事件。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct CreatedEntityEvent<'a, E, const N: usize = 1> {
     after: E,
+    #[serde(serialize_with = "serialize_events")]
     events: [ReplayableDomainEventV7<&'a Bump>; N],
 }
 
@@ -29,9 +37,10 @@ impl<'a, E, const N: usize> CreatedEntityEvent<'a, E, N> {
 }
 
 /// 一个实体在本次 use case 中的最终 after truth 与有序迁移事件。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct UpdatedEntityEvents<'a, E, const N: usize = 1> {
     after: E,
+    #[serde(serialize_with = "serialize_events")]
     events: ArrayVec<ReplayableDomainEventV7<&'a Bump>, N>,
 }
 

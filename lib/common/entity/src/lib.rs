@@ -59,7 +59,7 @@ pub use use_case::use_case_v3::{UseCaseV3, UseCaseV3Kernel};
 pub use use_case::use_case_v4::{UseCaseV4, UseCaseV4Kernel};
 
 /// Error raised while tracking entity state into replayable events.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub enum EntityError {
     EntityIdMismatch {
         expected: String,

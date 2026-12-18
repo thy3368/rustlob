@@ -10,7 +10,7 @@ use thiserror::Error;
 
 use super::State4BuildBlock;
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum CancelSpotOrderBuildBlockSourceError {
     #[error("cancel target order was not found")]
     OrderNotFound,
@@ -71,7 +71,7 @@ fn matches_order(order: &SpotOrderV7, order_id: &OrderId) -> bool {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum CancelSpotOrderBuildBlockSinkError {
     #[error("cancel target order was not found while replaying changes")]
     OrderNotFound,
