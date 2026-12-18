@@ -11,10 +11,10 @@ use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::SpotBloc
 
 use crate::network::tcp_network::TcpNetwork;
 use crate::node::demo_runtime::{
-    DemoResult, MemDB, NODE_COUNT, SpotOrderApp, decode_requests, demo_replica_configuration,
-    demo_validator_set_state, deterministic_signing_keys,
+    DemoResult, MemDB, NODE_COUNT, NodeHealth, SpotOrderApp, decode_payload,
+    demo_replica_configuration, demo_validator_set_state, deterministic_signing_keys,
 };
-use crate::node::http_server::start_http_server;
+use crate::node::http_server::start_http_server_with_health;
 
 pub struct TcpNodeConfig {
     pub node_index: usize,
@@ -61,21 +61,28 @@ pub fn run_tcp_node(config: TcpNodeConfig) -> DemoResult<()> {
     );
 
     let request_queue = Arc::new(Mutex::new(Vec::<SpotBlockCommandV2>::new()));
-    let network = TcpNetwork::bind(my_verifying_key, my_tcp_addr, peer_map)?;
+    let health = Arc::new(Mutex::new(NodeHealth::Healthy));
+    let network = TcpNetwork::bind_with_health(
+        my_verifying_key,
+        my_tcp_addr,
+        peer_map,
+        Some(Arc::clone(&health)),
+    )?;
     let configuration = demo_replica_configuration(my_signing_key);
     let node_index = config.node_index;
     let payload_block_hashes = Arc::new(Mutex::new(HashSet::<CryptoHash>::new()));
     let inserted_payload_block_hashes = Arc::clone(&payload_block_hashes);
     let committed_payload_block_hashes = Arc::clone(&payload_block_hashes);
 
+    let app = SpotOrderApp::with_health(Arc::clone(&request_queue), Arc::clone(&health));
     let replica = ReplicaSpec::builder()
-        .app(SpotOrderApp::new(Arc::clone(&request_queue)))
+        .app(app)
         .network(network)
         .kv_store(kv_store)
         .configuration(configuration)
         .on_insert_block(move |event: &InsertBlockEvent| {
-            let has_requests = decode_requests(&event.block.data)
-                .map(|requests| !requests.items.is_empty())
+            let has_requests = decode_payload(&event.block.data)
+                .map(|payload| !payload.commands.items.is_empty())
                 .unwrap_or(false);
             if has_requests {
                 if let Ok(mut hashes) = inserted_payload_block_hashes.lock() {
@@ -97,15 +104,26 @@ pub fn run_tcp_node(config: TcpNodeConfig) -> DemoResult<()> {
         .build()
         .start();
 
-    let http_server = start_http_server(config.http_addr, request_queue)?;
+    let http_server =
+        start_http_server_with_health(config.http_addr, request_queue, Arc::clone(&health))?;
     println!(
         "[hotstuff_tcp_node:{}] 已启动单节点 replica，tcp={}, http=http://{}",
         config.node_index, my_tcp_addr, config.http_addr
     );
 
-    let _replica = replica;
+    let mut replica = Some(replica);
     let _http_server = http_server;
     loop {
-        std::thread::sleep(Duration::from_secs(60));
+        if health
+            .lock()
+            .is_ok_and(|state| matches!(*state, NodeHealth::Quarantined { .. }))
+        {
+            eprintln!(
+                "[hotstuff_tcp_node:{}] 本地状态校验失败，停止 Replica",
+                config.node_index
+            );
+            drop(replica.take());
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }

@@ -787,7 +787,9 @@ mod tests {
         let mut state = initial_state();
         let mut broker = PendingBroker::default();
         let place = broker.enqueue(place_command()).unwrap();
-        let rejected = broker.enqueue(cancel_command("missing")).unwrap();
+        let rejected = broker
+            .enqueue(cancel_command("0x00000000000000000000000000000003"))
+            .unwrap();
         let arena = common_entity::Bump::new();
         let execution = build_block_spot_v3(
             &arena,
@@ -836,7 +838,9 @@ mod tests {
     #[test]
     fn missing_order_cancel_commits_as_rejected_on_all_replicas() {
         let cluster = DemoCluster::start().unwrap();
-        let receipt = cluster.submit(cancel_command("missing")).unwrap();
+        let receipt = cluster
+            .submit(cancel_command("0x00000000000000000000000000000003"))
+            .unwrap();
 
         assert_eq!(receipt.command, CommandKind::Cancel);
         assert_eq!(receipt.status, ExecutionStatus::Rejected);

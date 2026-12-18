@@ -7,19 +7,28 @@ use axum::routing::post;
 use axum::{Json, Router};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::SpotBlockCommandV2;
 
-use crate::node::demo_runtime::DemoResult;
+use crate::node::demo_runtime::{DemoResult, NodeHealth};
 
 pub const DEFAULT_HTTP_ADDR: &str = "127.0.0.1:39001";
 
 #[derive(Clone)]
 struct HttpCommandState {
     leader_request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+    health: Option<Arc<Mutex<NodeHealth>>>,
 }
 
 async fn post_spot_block_command(
     State(state): State<HttpCommandState>,
     Json(command): Json<SpotBlockCommandV2>,
 ) -> Result<StatusCode, (StatusCode, &'static str)> {
+    if state.health.as_ref().is_some_and(|health| {
+        health
+            .lock()
+            .map(|status| !matches!(*status, NodeHealth::Healthy))
+            .unwrap_or(true)
+    }) {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "node quarantined"));
+    }
     enqueue_spot_block_command(&state.leader_request_queue, command)?;
     Ok(StatusCode::ACCEPTED)
 }
@@ -41,6 +50,22 @@ pub fn enqueue_spot_block_command(
 pub fn start_http_server(
     addr: SocketAddr,
     leader_request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+) -> DemoResult<std::thread::JoinHandle<()>> {
+    start_http_server_inner(addr, leader_request_queue, None)
+}
+
+pub fn start_http_server_with_health(
+    addr: SocketAddr,
+    leader_request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+    health: Arc<Mutex<NodeHealth>>,
+) -> DemoResult<std::thread::JoinHandle<()>> {
+    start_http_server_inner(addr, leader_request_queue, Some(health))
+}
+
+fn start_http_server_inner(
+    addr: SocketAddr,
+    leader_request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+    health: Option<Arc<Mutex<NodeHealth>>>,
 ) -> DemoResult<std::thread::JoinHandle<()>> {
     let listener = TcpListener::bind(addr)?;
     listener.set_nonblocking(true)?;
@@ -70,6 +95,7 @@ pub fn start_http_server(
                 .route("/spot-block/commands", post(post_spot_block_command))
                 .with_state(HttpCommandState {
                     leader_request_queue,
+                    health,
                 });
 
             println!("[hotstuff_use_case_demo] HTTP listener 已启动: http://{local_addr}");

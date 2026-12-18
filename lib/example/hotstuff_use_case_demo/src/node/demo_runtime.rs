@@ -20,16 +20,48 @@ use hotstuff_rs::types::data_types::{
 };
 use hotstuff_rs::types::update_sets::AppStateUpdates;
 use hotstuff_rs::types::validator_set::{ValidatorSet, ValidatorSetState};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
     SpotBlockCmds, SpotBlockCommandExecutionV3, SpotBlockCommandV2, build_block_spot_v3,
 };
 
 pub type DemoResult<T> = Result<T, Box<dyn std::error::Error>>;
-pub const NODE_COUNT: usize = 3;
+pub const NODE_COUNT: usize = 4;
 pub const PLACE_RESULT_KEY: &[u8] = b"spot-block:place";
 pub const CANCEL_RESULT_KEY: &[u8] = b"spot-block:cancel";
 pub const CANONICAL_STATE_KEY: &[u8] = b"spot-block:state:v1";
+
+/// 由 canonical 快照编码和固定域标识计算的业务状态承诺。
+///
+/// 状态根覆盖快照中所有会影响后续命令执行的余额、冻结资金、订单簿、订单、成交、
+/// 成交编号和手续费配置。 它用于独立验证提案，不替代 HotStuff 的安全锁、QC 门槛或三链提交规则。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StateRoot(pub [u8; 32]);
+
+/// V2 区块载荷同时承诺命令、父状态和执行后的完整业务状态。
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SpotBlockPayloadV2 {
+    pub version: u16,
+    pub parent_state_root: StateRoot,
+    pub commands: SpotBlockCmds,
+    pub state_root: StateRoot,
+}
+
+pub const PAYLOAD_VERSION: u16 = 2;
+const STATE_ROOT_DOMAIN: &[u8] = b"rustlob/spot-state-root/v1\0";
+
+pub fn state_root(state: &State4BuildBlock) -> Result<StateRoot, String> {
+    let canonical = encode_build_block_state(state).map_err(|error| error.to_string())?;
+    let mut hasher = CryptoHasher::new();
+    hasher.update(STATE_ROOT_DOMAIN);
+    hasher.update(&canonical);
+    Ok(StateRoot(hasher.finalize().into()))
+}
+
+fn state_root_from_bytes(bytes: &[u8]) -> Result<StateRoot, String> {
+    let state = decode_build_block_state(bytes).map_err(|error| error.to_string())?;
+    state_root(&state)
+}
 
 #[derive(Clone)]
 pub struct MemDB(Arc<Mutex<HashMap<Vec<u8>, Vec<u8>>>>);
@@ -119,11 +151,55 @@ struct SpotBlockExecutionSummary {
 #[derive(Clone)]
 pub struct SpotOrderApp {
     request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+    health: Arc<Mutex<NodeHealth>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum NodeHealth {
+    Healthy,
+    /// 本地状态无法匹配已认证父区块时停止业务和共识参与。
+    Quarantined {
+        reason: QuarantineReason,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum QuarantineReason {
+    /// 本地父状态根与父区块载荷承诺不符。
+    LocalStateRootMismatch,
+    /// 本地规范快照无法解码或恢复。
+    CanonicalStateCorrupted,
+    /// 已提交状态与已认证区块承诺不符。
+    CommittedStateMismatch,
 }
 
 impl SpotOrderApp {
     pub fn new(request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>) -> Self {
-        Self { request_queue }
+        Self {
+            request_queue,
+            health: Arc::new(Mutex::new(NodeHealth::Healthy)),
+        }
+    }
+
+    pub fn with_health(
+        request_queue: Arc<Mutex<Vec<SpotBlockCommandV2>>>,
+        health: Arc<Mutex<NodeHealth>>,
+    ) -> Self {
+        Self {
+            request_queue,
+            health,
+        }
+    }
+
+    fn quarantine(&self, reason: QuarantineReason) {
+        if let Ok(mut health) = self.health.lock() {
+            if *health == NodeHealth::Healthy {
+                if std::env::var("HOTSTUFF_DEMO_TRACE_CONSENSUS").is_ok_and(|value| value == "1") {
+                    eprintln!("[hotstuff_use_case_demo] node quarantined: {reason:?}");
+                }
+                *health = NodeHealth::Quarantined { reason };
+            }
+        }
     }
     pub fn initial_app_state() -> AppStateUpdates {
         let mut updates = AppStateUpdates::new();
@@ -182,6 +258,78 @@ impl SpotOrderApp {
         }
         Ok(Some(updates))
     }
+
+    fn validate_payload(
+        &self,
+        request: &ValidateBlockRequest<MemDB>,
+    ) -> Result<Option<AppStateUpdates>, ()> {
+        if !self.is_healthy() {
+            return Err(());
+        }
+        let block = request.proposed_block();
+        if block.data_hash != data_hash(&block.data) || block.data.vec().len() != 1 {
+            return Err(());
+        }
+        let payload = decode_payload(&block.data).map_err(|_| ())?;
+        if payload.version != PAYLOAD_VERSION {
+            return Err(());
+        }
+        let parent_payload = if block.justify.is_genesis_pc() {
+            None
+        } else {
+            let parent_hash = block.justify.block;
+            let datum = request
+                .block_tree()
+                .block_datum(&parent_hash, 0)
+                .ok_or(())?;
+            Some(serde_json::from_slice::<SpotBlockPayloadV2>(datum.bytes()).map_err(|_| ())?)
+        };
+        let parent_state = request
+            .block_tree()
+            .app_state(CANONICAL_STATE_KEY)
+            .ok_or(())?;
+        let trusted_parent_root = match parent_payload.as_ref() {
+            Some(parent) if parent.version == PAYLOAD_VERSION => parent.state_root,
+            Some(_) => return Err(()),
+            None => state_root(&initial_build_block_state()).map_err(|_| ())?,
+        };
+        let local_parent_root = match state_root_from_bytes(&parent_state) {
+            Ok(root) => root,
+            Err(_) => {
+                self.quarantine(QuarantineReason::CanonicalStateCorrupted);
+                return Err(());
+            }
+        };
+        if local_parent_root != trusted_parent_root {
+            if std::env::var("HOTSTUFF_DEMO_TRACE_CONSENSUS").is_ok_and(|value| value == "1") {
+                eprintln!(
+                    "[hotstuff_use_case_demo] parent state root mismatch local={local_parent_root:?} trusted={trusted_parent_root:?}"
+                );
+            }
+            self.quarantine(QuarantineReason::LocalStateRootMismatch);
+            return Err(());
+        }
+        verify_payload_transition(&payload, trusted_parent_root, &parent_state)
+    }
+}
+
+fn verify_payload_transition(
+    payload: &SpotBlockPayloadV2,
+    trusted_parent_root: StateRoot,
+    parent_state: &[u8],
+) -> Result<Option<AppStateUpdates>, ()> {
+    if payload.version != PAYLOAD_VERSION || payload.parent_state_root != trusted_parent_root {
+        return Err(());
+    }
+    let updates = SpotOrderApp::execute(&payload.commands, parent_state).map_err(|_| ())?;
+    let resulting_state = updates
+        .as_ref()
+        .and_then(|updates| updates.get_insert(&CANONICAL_STATE_KEY.to_vec()).cloned())
+        .unwrap_or_else(|| parent_state.to_vec());
+    if state_root_from_bytes(&resulting_state).map_err(|_| ())? != payload.state_root {
+        return Err(());
+    }
+    Ok(updates)
 }
 
 fn initial_build_block_state() -> State4BuildBlock {
@@ -225,26 +373,99 @@ impl App<MemDB> for SpotOrderApp {
         let command =
             block_sequence.and_then(|sequence| presequence_commands(sequence, &commands).ok());
         let parent_state = request.block_tree().app_state(CANONICAL_STATE_KEY);
-        let execution = command.as_ref().and_then(|command| {
-            parent_state
-                .as_deref()
-                .and_then(|state| Self::execute(command, state).ok())
+        let command = command.unwrap_or(SpotBlockCmds { items: Vec::new() });
+        let parent_state = parent_state.or_else(|| {
+            Self::initial_app_state()
+                .get_insert(&CANONICAL_STATE_KEY.to_vec())
+                .cloned()
         });
-        let command = if commands.is_empty() || execution.is_some() {
-            command.unwrap_or(SpotBlockCmds { items: Vec::new() })
-        } else {
-            SpotBlockCmds { items: Vec::new() }
+        let (parent_root, execution, state_root) = match parent_state
+            .as_deref()
+            .and_then(|bytes| state_root_from_bytes(bytes).ok().map(|root| (bytes, root)))
+        {
+            Some((bytes, root)) => {
+                let trusted = match request.parent_block() {
+                    None => state_root(&initial_build_block_state()).ok(),
+                    Some(parent) => match request.block_tree().block_datum(&parent, 0) {
+                        Some(datum) => {
+                            match serde_json::from_slice::<SpotBlockPayloadV2>(datum.bytes()) {
+                                Ok(payload) if payload.version == PAYLOAD_VERSION => {
+                                    Some(payload.state_root)
+                                }
+                                Ok(payload) => {
+                                    if std::env::var("HOTSTUFF_DEMO_TRACE_CONSENSUS")
+                                        .is_ok_and(|value| value == "1")
+                                    {
+                                        eprintln!(
+                                            "[hotstuff_use_case_demo] parent payload version {}",
+                                            payload.version
+                                        );
+                                    }
+                                    None
+                                }
+                                Err(error) => {
+                                    if std::env::var("HOTSTUFF_DEMO_TRACE_CONSENSUS")
+                                        .is_ok_and(|value| value == "1")
+                                    {
+                                        eprintln!(
+                                            "[hotstuff_use_case_demo] cannot decode parent V2 payload: {error}"
+                                        );
+                                    }
+                                    None
+                                }
+                            }
+                        }
+                        None => None,
+                    },
+                };
+                if trusted != Some(root) {
+                    if std::env::var("HOTSTUFF_DEMO_TRACE_CONSENSUS")
+                        .is_ok_and(|value| value == "1")
+                    {
+                        eprintln!(
+                            "[hotstuff_use_case_demo] producer parent root mismatch local={root:?} trusted={trusted:?} state_bytes={}",
+                            bytes.len()
+                        );
+                    }
+                    self.quarantine(QuarantineReason::LocalStateRootMismatch);
+                }
+                let updates = if self.is_healthy() && trusted == Some(root) {
+                    Self::execute(&command, bytes).ok().flatten()
+                } else {
+                    None
+                };
+                let resulting = updates
+                    .as_ref()
+                    .and_then(|u| {
+                        u.get_insert(&CANONICAL_STATE_KEY.to_vec())
+                            .map(Vec::as_slice)
+                    })
+                    .unwrap_or(bytes);
+                let resulting_root = state_root_from_bytes(resulting).unwrap_or(root);
+                (trusted.unwrap_or(root), updates, resulting_root)
+            }
+            None => {
+                self.quarantine(QuarantineReason::CanonicalStateCorrupted);
+                let root = state_root(&initial_build_block_state()).unwrap_or(StateRoot([0; 32]));
+                (root, None, root)
+            }
         };
         if !command.items.is_empty() {
             if let Ok(mut queue) = self.request_queue.lock() {
                 queue.drain(..commands.len());
             }
         }
-        let data = encode_requests(&command).unwrap_or_else(|_| Data::new(Vec::new()));
+        let data = encode_payload(&SpotBlockPayloadV2 {
+            version: PAYLOAD_VERSION,
+            parent_state_root: parent_root,
+            commands: command,
+            state_root,
+        })
+        .unwrap_or_else(|_| Data::new(Vec::new()));
         ProduceBlockResponse {
             data_hash: data_hash(&data),
             data,
-            app_state_updates: execution.flatten(),
+            app_state_updates: execution,
             validator_set_updates: None,
         }
     }
@@ -257,29 +478,25 @@ impl App<MemDB> for SpotOrderApp {
         &mut self,
         request: ValidateBlockRequest<MemDB>,
     ) -> ValidateBlockResponse {
-        let block = request.proposed_block();
-        if block.data_hash != data_hash(&block.data) {
-            return ValidateBlockResponse::Invalid;
-        }
-        let Ok(command) = decode_requests(&block.data) else {
-            return ValidateBlockResponse::Invalid;
-        };
-        if command.items.is_empty() {
-            return ValidateBlockResponse::Valid {
-                app_state_updates: None,
-                validator_set_updates: None,
-            };
-        }
-        let Some(parent_state) = request.block_tree().app_state(CANONICAL_STATE_KEY) else {
-            return ValidateBlockResponse::Invalid;
-        };
-        let Ok(app_state_updates) = Self::execute(&command, &parent_state) else {
+        let Ok(app_state_updates) = self.validate_payload(&request) else {
             return ValidateBlockResponse::Invalid;
         };
         ValidateBlockResponse::Valid {
             app_state_updates,
             validator_set_updates: None,
         }
+    }
+}
+
+impl SpotOrderApp {
+    pub fn health(&self) -> Arc<Mutex<NodeHealth>> {
+        Arc::clone(&self.health)
+    }
+    fn is_healthy(&self) -> bool {
+        self.health
+            .lock()
+            .map(|h| *h == NodeHealth::Healthy)
+            .unwrap_or(false)
     }
 }
 
@@ -312,6 +529,17 @@ pub fn presequence_commands(
 
 pub fn encode_requests(command: &SpotBlockCmds) -> Result<Data, serde_json::Error> {
     Ok(Data::new(vec![Datum::new(serde_json::to_vec(command)?)]))
+}
+pub fn encode_payload(payload: &SpotBlockPayloadV2) -> Result<Data, serde_json::Error> {
+    Ok(Data::new(vec![Datum::new(serde_json::to_vec(payload)?)]))
+}
+pub fn decode_payload(data: &Data) -> Result<SpotBlockPayloadV2, serde_json::Error> {
+    if data.vec().len() != 1 {
+        return Err(<serde_json::Error as serde::de::Error>::custom(
+            "V2 payload must contain exactly one datum",
+        ));
+    }
+    serde_json::from_slice(data.vec()[0].bytes())
 }
 pub fn decode_requests(data: &Data) -> Result<SpotBlockCmds, serde_json::Error> {
     let Some(datum) = data.vec().first() else {
@@ -347,7 +575,7 @@ pub fn demo_replica_configuration(signing_key: SigningKey) -> Configuration {
         .progress_msg_buffer_capacity(BufferSize::new(1024))
         .epoch_length(EpochLength::new(50))
         .max_view_time(Duration::from_millis(1500))
-        .log_events(false)
+        .log_events(std::env::var("HOTSTUFF_DEMO_LOG_EVENTS").is_ok_and(|value| value == "1"))
         .build()
 }
 pub fn demo_validator_set_state(verifying_keys: &[VerifyingKey]) -> ValidatorSetState {
@@ -459,6 +687,97 @@ mod tests {
             cancel_updates
                 .get_insert(&CANCEL_RESULT_KEY.to_vec())
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn canonical_state_root_is_deterministic_and_snapshot_round_trips() {
+        let state = initial_build_block_state();
+        let first = state_root(&state).unwrap();
+        let encoded = encode_build_block_state(&state).unwrap();
+        let restored = decode_build_block_state(&encoded).unwrap();
+        assert_eq!(first, state_root(&restored).unwrap());
+        assert_eq!(first, state_root(&state).unwrap());
+    }
+
+    #[test]
+    fn state_root_commits_fee_configuration_and_balances() {
+        let state = initial_build_block_state();
+        let root = state_root(&state).unwrap();
+        let mut changed_fee =
+            decode_build_block_state(&encode_build_block_state(&state).unwrap()).unwrap();
+        changed_fee.maker_fee_bps += 1;
+        assert_ne!(root, state_root(&changed_fee).unwrap());
+        let mut changed_balance =
+            decode_build_block_state(&encode_build_block_state(&state).unwrap()).unwrap();
+        let balance = changed_balance
+            .user_symbol_quote_balance
+            .values_mut()
+            .next()
+            .unwrap();
+        *balance = BalanceV2::new(
+            balance.party_id().clone(),
+            balance.account_id(),
+            balance.coin_idx(),
+            balance.available() + rust_decimal::Decimal::ONE,
+            balance.frozen(),
+            balance.version(),
+            balance.created_at(),
+        );
+        assert_ne!(root, state_root(&changed_balance).unwrap());
+    }
+
+    #[test]
+    fn empty_v2_payload_keeps_parent_root_and_rejects_extra_data_segments() {
+        let root = state_root(&initial_build_block_state()).unwrap();
+        let payload = SpotBlockPayloadV2 {
+            version: PAYLOAD_VERSION,
+            parent_state_root: root,
+            commands: SpotBlockCmds { items: Vec::new() },
+            state_root: root,
+        };
+        let encoded = encode_payload(&payload).unwrap();
+        assert_eq!(decode_payload(&encoded).unwrap(), payload);
+        assert!(
+            verify_payload_transition(
+                &payload,
+                root,
+                &encode_build_block_state(&initial_build_block_state()).unwrap()
+            )
+            .is_ok()
+        );
+        let extra = Data::new(vec![
+            encoded.vec()[0].clone(),
+            Datum::new(b"unexpected".to_vec()),
+        ]);
+        assert!(decode_payload(&extra).is_err());
+        let mut forged = payload;
+        forged.state_root.0[0] ^= 1;
+        assert_ne!(forged.state_root, root);
+        let parent_bytes = encode_build_block_state(&initial_build_block_state()).unwrap();
+        assert!(verify_payload_transition(&forged, root, &parent_bytes).is_err());
+        let mut wrong_parent = forged.clone();
+        wrong_parent.state_root = root;
+        wrong_parent.parent_state_root = StateRoot([9; 32]);
+        assert!(verify_payload_transition(&wrong_parent, root, &parent_bytes).is_err());
+        let mut wrong_version = forged;
+        wrong_version.state_root = root;
+        wrong_version.version += 1;
+        assert!(verify_payload_transition(&wrong_version, root, &parent_bytes).is_err());
+    }
+
+    #[test]
+    fn quarantined_node_stays_quarantined_and_is_not_healthy() {
+        let app = SpotOrderApp::new(Arc::new(Mutex::new(Vec::new())));
+        assert!(app.is_healthy());
+        app.quarantine(QuarantineReason::LocalStateRootMismatch);
+        assert!(!app.is_healthy());
+        app.quarantine(QuarantineReason::CanonicalStateCorrupted);
+        assert_eq!(
+            *app.health().lock().unwrap(),
+            NodeHealth::Quarantined {
+                reason: QuarantineReason::LocalStateRootMismatch
+            }
         );
     }
 }

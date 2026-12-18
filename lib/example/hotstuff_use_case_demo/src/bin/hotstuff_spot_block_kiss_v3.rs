@@ -1099,7 +1099,11 @@ mod tests {
     #[tokio::test]
     async fn rejected_command_is_a_completed_business_result() {
         let cluster = DemoCluster::start().unwrap();
-        let result = submit_and_wait(&cluster.http_state(), cancel_command("missing")).await;
+        let result = submit_and_wait(
+            &cluster.http_state(),
+            cancel_command("0x00000000000000000000000000000003"),
+        )
+        .await;
         assert_eq!(result.lifecycle, Lifecycle::Completed);
         assert_eq!(result.execution_status, ExecutionStatus::Rejected);
         assert!(result.error.is_some());

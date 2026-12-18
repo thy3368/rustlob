@@ -3,7 +3,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::VerifyingKey;
-use hotstuff_rs::networking::messages::Message;
+use hotstuff_rs::hotstuff::messages::HotStuffMessage;
+use hotstuff_rs::networking::messages::{Message, ProgressMessage};
 use hotstuff_rs::networking::network::Network;
 use hotstuff_rs::types::update_sets::ValidatorSetUpdates;
 use hotstuff_rs::types::validator_set::ValidatorSet;
@@ -13,6 +14,7 @@ pub struct NetworkStub {
     my_verifying_key: VerifyingKey,
     all_peers: HashMap<VerifyingKey, Sender<(VerifyingKey, Message)>>,
     inbox: Arc<Mutex<Receiver<(VerifyingKey, Message)>>>,
+    broadcast_votes: bool,
 }
 
 impl Network for NetworkStub {
@@ -21,6 +23,17 @@ impl Network for NetworkStub {
     fn update_validator_set(&mut self, _: ValidatorSetUpdates) {}
 
     fn send(&mut self, peer: VerifyingKey, message: Message) {
+        if self.broadcast_votes
+            && matches!(
+                &message,
+                Message::ProgressMessage(ProgressMessage::HotStuffMessage(
+                    HotStuffMessage::PhaseVote(_)
+                ))
+            )
+        {
+            self.broadcast(message);
+            return;
+        }
         if let Some(peer) = self.all_peers.get(&peer) {
             let _ = peer.send((self.my_verifying_key, message));
         }
@@ -41,6 +54,13 @@ impl Network for NetworkStub {
 }
 
 pub fn mock_network(peers: impl Iterator<Item = VerifyingKey>) -> Vec<NetworkStub> {
+    mock_network_with_vote_broadcast(peers, false)
+}
+
+pub fn mock_network_with_vote_broadcast(
+    peers: impl Iterator<Item = VerifyingKey>,
+    broadcast_votes: bool,
+) -> Vec<NetworkStub> {
     let mut all_peers = HashMap::new();
     let peer_and_inboxes: Vec<_> = peers
         .map(|peer| {
@@ -56,6 +76,7 @@ pub fn mock_network(peers: impl Iterator<Item = VerifyingKey>) -> Vec<NetworkStu
             my_verifying_key,
             all_peers: all_peers.clone(),
             inbox: Arc::new(Mutex::new(inbox)),
+            broadcast_votes,
         })
         .collect()
 }

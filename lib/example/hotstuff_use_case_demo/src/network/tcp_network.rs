@@ -7,13 +7,16 @@ use std::time::{Duration, Instant};
 
 use borsh::{BorshDeserialize, BorshSerialize};
 use ed25519_dalek::VerifyingKey;
-use hotstuff_rs::networking::messages::Message;
+use hotstuff_rs::hotstuff::messages::HotStuffMessage;
+use hotstuff_rs::networking::messages::{Message, ProgressMessage};
 use hotstuff_rs::networking::network::Network;
 use hotstuff_rs::types::update_sets::ValidatorSetUpdates;
 use hotstuff_rs::types::validator_set::ValidatorSet;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc as tokio_mpsc;
+
+use crate::node::demo_runtime::NodeHealth;
 
 const VERIFYING_KEY_LEN: usize = 32;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
@@ -26,6 +29,8 @@ pub struct TcpNetwork {
     inbound_sender: Sender<(VerifyingKey, Message)>,
     inbound_receiver: Arc<Mutex<Receiver<(VerifyingKey, Message)>>>,
     outbound_sender: tokio_mpsc::UnboundedSender<OutboundMessage>,
+    broadcast_votes: bool,
+    health: Option<Arc<Mutex<NodeHealth>>>,
 }
 
 struct OutboundMessage {
@@ -39,6 +44,15 @@ impl TcpNetwork {
         my_addr: SocketAddr,
         peer_addrs: HashMap<VerifyingKey, SocketAddr>,
     ) -> io::Result<Self> {
+        Self::bind_with_health(my_verifying_key, my_addr, peer_addrs, None)
+    }
+
+    pub fn bind_with_health(
+        my_verifying_key: VerifyingKey,
+        my_addr: SocketAddr,
+        peer_addrs: HashMap<VerifyingKey, SocketAddr>,
+        health: Option<Arc<Mutex<NodeHealth>>>,
+    ) -> io::Result<Self> {
         let std_listener = std::net::TcpListener::bind(my_addr)?;
         std_listener.set_nonblocking(true)?;
         let local_addr = std_listener.local_addr()?;
@@ -51,6 +65,9 @@ impl TcpNetwork {
             inbound_sender,
             inbound_receiver: Arc::new(Mutex::new(inbound_receiver)),
             outbound_sender,
+            broadcast_votes: std::env::var("HOTSTUFF_DEMO_BROADCAST_VOTES")
+                .is_ok_and(|value| value == "1"),
+            health,
         };
 
         network.spawn_io_thread(std_listener, outbound_receiver, local_addr);
@@ -117,6 +134,9 @@ impl Network for TcpNetwork {
     fn update_validator_set(&mut self, _: ValidatorSetUpdates) {}
 
     fn broadcast(&mut self, message: Message) {
+        if self.is_quarantined() {
+            return;
+        }
         let peers = self
             .peer_addrs
             .lock()
@@ -128,6 +148,20 @@ impl Network for TcpNetwork {
     }
 
     fn send(&mut self, peer: VerifyingKey, message: Message) {
+        if self.is_quarantined() {
+            return;
+        }
+        if self.broadcast_votes
+            && matches!(
+                &message,
+                Message::ProgressMessage(ProgressMessage::HotStuffMessage(
+                    HotStuffMessage::PhaseVote(_)
+                ))
+            )
+        {
+            self.broadcast(message);
+            return;
+        }
         self.enqueue_outbound(peer, message);
     }
 
@@ -136,6 +170,17 @@ impl Network for TcpNetwork {
             return None;
         };
         inbox.try_recv().ok()
+    }
+}
+
+impl TcpNetwork {
+    fn is_quarantined(&self) -> bool {
+        self.health.as_ref().is_some_and(|health| {
+            health
+                .lock()
+                .map(|state| !matches!(*state, NodeHealth::Healthy))
+                .unwrap_or(true)
+        })
     }
 }
 

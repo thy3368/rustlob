@@ -3,10 +3,18 @@ use std::net::SocketAddr;
 use hotstuff_use_case_demo::node::demo_runtime::{DemoResult, NODE_COUNT};
 use hotstuff_use_case_demo::node::tcp_node::{TcpNodeConfig, run_tcp_node};
 
-const DEFAULT_PEER_ADDRS: [&str; NODE_COUNT] =
-    ["127.0.0.1:39101", "127.0.0.1:39102", "127.0.0.1:39103"];
-const DEFAULT_HTTP_ADDRS: [&str; NODE_COUNT] =
-    ["127.0.0.1:39001", "127.0.0.1:39002", "127.0.0.1:39003"];
+const DEFAULT_PEER_ADDRS: [&str; NODE_COUNT] = [
+    "127.0.0.1:39101",
+    "127.0.0.1:39102",
+    "127.0.0.1:39103",
+    "127.0.0.1:39104",
+];
+const DEFAULT_HTTP_ADDRS: [&str; NODE_COUNT] = [
+    "127.0.0.1:39001",
+    "127.0.0.1:39002",
+    "127.0.0.1:39003",
+    "127.0.0.1:39004",
+];
 
 fn main() -> DemoResult<()> {
     let node_index = std::env::var("HOTSTUFF_DEMO_NODE_INDEX")
