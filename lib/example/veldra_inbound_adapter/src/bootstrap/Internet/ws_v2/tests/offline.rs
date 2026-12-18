@@ -199,6 +199,7 @@ fn candles_orders_and_wrapped_account_data_decode() {
         json!({"accountValue":"0","totalNtlPos":"0","totalRawUsd":"0","totalMarginUsed":"0"});
     let clearing = json!({"assetPositions":[],"marginSummary":empty_margin,"crossMarginSummary":empty_margin,"crossMaintenanceMarginUsed":"0","withdrawable":"0"});
     for (channel, payload) in [
+        ("notification", json!({"notification":"fixture"})),
         ("user", json!({"fills":[]})),
         (
             "clearinghouseState",
@@ -397,6 +398,7 @@ async fn heartbeat_uses_application_idle_and_requires_json_pong() {
             Message::Text(r#"{"method":"ping"}"#.into())
         );
         ws.send(Message::Pong(vec![2])).await.unwrap();
+        ws // 保持连接，确保客户端因心跳超时退出。
     });
     assert_eq!(
         timeout(Duration::from_secs(2), client.recv())

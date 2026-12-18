@@ -3,6 +3,10 @@ use serde::Serialize;
 
 use super::InfoError;
 pub(super) mod common;
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Serde flatten 在首次解析静态元数据时生成 Vec::new"
+)]
 pub(super) mod perpetuals;
 pub(super) mod spot;
 

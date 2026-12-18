@@ -34,28 +34,21 @@ impl InfoQueryProvider for FixtureProvider {
                 perp::market(&q.dex)?;
                 empty
             }
-            UserFills { user, .. } => {
-                if sample(&user) {
-                    snapshot!("userFills")
-                } else if user.0 == [0; 20] {
-                    snapshot!("settlement")
-                } else {
-                    empty
-                }
-            }
+            UserFills {
+                user,
+                aggregate_by_time,
+            } => return common::fills(user.0, None, aggregate_by_time),
             UserFillsByTime {
                 user,
                 start_time,
                 end_time,
-                ..
+                aggregate_by_time,
             } => {
-                if sample(&user)
-                    && (start_time..=end_time.unwrap_or(u64::MAX)).contains(&1791244800027)
-                {
-                    snapshot!("userFills")
-                } else {
-                    empty
-                }
+                return common::fills(
+                    user.0,
+                    Some(start_time..=end_time.unwrap_or(u64::MAX)),
+                    aggregate_by_time,
+                );
             }
             UserRateLimit(_) => snapshot!("userRateLimit"),
             OrderStatus { .. } => Response::fixed(r#"{"status":"unknownOid"}"#),
@@ -126,11 +119,7 @@ impl InfoQueryProvider for FixtureProvider {
             AllBorrowLendReserveStates => snapshot!("allBorrowLendReserveStates"),
             PerpDexs => snapshot!("perpDexs"),
             Meta(q) => return Response::encode(&perp::market(&q.dex)?.0),
-            MetaAndAssetCtxs(q) => match q.dex.as_str() {
-                "" => snapshot!("metaAndAssetCtxs"),
-                "xyz" => snapshot!("hip"),
-                _ => return Err(InfoError::Unavailable),
-            },
+            MetaAndAssetCtxs(q) => return Response::encode(perp::market(&q.dex)?),
             ClearinghouseState(q) => {
                 perp::market(&q.dex)?;
                 if sample(&q.user) {
@@ -145,22 +134,17 @@ impl InfoQueryProvider for FixtureProvider {
                 end_time,
             } => return perp::funding(coin, start_time, end_time),
             PredictedFundings => snapshot!("predictedFundings"),
-            PerpsAtOpenInterestCap(q) => {
-                perp::market(&q.dex)?;
-                snapshot!("caps")
-            }
+            PerpsAtOpenInterestCap(q) => return perp::by_dex(&perp::CAPS, &q.dex),
             PerpDeployAuctionStatus => snapshot!("perpDeployAuctionStatus"),
             ActiveAssetData { user, coin } => return perp::active(user.0, &coin),
-            PerpDexLimits { dex } => match dex.as_str() {
-                "" => null,
-                "xyz" => snapshot!("perpDexLimits"),
-                _ => return Err(InfoError::Unavailable),
-            },
-            PerpDexStatus { dex } => match dex.as_str() {
-                "" => snapshot!("wrongDex"),
-                "xyz" => snapshot!("perpDexStatus"),
-                _ => return Err(InfoError::Unavailable),
-            },
+            PerpDexLimits { dex } => {
+                if dex.is_empty() {
+                    null
+                } else {
+                    return perp::by_dex(&perp::LIMITS, &dex);
+                }
+            }
+            PerpDexStatus { dex } => return perp::by_dex(&perp::STATUS, &dex),
             AllPerpMetas => {
                 snapshot!("allPerpMetas")
             }

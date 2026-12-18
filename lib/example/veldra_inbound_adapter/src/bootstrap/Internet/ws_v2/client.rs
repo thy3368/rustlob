@@ -4,7 +4,9 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 
 use super::{ClientMessage, ServerEvent, parse_text};
 
@@ -15,6 +17,8 @@ const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 pub enum HyperliquidWsErrorV2 {
+    #[error("TLS configuration failed: {0}")]
+    Tls(#[from] rustls::Error),
     #[error("WebSocket connection failed: {0}")]
     Connect(#[source] Box<tungstenite::Error>),
     #[error("WebSocket frame error: {0}")]
@@ -50,8 +54,18 @@ impl HyperliquidWsClientV2 {
     }
 
     pub async fn connect(url: &str) -> Result<Self, HyperliquidWsErrorV2> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let (stream, _) = connect_async(url)
+        // 显式选择此连接的 TLS 实现，不修改进程的默认 provider。
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let mut config = rustls::ClientConfig::builder_with_provider(
+            rustls::crypto::ring::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let connector = Connector::Rustls(config.into());
+        let (stream, _) = connect_async_tls_with_config(url, None, false, Some(connector))
             .await
             .map_err(|err| HyperliquidWsErrorV2::Connect(Box::new(err)))?;
         Ok(Self {
@@ -103,32 +117,23 @@ impl HyperliquidWsClientV2 {
             return Err(HyperliquidWsErrorV2::ConnectionClosed);
         }
         loop {
-            if let Some(deadline) = self.pong_deadline {
-                let frame = match timeout_at(deadline, self.stream.next()).await {
-                    Ok(frame) => frame,
-                    Err(_) => return Err(self.heartbeat_timeout()),
-                };
-                let frame = match frame {
-                    Some(result) => self.frame_result(result)?,
-                    None => return Err(self.connection_closed()),
-                };
-                if let Some(event) = self.process_frame(frame).await? {
-                    return Ok(event);
+            let deadline = self.pong_deadline.unwrap_or_else(|| {
+                self.last_activity
+                    .checked_add(self.heartbeat_idle)
+                    .unwrap_or(self.last_activity)
+            });
+            // 即使网络持续可读，也不允许非 pong 帧延长等待。
+            if Instant::now() >= deadline {
+                if self.pong_deadline.is_some() {
+                    return Err(self.heartbeat_timeout());
                 }
+                self.send_ping().await?;
                 continue;
             }
-            let idle = self
-                .last_activity
-                .checked_add(self.heartbeat_idle)
-                .unwrap_or(self.last_activity);
-            let next = timeout_at(idle, self.stream.next()).await;
-            let frame = match next {
+            let frame = match timeout_at(deadline, self.stream.next()).await {
                 Ok(Some(result)) => self.frame_result(result)?,
                 Ok(None) => return Err(self.connection_closed()),
-                Err(_) => {
-                    self.send_ping().await?;
-                    continue;
-                }
+                Err(_) => continue,
             };
             if let Some(event) = self.process_frame(frame).await? {
                 return Ok(event);

@@ -11,13 +11,14 @@ async fn post(http: actix_web::HttpRequest, body: web::Bytes) -> Result<HttpResp
     if !http.content_type().eq_ignore_ascii_case("application/json") {
         return Err(InfoError::Media);
     }
-    let req = serde_json::from_slice(&body).map_err(|e| {
-        if e.is_data() {
-            InfoError::Invalid
-        } else {
-            InfoError::Syntax
-        }
-    })?;
+    let req = serde_json::from_str(std::str::from_utf8(&body).map_err(|_| InfoError::Syntax)?)
+        .map_err(|e| {
+            if e.is_data() {
+                InfoError::Invalid
+            } else {
+                InfoError::Syntax
+            }
+        })?;
     let response = InfoQueryService(FixtureProvider).query(req)?;
     Ok(HttpResponse::Ok()
         .content_type("application/json")

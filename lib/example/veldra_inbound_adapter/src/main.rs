@@ -2,7 +2,10 @@ use std::io;
 
 use actix_web::{App, HttpServer};
 use example_veldra_inbound_adapter::bootstrap::Internet::exchange_v2::build_exchange_v2_scope;
-use example_veldra_inbound_adapter::bootstrap::Internet::info_v2::build_info_v2_scope;
+use example_veldra_inbound_adapter::bootstrap::Internet::exchange_v5::{
+    Network, build_exchange_v5_scope,
+};
+use example_veldra_inbound_adapter::bootstrap::Internet::info_v3;
 
 #[actix_web::main]
 async fn main() -> io::Result<()> {
@@ -11,10 +14,12 @@ async fn main() -> io::Result<()> {
         .unwrap_or_else(|_| "127.0.0.1:8080".to_string());
 
     // 启动 HTTP API 服务。
-    HttpServer::new(|| {
+    let network = Network::from_env()?;
+    HttpServer::new(move || {
         App::new()
             .service(build_exchange_v2_scope())
-            .service(build_info_v2_scope())
+            .service(build_exchange_v5_scope(network))
+            .configure(info_v3::configure)
     })
     .bind(bind_address)?
     .run()

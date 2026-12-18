@@ -8,6 +8,8 @@ use super::{InfoError, InfoResponseV3 as Response, Reply, parse};
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Asset {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
     #[serde(flatten)]
     attributes: BTreeMap<String, serde_json::Value>,
 }
@@ -26,19 +28,29 @@ pub(crate) struct Context {
     attributes: BTreeMap<String, serde_json::Value>,
 }
 pub(crate) type Market = (Meta, Vec<Context>);
-static BASE: LazyLock<Result<Market, InfoError>> =
-    LazyLock::new(|| parse(include_str!("../fixtures/metaAndAssetCtxs.json")));
-static HIP: LazyLock<Result<Market, InfoError>> =
-    LazyLock::new(|| parse(include_str!("../fixtures/hip.json")));
 
+type Markets = BTreeMap<String, Market>;
 pub(crate) fn market(dex: &str) -> Result<&'static Market, InfoError> {
-    match dex {
-        "" => &*BASE,
-        "xyz" => &*HIP,
-        _ => return Err(InfoError::Unavailable),
-    }
-    .as_ref()
-    .map_err(|_| InfoError::Unavailable)
+    static MARKETS: LazyLock<Result<Markets, InfoError>> =
+        LazyLock::new(|| parse(include_str!("../fixtures/markets.json")));
+    MARKETS
+        .as_ref()
+        .map_err(|_| InfoError::Unavailable)?
+        .get(dex)
+        .ok_or(InfoError::Unavailable)
+}
+type DexMap = LazyLock<Result<BTreeMap<String, serde_json::Value>, InfoError>>;
+pub(crate) static STATUS: DexMap = LazyLock::new(|| parse(include_str!("../fixtures/status.json")));
+pub(crate) static LIMITS: DexMap = LazyLock::new(|| parse(include_str!("../fixtures/limits.json")));
+pub(crate) static CAPS: DexMap =
+    LazyLock::new(|| parse(include_str!("../fixtures/interestCaps.json")));
+pub(crate) fn by_dex(data: &DexMap, dex: &str) -> Reply {
+    Response::encode(
+        data.as_ref()
+            .map_err(|_| InfoError::Unavailable)?
+            .get(dex)
+            .ok_or(InfoError::Unavailable)?,
+    )
 }
 pub(crate) fn asset(coin: &str) -> Result<&'static Context, InfoError> {
     let dex = coin.split_once(':').map_or("", |p| p.0);
@@ -62,7 +74,8 @@ pub(crate) fn mids(dex: &str) -> Reply {
     }
     if dex.is_empty() {
         let (spot, contexts) = super::spot::market()?;
-        for (pair, data) in spot.universe.iter().zip(contexts) {
+        for pair in &spot.universe {
+            let data = super::spot::context(pair, contexts)?;
             if let Some(px) = &data.mid_px {
                 mids.insert(&pair.name, px);
             }
@@ -108,7 +121,7 @@ struct Leverage {
 pub(crate) fn active(user: [u8; 20], coin: &str) -> Reply {
     let ctx = asset(coin)?;
     Response::encode(&Active {
-        user: format!("0x{}", hex::encode(user)),
+        user: ["0x", &hex::encode(user)].concat(),
         coin,
         leverage: Leverage {
             r#type: "cross",

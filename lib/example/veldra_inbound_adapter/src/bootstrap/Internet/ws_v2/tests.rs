@@ -317,6 +317,7 @@ async fn mainnet_read_only() {
             "missing mainnet data for {required}"
         );
     }
+    assert_eq!(acks.len(), sent.len());
     assert_eq!(unsubscribed, acks);
 }
 

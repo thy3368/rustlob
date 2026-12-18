@@ -36,6 +36,12 @@ async fn official_vectors_on_both_routes() {
                 expected["status"].as_u64().unwrap() as u16,
                 "{key}"
             );
+            if response.status().as_u16() == 500 {
+                assert_eq!(
+                    response.headers().get("content-type").unwrap(),
+                    "application/json"
+                );
+            }
             let body = test::read_body(response).await;
             let actual = serde_json::from_slice::<Value>(&body)
                 .unwrap_or_else(|_| Value::String(String::from_utf8(body.to_vec()).unwrap()));

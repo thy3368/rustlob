@@ -21,7 +21,7 @@ fn l2_grouping_domain() {
                 mantissa,
             };
             let allowed = match mantissa {
-                None => matches!(digits, None | Some(2 | 3 | 4 | 5)),
+                None => matches!(digits, None | Some(2..=5)),
                 Some(m) => digits == Some(5) && [1, 2, 5].contains(&m),
             };
             assert_eq!(
