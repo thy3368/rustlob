@@ -166,7 +166,6 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/example/lob_repo_v2/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/benches" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/app/dpdk_http_frontend/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_compat/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_domain/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_domain/tests" isTestSource="true" />
@@ -178,7 +177,15 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/common/entity/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/example/entity/benches" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/hotstuff_demo_v3/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_inbound_adapter/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_api_gateway/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_api_gateway/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/app/dapp/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/domain/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />

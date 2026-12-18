@@ -19,6 +19,7 @@ members = [
     "lib/example/entity",
     "lib/example/outbound_adapter",
     "lib/example/veldra_inbound_adapter",
+    "lib/example/veldra_api_gateway",
     "lib/example/hotstuff_use_case_demo",
     "lib/example/hotstuff_demo_v3",
     "lib/example/raft_use_case_demo",
@@ -29,7 +30,6 @@ members = [
     "inbound_adapter/websocket_sockudo",
     # app
     "app/client",
-    "app/dpdk_http_frontend",
     "app/pingora_gateway",
     # operating
     "operating/cex/exchange/wallet",

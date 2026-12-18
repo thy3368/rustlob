@@ -437,6 +437,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
+name = "anneal_withdraw"
+version = "0.1.0"
+
+[[package]]
 name = "anstream"
 version = "0.6.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2767,10 +2771,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 
 [[package]]
-name = "dpdk_http_frontend"
-version = "0.1.0"
-
-[[package]]
 name = "dtoa"
 version = "1.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3082,27 +3082,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "example_veldra_api_gateway"
+version = "0.1.0"
+dependencies = [
+ "axum 0.8.8",
+ "base64 0.22.1",
+ "flate2",
+ "futures-util",
+ "hex",
+ "k256",
+ "rmp-serde",
+ "serde_json",
+ "sha3",
+ "tokio",
+ "tokio-tungstenite 0.28.0",
+ "tower 0.5.3",
+]
+
+[[package]]
 name = "example_veldra_inbound_adapter"
 version = "0.1.0"
 dependencies = [
  "actix-web",
  "aeron-rs",
+ "base64 0.22.1",
  "base_types_v2",
  "bumpalo",
  "entity",
  "example_core_use_case",
  "example_outbound_adapter",
+ "flate2",
  "futures-util",
+ "hex",
  "monoio",
+ "rmp-serde",
  "rstest",
  "rust_decimal",
+ "rustls",
+ "secp256k1",
  "serde",
  "serde_json",
+ "sha3",
  "thiserror 2.0.18",
  "tokio",
  "tokio-cron-scheduler",
  "tokio-tungstenite 0.24.0",
  "use_case_executor",
+ "webpki-roots 1.0.6",
 ]
 
 [[package]]
@@ -3915,6 +3941,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotstuff_demo_v3"
+version = "0.1.0"
+dependencies = [
+ "axum 0.7.9",
+ "base_types_v2",
+ "ed25519-dalek",
+ "entity",
+ "example_core_use_case",
+ "example_outbound_adapter",
+ "hotstuff_rs",
+ "lob_repo_v2",
+ "rand_core 0.6.4",
+ "reqwest 0.12.28",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "tokio",
+ "use_case_executor",
+]
+
+[[package]]
 name = "hotstuff_rs"
 version = "0.4.0"
 dependencies = [
@@ -3943,6 +3990,7 @@ dependencies = [
  "hotstuff_rs",
  "lob_repo_v2",
  "rand_core 0.6.4",
+ "reqwest 0.12.28",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -4634,6 +4682,7 @@ dependencies = [
  "elliptic-curve",
  "once_cell",
  "sha2",
+ "signature",
 ]
 
 [[package]]
