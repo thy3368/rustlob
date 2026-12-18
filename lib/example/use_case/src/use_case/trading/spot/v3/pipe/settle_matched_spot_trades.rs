@@ -19,7 +19,7 @@ pub struct SettleMatchedSpotTradesInput {
     pub partition: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct SettleTradesPipeChanges<'a> {
     pub settled_trades: bumpalo::collections::Vec<'a, CreatedEntityEvent<'a, SpotTradeV3, 2>>,
     pub updated_balances: bumpalo::collections::Vec<'a, UpdatedEntityEvents<'a, BalanceV2>>,
@@ -39,7 +39,7 @@ impl<'a> ReplayableEntityChanged for SettleTradesPipeChanges<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct SettleMatchedSpotTradesError(pub String);
 
 /// 从指定 `command_index` 起结算同一 pipeline 产生的可信撮合结果。

@@ -8,7 +8,7 @@ use example_core_entity::{
 };
 
 /// 冻结现货订单步骤产生的订单与余额变化。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct FreezeSpotOrderPipeChanges<'a> {
     pub order: UpdatedEntityEvents<'a, SpotOrderV7>,
     pub balance: UpdatedEntityEvents<'a, BalanceV2>,

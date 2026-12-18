@@ -24,7 +24,7 @@ pub struct CancelSpotOrderFsmV3State {
 }
 
 /// 取消后的聚合状态与 FSM 原生 replay 事件。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct CancelSpotOrderFsmV3Changes<'a> {
     pub order: UpdatedEntityEvents<'a, SpotOrderV7>,
     pub balance: Option<UpdatedEntityEvents<'a, BalanceV2>>,
@@ -48,7 +48,7 @@ impl<'a> ReplayableEntityChanged for CancelSpotOrderFsmV3Changes<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum CancelSpotOrderFsmV3Error {
     #[error("order oid must be greater than zero")]
     InvalidOid,

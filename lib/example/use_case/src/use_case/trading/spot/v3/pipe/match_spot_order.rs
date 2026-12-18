@@ -22,7 +22,7 @@ pub struct MatchSpotOrderInput {
     pub taker_fee_bps: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub enum MatchSpotOrderPipeChanges<'a> {
     Resting,
     PartiallyFilled {

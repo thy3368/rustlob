@@ -5,7 +5,7 @@ use common_entity::{
 use example_core_entity::{PlaceSpotOrderPipelineV2Cmd, SpotOrderV7, SpotOrderV7Command};
 
 /// 现货下单步骤的成功结果，内部 create event 是唯一业务真相。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct PlaceSpotOrderPipeChanges<'a> {
     pub order: CreatedEntityEvent<'a, SpotOrderV7>,
 }

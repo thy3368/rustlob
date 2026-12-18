@@ -26,7 +26,7 @@ use crate::pipe::unfreeze_matched_spot_orders::{
 };
 
 /// 独立现货下单 pipe_line 的分支化业务事实。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 pub enum PlaceSpotOrderPipelineV2Changes<'a> {
     Resting {
         created_order: PlaceSpotOrderPipeChanges<'a>,
@@ -124,7 +124,7 @@ impl<'a> ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes<'a> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
 /// 这样设计好象也合理
 pub enum PlaceSpotOrderPipelineV2Error {
     InvalidInput(String),
