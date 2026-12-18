@@ -36,6 +36,8 @@ pub struct HyperliquidWsClientV2 {
     last_activity: Instant,
     pong_deadline: Option<Instant>,
     closed: bool,
+    pub(super) heartbeat_idle: Duration,
+    pub(super) heartbeat_timeout: Duration,
 }
 
 impl HyperliquidWsClientV2 {
@@ -57,6 +59,8 @@ impl HyperliquidWsClientV2 {
             last_activity: Instant::now(),
             pong_deadline: None,
             closed: false,
+            heartbeat_idle: HEARTBEAT_IDLE,
+            heartbeat_timeout: HEARTBEAT_TIMEOUT,
         })
     }
 
@@ -81,7 +85,7 @@ impl HyperliquidWsClientV2 {
             return Ok(());
         }
         let deadline = Instant::now()
-            .checked_add(HEARTBEAT_TIMEOUT)
+            .checked_add(self.heartbeat_timeout)
             .unwrap_or_else(Instant::now);
         self.pong_deadline = Some(deadline);
         let send = self
@@ -108,14 +112,14 @@ impl HyperliquidWsClientV2 {
                     Some(result) => self.frame_result(result)?,
                     None => return Err(self.connection_closed()),
                 };
-                if let Some(event) = self.process_frame(frame, Some(deadline)).await? {
+                if let Some(event) = self.process_frame(frame).await? {
                     return Ok(event);
                 }
                 continue;
             }
             let idle = self
                 .last_activity
-                .checked_add(HEARTBEAT_IDLE)
+                .checked_add(self.heartbeat_idle)
                 .unwrap_or(self.last_activity);
             let next = timeout_at(idle, self.stream.next()).await;
             let frame = match next {
@@ -126,7 +130,7 @@ impl HyperliquidWsClientV2 {
                     continue;
                 }
             };
-            if let Some(event) = self.process_frame(frame, Some(idle)).await? {
+            if let Some(event) = self.process_frame(frame).await? {
                 return Ok(event);
             }
         }
@@ -135,7 +139,6 @@ impl HyperliquidWsClientV2 {
     async fn process_frame(
         &mut self,
         frame: Message,
-        deadline: Option<Instant>,
     ) -> Result<Option<ServerEvent>, HyperliquidWsErrorV2> {
         let event = match frame {
             Message::Text(text) => parse_text(&text),
@@ -151,10 +154,7 @@ impl HyperliquidWsClientV2 {
             },
             // tungstenite 已排入 pong 或 close 回复，flush 立即发送。
             Message::Ping(_) => {
-                let result = match deadline {
-                    Some(deadline) => timeout_at(deadline, self.stream.flush()).await,
-                    None => timeout(Duration::from_secs(1), self.stream.flush()).await,
-                };
+                let result = timeout(Duration::from_secs(1), self.stream.flush()).await;
                 if let Ok(result) = result {
                     self.frame_result(result)?;
                 }

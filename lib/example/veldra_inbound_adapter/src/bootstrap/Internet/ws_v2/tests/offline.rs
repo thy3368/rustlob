@@ -6,7 +6,7 @@ use flate2::Compression;
 use flate2::write::DeflateEncoder;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::{Instant, advance, timeout};
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
@@ -376,48 +376,69 @@ async fn reconnect_resubscribes_explicitly_and_does_not_resend_action() {
     server.await.unwrap();
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn heartbeat_uses_application_idle_and_requires_json_pong() {
     let (listener, url) = listen().await;
     let mut connect = Box::pin(HyperliquidWsClientV2::connect(&url));
     let (client, mut ws) = tokio::join!(&mut connect, accept(&listener));
     let mut client = client.unwrap();
-    let mut rx = Box::pin(client.recv());
-    advance(Duration::from_secs(29)).await;
-    assert!(futures_util::poll!(&mut rx).is_pending());
-    assert!(futures_util::poll!(ws.next()).is_pending());
-    advance(Duration::from_secs(1)).await;
-    assert!(futures_util::poll!(&mut rx).is_pending());
+    client.heartbeat_idle = Duration::from_millis(30);
+    client.heartbeat_timeout = Duration::from_millis(100);
+    let server = tokio::spawn(async move {
+        assert_eq!(
+            next_frame(&mut ws).await,
+            Message::Text(r#"{"method":"ping"}"#.into())
+        );
+        ws.send(Message::Text(r#"{"channel":"pong"}"#.into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            next_frame(&mut ws).await,
+            Message::Text(r#"{"method":"ping"}"#.into())
+        );
+        ws.send(Message::Pong(vec![2])).await.unwrap();
+    });
     assert_eq!(
-        next_frame(&mut ws).await,
-        Message::Text(r#"{"method":"ping"}"#.into())
+        timeout(Duration::from_secs(2), client.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        ServerEvent::Pong
     );
-    ws.send(Message::Text(r#"{"channel":"pong"}"#.into()))
-        .await
-        .unwrap();
-    assert_eq!(rx.await.unwrap(), ServerEvent::Pong);
 
+    client.heartbeat_timeout = Duration::from_millis(40);
     client.send_ping().await.unwrap();
-    let started = Instant::now();
-    assert_eq!(
-        next_frame(&mut ws).await,
-        Message::Text(r#"{"method":"ping"}"#.into())
-    );
-    ws.send(Message::Text(r#"{"channel":"pong"}"#.into()))
-        .await
-        .unwrap();
-    ws.send(Message::Text(
-        r#"{"channel":"bbo","data":{"coin":"BTC","time":1,"bbo":[null,null]}}"#.into(),
-    ))
-    .await
-    .unwrap();
-    assert!(matches!(client.recv().await.unwrap(), ServerEvent::Data(_)));
-    advance(Duration::from_secs(15)).await;
     assert!(matches!(
         client.recv().await,
         Err(HyperliquidWsErrorV2::HeartbeatTimeout)
     ));
-    assert!(started.elapsed() >= Duration::from_secs(15));
+    assert!(matches!(
+        client.recv().await,
+        Err(HyperliquidWsErrorV2::ConnectionClosed)
+    ));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn malformed_application_frame_does_not_reset_heartbeat_deadline() {
+    let (listener, url) = listen().await;
+    let mut connect = Box::pin(HyperliquidWsClientV2::connect(&url));
+    let (client, mut ws) = tokio::join!(&mut connect, accept(&listener));
+    let mut client = client.unwrap();
+    client.heartbeat_timeout = Duration::from_millis(40);
+    client.send_ping().await.unwrap();
+    let _ = next_frame(&mut ws).await;
+    ws.send(Message::Text("not JSON".into())).await.unwrap();
+    assert!(matches!(
+        client.recv().await.unwrap(),
+        ServerEvent::Malformed { .. }
+    ));
+    ws.send(Message::Pong(vec![2])).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(matches!(
+        client.recv().await,
+        Err(HyperliquidWsErrorV2::HeartbeatTimeout)
+    ));
     assert!(matches!(
         client.recv().await,
         Err(HyperliquidWsErrorV2::ConnectionClosed)
