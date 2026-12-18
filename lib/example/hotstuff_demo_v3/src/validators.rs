@@ -4,6 +4,7 @@ use example_core_use_case::BalanceV2;
 use example_outbound_adapter::database::{
     State4BuildBlock, decode_build_block_state, encode_build_block_state,
 };
+use hotstuff_demo_v3::CommandResultRef;
 use hotstuff_rs::app::{
     App, ProduceBlockRequest, ProduceBlockResponse, ValidateBlockRequest, ValidateBlockResponse,
 };
@@ -16,7 +17,7 @@ use hotstuff_rs::types::data_types::{CryptoHash, Data, Datum};
 use hotstuff_rs::types::update_sets::AppStateUpdates;
 use serde::{Deserialize, Serialize};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
-    SpotBlockCommandExecutionV3, build_block_spot_v3,
+    SpotBlockCommandExecutionV3, SpotBlockCommandV2, build_block_spot_v3,
 };
 
 use crate::cluster::InProcessLeaderTransport;
@@ -54,11 +55,9 @@ pub fn start(
                 return;
             };
             for cmd in payload.commands {
-                if let Some(bytes) = snapshot.committed_app_state(&receipt_key(&cmd.request_id)) {
-                    if let Ok(receipt) = decode(&bytes) {
-                        transport.committed(receipt);
-                    }
-                }
+                let bytes = snapshot.committed_app_state(&receipt_key(&cmd.request_id));
+                let receipt = decode_receipt(&cmd.request_id, bytes.as_deref());
+                transport.committed(&cmd.request_id, receipt);
             }
         })
         .build()
@@ -107,15 +106,10 @@ struct Payload {
     state_root: [u8; 32],
 }
 
-fn execute(
-    parent: &[u8],
+fn entries(
     height: u64,
     commands: &[Command],
-) -> crate::Result<([u8; 32], Option<AppStateUpdates>)> {
-    if commands.is_empty() {
-        return Ok((CryptoHasher::digest(parent).into(), None));
-    }
-    let mut state = decode_build_block_state(parent).map_err(|e| e.to_string())?;
+) -> crate::Result<Vec<common_entity::LogEntry<SpotBlockCommandV2>>> {
     // LSN 高 32 位为从 1 开始的块序号，低 32 位为块内序号。
     let sequence = u32::try_from(height)?
         .checked_add(1)
@@ -137,23 +131,49 @@ fn execute(
             cmd.command.clone(),
         ));
     }
+    Ok(entries)
+}
+
+fn execute(
+    parent: &[u8],
+    height: u64,
+    commands: &[Command],
+) -> crate::Result<([u8; 32], Option<AppStateUpdates>)> {
+    if commands.is_empty() {
+        return Ok((CryptoHasher::digest(parent).into(), None));
+    }
+    let mut state = decode_build_block_state(parent).map_err(|e| e.to_string())?;
+    let entries = entries(height, commands)?;
     let arena = common_entity::Bump::new();
     let execution = build_block_spot_v3(&arena, &entries, &mut state)?;
+    if execution.command_results.len() != commands.len() {
+        return Err("command result count mismatch".into());
+    }
     let mut updates = AppStateUpdates::new();
-    for (cmd, outcome) in commands.iter().zip(&execution.command_results) {
-        let error = match outcome {
-            SpotBlockCommandExecutionV3::Place { result, .. } => {
-                result.as_ref().err().map(error_message).transpose()?
+    for ((cmd, entry), outcome) in commands
+        .iter()
+        .zip(&entries)
+        .zip(&execution.command_results)
+    {
+        let result = match (&cmd.command, outcome) {
+            (
+                SpotBlockCommandV2::Place(input),
+                SpotBlockCommandExecutionV3::Place { command, result },
+            ) if command.lsn() == entry.lsn() && command.payload() == input => {
+                CommandResultRef::Place(result)
             }
-            SpotBlockCommandExecutionV3::Cancel { result, .. } => {
-                result.as_ref().err().map(error_message).transpose()?
+            (
+                SpotBlockCommandV2::Cancel(input),
+                SpotBlockCommandExecutionV3::Cancel { command, result },
+            ) if command.lsn() == entry.lsn() && command.payload() == input => {
+                CommandResultRef::Cancel(result)
             }
+            _ => return Err("command result mismatch".into()),
         };
         let receipt = CommittedReceipt {
             request_id: cmd.request_id.clone(),
             height,
-            applied: error.is_none(),
-            error,
+            result,
         };
         updates.insert(receipt_key(&cmd.request_id), serde_json::to_vec(&receipt)?);
     }
@@ -259,9 +279,20 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T>
     Ok(value)
 }
 
-fn error_message(error: &impl std::fmt::Debug) -> Result<String, std::fmt::Error> {
-    use std::fmt::Write;
-    let mut message = String::with_capacity(128);
-    write!(message, "{error:?}")?;
-    Ok(message)
+fn decode_receipt(id: &str, bytes: Option<&[u8]>) -> Result<CommittedReceipt, crate::SubmitError> {
+    use std::io::Write;
+    let read = || -> crate::Result<CommittedReceipt> {
+        let receipt: CommittedReceipt = decode(bytes.ok_or("missing committed receipt")?)?;
+        if receipt.request_id != id {
+            return Err("receipt request_id mismatch".into());
+        }
+        Ok(receipt)
+    };
+    read().map_err(|error| {
+        let _ = writeln!(std::io::stderr(), "已提交回执 {id:?} 解码失败 {error}");
+        crate::SubmitError::InvalidReceipt
+    })
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

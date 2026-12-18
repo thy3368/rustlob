@@ -21,6 +21,9 @@ async fn submit<T: CommandTransport>(
         Ok(Ok(receipt)) => Ok(Json(receipt)),
         Ok(Err(SubmitError::InvalidId)) => Err((StatusCode::BAD_REQUEST, "request_id 不能为空")),
         Ok(Err(SubmitError::Duplicate)) => Err((StatusCode::CONFLICT, "request_id 已使用")),
+        Ok(Err(SubmitError::InvalidReceipt)) => {
+            Err((StatusCode::INTERNAL_SERVER_ERROR, "已提交回执解码失败"))
+        }
         Ok(Err(SubmitError::Unavailable)) => {
             Err((StatusCode::SERVICE_UNAVAILABLE, "提交服务不可用"))
         }

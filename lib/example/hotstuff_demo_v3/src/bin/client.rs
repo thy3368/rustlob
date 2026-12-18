@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("返回的请求 ID 不匹配".into());
         }
         writeln!(std::io::stdout(), "{}", serde_json::to_string(&receipt)?)?;
-        if !receipt.applied {
+        if !receipt.result.is_ok() {
             return Err("命令执行失败".into());
         }
     }

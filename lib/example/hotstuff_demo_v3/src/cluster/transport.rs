@@ -9,19 +9,21 @@ use crate::{Command, CommandTransport, CommittedReceipt, SubmitError};
 #[derive(Clone, Default)]
 pub struct InProcessLeaderTransport(Arc<Mutex<Routing>>);
 
+type CommitResult = Result<CommittedReceipt, SubmitError>;
+
 #[derive(Default)]
 struct Routing {
     view: u64,
     // 保留已用 ID，序号同时确定并发提交的入队顺序。
     sequence: HashMap<String, usize>,
-    pending: BTreeMap<usize, (Command, oneshot::Sender<CommittedReceipt>)>,
+    pending: BTreeMap<usize, (Command, oneshot::Sender<CommitResult>)>,
 }
 
 impl InProcessLeaderTransport {
     async fn enqueue(
         &self,
         command: Command,
-    ) -> Result<oneshot::Receiver<CommittedReceipt>, SubmitError> {
+    ) -> Result<oneshot::Receiver<CommitResult>, SubmitError> {
         if command.request_id.trim().is_empty() {
             return Err(SubmitError::InvalidId);
         }
@@ -58,10 +60,10 @@ impl InProcessLeaderTransport {
         state.pending.values().map(|(cmd, _)| cmd.clone()).collect()
     }
 
-    pub fn committed(&self, receipt: CommittedReceipt) {
+    pub fn committed(&self, request_id: &str, receipt: CommitResult) {
         let sender = {
             let mut state = self.0.blocking_lock();
-            let Some(&seq) = state.sequence.get(&receipt.request_id) else {
+            let Some(&seq) = state.sequence.get(request_id) else {
                 return;
             };
             state.pending.remove(&seq)
@@ -81,7 +83,7 @@ impl CommandTransport for InProcessLeaderTransport {
         self.enqueue(command)
             .await?
             .await
-            .map_err(|_| SubmitError::Unavailable)
+            .map_err(|_| SubmitError::Unavailable)?
     }
 }
 
@@ -113,14 +115,24 @@ mod tests {
             Err(oneshot::error::TryRecvError::Empty)
         ));
         for _ in 0..4 {
-            transport.committed(CommittedReceipt {
-                request_id: "cancel-1".into(),
-                height: 8,
-                applied: false,
-                error: Some("rejected".into()),
-            });
+            transport.committed(
+                "cancel-1",
+                Ok(CommittedReceipt {
+                    request_id: "cancel-1".into(),
+                    height: 8,
+                    result: hotstuff_demo_v3::CommandResult::Cancel(Err(serde_json::Value::from(
+                        "rejected",
+                    ))),
+                }),
+            );
         }
-        assert_eq!(second.try_recv()?.request_id, "cancel-1");
+        assert_eq!(
+            second
+                .try_recv()?
+                .map_err(|_| "invalid receipt")?
+                .request_id,
+            "cancel-1"
+        );
         assert!(matches!(
             first.try_recv(),
             Err(oneshot::error::TryRecvError::Empty)

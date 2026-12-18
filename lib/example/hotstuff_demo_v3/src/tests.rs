@@ -63,11 +63,22 @@ async fn http_waits_for_commit_and_matches_concurrent_results() -> crate::Result
         .json::<CommittedReceipt>()
         .await?;
     assert_eq!(bad.request_id, cancel.request_id);
-    assert!(!bad.applied && bad.error.is_some());
+    assert!(!bad.result.is_ok());
     assert_eq!(good.request_id, place.request_id);
-    assert!(good.applied && good.error.is_none());
+    assert!(good.result.is_ok());
     assert_eq!(good.height, bad.height);
 
+    assert_eq!(
+        serde_json::to_value(&bad.result)?
+            .pointer("/Cancel/Err/LoadState")
+            .and_then(serde_json::Value::as_str),
+        Some("OrderNotFound")
+    );
+    let parent = crate::validators::tests::compare_direct(
+        None,
+        &[cancel.clone(), place.clone()],
+        &[&bad, &good],
+    )?;
     let mut retry = cancel;
     retry.request_id = "cancel-2".into();
     let cancelled = http
@@ -79,7 +90,8 @@ async fn http_waits_for_commit_and_matches_concurrent_results() -> crate::Result
         .json::<CommittedReceipt>()
         .await?;
     assert_eq!(cancelled.request_id, retry.request_id);
-    assert!(cancelled.applied && cancelled.height > good.height);
+    assert!(cancelled.result.is_ok() && cancelled.height > good.height);
+    crate::validators::tests::compare_direct(Some(parent), &[retry], &[&cancelled])?;
     assert_eq!(
         http.post(&url).json(&place).send().await?.status(),
         StatusCode::CONFLICT

@@ -41,6 +41,7 @@ enum SubmitError {
     InvalidId,
     Duplicate,
     Unavailable,
+    InvalidReceipt,
 }
 
 trait CommandTransport: Clone + Send + Sync + 'static {

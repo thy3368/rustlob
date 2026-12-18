@@ -18,7 +18,7 @@ lob_repo_v2 = { path = "../../common/lob_repo_v2" }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 rust_decimal = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 use_case_executor = { path = "../use_case_executor" }
