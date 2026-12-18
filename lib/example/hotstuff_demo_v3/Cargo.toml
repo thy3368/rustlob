@@ -13,6 +13,8 @@ common_entity = { package = "entity", path = "../../common/entity" }
 ed25519-dalek = { version = "2.0.0", features = ["rand_core"] }
 example_core_use_case = { path = "../use_case" }
 example_outbound_adapter = { path = "../outbound_adapter" }
+example_veldra_api_gateway = { path = "../veldra_api_gateway" }
+futures-util = "0.3"
 hotstuff_rs = { path = "../../common/hotstuff_rs" }
 lob_repo_v2 = { path = "../../common/lob_repo_v2" }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
@@ -25,3 +27,7 @@ use_case_executor = { path = "../use_case_executor" }
 
 [lints]
 workspace = true
+
+[[bin]]
+name = "hotstuff_gateway_v3"
+path = "src/gateway_main.rs"

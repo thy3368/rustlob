@@ -77,6 +77,7 @@ send_command() {
 start_node 0
 start_node 1
 start_node 2
+start_node 3
 wait_for_leader_http
 
 echo "[hotstuff_tcp_demo] posting one command every ${INTERVAL_SECONDS}s"

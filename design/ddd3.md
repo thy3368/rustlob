@@ -16,7 +16,7 @@
 - 数据变化必须显性声明：`GivenState`、`Changes`、`UpdatedEntityEvents` 与 authoritative events 都是设计本体。
 - 通过 use case 原子计算，避免同一个业务操作被拆成跨节点分布式事务。
 
-本文只讨论 `lib/common/entity` 暴露的 use case 路径：`UseCaseV3`、`UpdatedEntityEvents`、`StateSourceV3` 与 `StateSinkV3`。
+本文只讨论 `lib/common/entity` 暴露的 use case 路径：`UseCaseV4`、`UpdatedEntityEvents`、`StateSourceV4` 与 `StateSinkV4`。
 
 ## 1. DDD 3.0：从领域建模到原子计算核心
 
