@@ -1,4 +1,9 @@
-#![allow(clippy::disallowed_methods, reason = "示例读取运行参数和私钥")]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    clippy::print_stdout,
+    reason = "示例读取运行参数和私钥并展示返回结果"
+)]
 
 use veldra_sdk::{ExchangeAction, ExchangeClient, InfoRequest, LocalSigner, Network, WsClient};
 

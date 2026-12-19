@@ -1,4 +1,9 @@
-#![allow(clippy::disallowed_methods, reason = "示例读取运行参数并输出行情事件")]
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    clippy::print_stdout,
+    reason = "示例读取运行参数并输出行情事件"
+)]
 
 use veldra_sdk::{WsClient, WsSubscription};
 
