@@ -39,7 +39,7 @@ impl<'a> ReplayableEntityChanged for SettleTradesPipeChanges<'a> {
     }
 }
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct SettleMatchedSpotTradesError(pub String);
 
 /// 从指定 `command_index` 起结算同一 pipeline 产生的可信撮合结果。

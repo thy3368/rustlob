@@ -1,6 +1,6 @@
 use crate::{LogEntry, UseCaseV4};
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum UseCaseContractError {
     EmptyEvents,
     EventMetadataMismatch {
@@ -15,7 +15,7 @@ pub enum UseCaseContractError {
     },
 }
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionErrorV4<BE, LE, OE> {
     Business(BE),
     Contract(UseCaseContractError),

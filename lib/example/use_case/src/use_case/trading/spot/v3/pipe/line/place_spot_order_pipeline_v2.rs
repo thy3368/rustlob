@@ -124,7 +124,7 @@ impl<'a> ReplayableEntityChanged for PlaceSpotOrderPipelineV2Changes<'a> {
     }
 }
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 /// 这样设计好象也合理
 pub enum PlaceSpotOrderPipelineV2Error {
     InvalidInput(String),

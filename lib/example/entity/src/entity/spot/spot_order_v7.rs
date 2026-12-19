@@ -70,7 +70,7 @@ impl SpotOrderV7Command {
 
 ///todo 增加累计 冻结金额，解冻金额，支付金额（fill,fee);增加增量资金变化 1，创建冻结，2，fill,
 /// 3,cancel, 4.modify 用以创建balance的event
-#[derive(serde::Serialize, common_entity::Entity)]
+#[derive(serde::Serialize, serde::Deserialize, common_entity::Entity)]
 #[v7(crate_path = common_entity)]
 pub struct SpotOrderV7 {
     #[v7(id = 1, codec = "str", path = "owner")]
@@ -800,7 +800,7 @@ impl LobOrder for SpotOrderV7 {
 }
 
 fn err(s: &'static str) -> EntityError {
-    EntityError::Static(s)
+    EntityError::Static(s.into())
 }
 fn validate_record(o: &OrderBase) -> Result<(), EntityError> {
     if o.order_id == 0

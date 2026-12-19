@@ -2,7 +2,6 @@
   "focus_crates": [
     "l1_core",
     "l1_adapter",
-    "axum_server",
     "dex"
   ],
   "high_fanout_threshold": 10,
@@ -11,10 +10,7 @@
       "l1_core",
       "prep"
     ],
-    "adapter_inbound": [
-      "axum_server",
-      "websocket_sockudo"
-    ],
+    "adapter_inbound": [],
     "adapter_outbound": [
       "l1_adapter",
       "dex",
@@ -87,26 +83,6 @@
       "from": "l1_adapter",
       "to": "mysql",
       "reason": "adapter should not couple directly to SQL if not intended"
-    },
-    {
-      "from": "axum_server",
-      "to": "db_repo",
-      "reason": "inbound adapter should call use cases, not repositories"
-    },
-    {
-      "from": "axum_server",
-      "to": "lob_repo",
-      "reason": "inbound adapter should not own LOB persistence"
-    },
-    {
-      "from": "axum_server",
-      "to": "mysql",
-      "reason": "inbound adapter should not talk to SQL driver directly"
-    },
-    {
-      "from": "axum_server",
-      "to": "mdbx",
-      "reason": "inbound adapter should not depend on storage engine directly"
     }
   ],
   "allow_direct_deps": [

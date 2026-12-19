@@ -48,7 +48,7 @@ impl<'a> ReplayableEntityChanged for CancelSpotOrderFsmV3Changes<'a> {
     }
 }
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum CancelSpotOrderFsmV3Error {
     #[error("order oid must be greater than zero")]
     InvalidOid,

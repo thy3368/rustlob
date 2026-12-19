@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use super::State4BuildBlock;
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlaceSpotOrderBuildBlockSourceError {
     #[error("order id already exists")]
     DuplicateOrderId,
@@ -104,7 +104,7 @@ impl StateSourceV4<PlaceSpotOrderPipelineV2UseCase> for State4BuildBlock {
     }
 }
 
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, Error)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq, Error)]
 pub enum PlaceSpotOrderBuildBlockSinkError {
     #[error("place-order changes have an unexpected branch or shape")]
     UnexpectedChangeShape,

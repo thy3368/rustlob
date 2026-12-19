@@ -25,9 +25,6 @@ members = [
     "lib/example/raft_use_case_demo",
     "lib/example/use_case",
     "lib/example/use_case_executor",
-    # inbound_adapter
-    "inbound_adapter/axum_server",
-    "inbound_adapter/websocket_sockudo",
     # app
     "app/client",
     "app/pingora_gateway",

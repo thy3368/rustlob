@@ -29,7 +29,7 @@ pub enum SpotTradeSettlementError {
 }
 
 /// 现货成交的结算生命周期状态。
-#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpotTradeSettlementStatus {
     Unsettled,
     Settled,
@@ -53,7 +53,9 @@ pub enum SpotTradeStateError {
 }
 
 /// 现货成交；结算版本直接采用 command LSN，可从较早版本跳号。
-#[derive(serde::Serialize, Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity,
+)]
 #[v7(crate_path = common_entity)]
 pub struct SpotTradeV3 {
     #[v7(id = 1, codec = "u64", path = "trade_id")]

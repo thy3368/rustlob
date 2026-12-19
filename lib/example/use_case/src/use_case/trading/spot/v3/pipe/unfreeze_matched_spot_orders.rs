@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 use super::match_spot_order::MatchSpotOrderPipeChanges;
 
 /// 撮合后释放订单冻结资金失败。
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct UnfreezeMatchedSpotOrdersError(pub String);
 
 /// 撮合终态订单解冻阶段产生的余额变化。

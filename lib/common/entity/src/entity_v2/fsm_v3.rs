@@ -73,7 +73,7 @@ fn transition<T: FsmKernel>(
     current.derive_transition_into_unchecked(&metadata, payload, after)?;
     if current.entity_id() != after.entity_id() {
         // EntityIdMismatch 需要分配两个 String。
-        return Err(EntityError::Static("entity ID mismatch").into());
+        return Err(EntityError::Static("entity ID mismatch".into()).into());
     }
 
     event.reset_header(current, &metadata, EntityChangeTypeV7::Updated);

@@ -14,8 +14,6 @@ use spot_behavior::proc::behavior::v2::spot_user_data_behavior::{
 use spot_behavior::proc::behavior::v2::spot_user_data_sse_behavior::{
     SpotUserDataListenKeyBehavior, SpotUserDataListenKeyCmdAny, SpotUserDataListenKeyResAny,
 };
-// 实现HTTP调用客户端，参考
-// /Users/hongyaotang/src/rustlob/app/axum_server/src/interfaces/spot/command_processor
 
 /// 泛型Spot HTTP客户端，支持多种行为类型
 pub struct SpotHttpClient {
@@ -138,7 +136,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_trade_v2_http_connection() {
-        // 注意：需要先启动服务端 (axum_server)
+        // 注意：需要先启动服务端
         println!("🧪 测试 Trade V2 HTTP 连接...");
 
         // 创建客户端实例（使用默认地址 http://localhost:3001）
@@ -181,9 +179,9 @@ mod tests {
             Err(error) => {
                 println!("❌ 连接失败: {:?}", error);
                 // 如果服务端未启动，测试将失败 - 这是预期的行为
-                // 提示用户需要先启动 axum_server 服务端
+                // 提示用户需要先启动服务端
                 panic!(
-                    "无法连接到 Trade V2 服务端。请确保已启动 axum_server 服务端（监听端口 3001）。错误: {:?}",
+                    "无法连接到 Trade V2 服务端。请确保已启动服务端（监听端口 3001）。错误: {:?}",
                     error
                 );
             }

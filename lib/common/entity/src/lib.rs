@@ -59,7 +59,7 @@ pub use use_case::use_case_v3::{UseCaseV3, UseCaseV3Kernel};
 pub use use_case::use_case_v4::{UseCaseV4, UseCaseV4Kernel};
 
 /// Error raised while tracking entity state into replayable events.
-#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum EntityError {
     EntityIdMismatch {
         expected: String,
@@ -78,7 +78,7 @@ pub enum EntityError {
     CapacityOverflow,
     InvalidEventType,
     /// 业务拒绝使用静态消息，避免在迁移期间分配字符串。
-    Static(&'static str),
+    Static(std::borrow::Cow<'static, str>),
     Custom(String),
 }
 
@@ -132,7 +132,7 @@ impl From<ReplayErrorV7> for EntityError {
             | ReplayErrorV7::PayloadCapacity
             | ReplayErrorV7::IndexCapacity => Self::BufferExhausted,
             ReplayErrorV7::Overflow => Self::CapacityOverflow,
-            _ => Self::Static("invalid V7 event"),
+            _ => Self::Static("invalid V7 event".into()),
         }
     }
 }

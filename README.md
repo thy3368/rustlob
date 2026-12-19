@@ -1,23 +1,20 @@
-# RustLOB - 超低时延加密货币交易所
+# RustLOB · 高性能交易系统
 
 [![Rust](https://img.shields.io/badge/rust-1.70+-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-48%20passed-green.svg)](lib/lob/tests)
 [![Architecture](https://img.shields.io/badge/architecture-clean-green.svg)](CLAUDE.md)
 
-> 基于 Rust 从零构建的**生产级低时延中心化交易所 (CEX)**，对标主流交易所的微秒级交易系统，实现 **RPO=0** 和 **RTO<5min** 的金融级高可用。
+RustLOB 是一个基于 Rust 构建的高性能交易系统，以限价订单簿（Limit Order Book）为核心，探索如何从零构建低时延、高可靠、可扩展的交易所基础设施。
 
----
+项目围绕订单从接入、风控、撮合到清算的完整生命周期展开，涵盖内存交易引擎、实时行情、状态持久化与分布式共识，并通过 Clean Architecture 将交易业务规则与底层基础设施解耦。
 
-## 🎯 项目定位
+## 设计理念
 
-**专业级金融交易系统工程实践**，深度展示 Rust 在高性能场景的极致优化和 Clean Architecture 架构设计。
-
-### 核心目标
-- 📊 **微秒级交易性能** - 订单处理 < 50ns，端到端撮合 < 1μs
-- 🛡️ **金融级高可用** - RPO=0 零数据丢失，RTO<5min 快速恢复
-- 🏗️ **业务流隔离架构** - 避免分布式锁，避免跨微服务调用
-- 🎨 **Clean Architecture** - DDD 领域驱动，微内核设计
+- **低时延** — 通过内存计算、缓存友好的数据结构和减少热路径内存分配，降低交易处理时延。
+- **确定性** — 以确定性的业务执行为基础，支持交易状态重放、验证与恢复。
+- **高可靠** — 探索通过日志、快照和分布式共识保障交易状态的一致性与可恢复性。
+- **可演进** — 隔离领域模型、业务用例与外部适配器，让交易规则能够独立于通信协议和存储实现演进。
 
 ---
 
@@ -151,64 +148,56 @@
 
 ## 📁 项目结构
 
-```
+```text
 rustlob/
-├── lib/                          # 核心库层
-│   ├── common/                   # 通用基础库
-│   │   ├── lob_repo/            # 订单簿核心（LOB引擎）
-│   │   ├── algo/                # 算法库（撮合/风控）
-│   │   ├── base_types/          # 基础类型定义
-│   │   ├── decimal/             # 高精度定点数
-│   │   ├── fixed_point/         # 定点数计算
-│   │   ├── id_generator/        # 分布式ID生成
-│   │   ├── sequencer/           # 序列化器
-│   │   ├── sbe/                 # SBE 编解码
-│   │   ├── cqrs/                # CQRS 模式
-│   │   ├── db_repo/             # 数据库仓储
-│   │   ├── repo_def/            # 仓储接口定义
-│   │   ├── diff/                # 差异计算
-│   │   ├── vector_clock/        # 向量时钟
-│   │   └── entity_derive/       # 实体宏派生
-│   └── core/                    # 核心业务层
-│       └── exchange/
-│           └── prep/            # 交易预处理
-│
-├── app/                          # 应用服务层
-│   ├── axum_server/             # Axum HTTP 服务器
-│   ├── client/                  # WebSocket 客户端示例
-│   ├── websocket_sockudo/       # WebSocket 服务（高性能）
-│   ├── pingora_gateway/         # Pingora API 网关
-│   └── xdp_libbpf/              # XDP 网络加速
-│
-├── proc/                         # 业务流程层
-│   └── operating/exchange/
-│       ├── spot/                # 现货交易流程
-│       ├── derivatives/         # 衍生品流程
-│       │   ├── usds_m_future/  # USDT本位合约
-│       │   ├── coin_m_future/  # 币本位合约
-│       │   ├── option/         # 期权
-│       │   └── portfolio_margin/ # 组合保证金
-│       └── spot_market_data/    # 现货行情流程
-│
-├── design/                       # 设计文档
-│   ├── process/story/
-│   │   ├── HOTPATH_MEASURE_GUIDE.md  # 热路径测量指南
-│   │   ├── hardware/            # 硬件需求分析
-│   │   ├── market_data/         # 行情系统设计
-│   │   ├── id_gen/              # ID生成方案
-│   │   ├── spot/                # 现货设计
-│   │   ├── account/             # 账户系统设计
-│   │   └── settlement/          # 清算结算设计
-│   ├── deploy/                  # 部署方案
-│   └── other/
-│       ├── binance-spot-api-docs/        # Binance 现货 API
-│       └── binance_derivatives_api/      # Binance 衍生品 API
-│
-└── study/                        # 研究探索
-    ├── hotstuff/                # HotStuff 共识算法
-    ├── web3/                    # Web3 集成
-    └── zk-snarks/               # 零知识证明
+├── Cargo.toml                       # Cargo 工作区配置
+├── lib/
+│   ├── common/                      # 通用基础库
+│   │   ├── base_types/              # 基础数据类型
+│   │   ├── base_types_v2/           # 第二版基础类型
+│   │   ├── entity/                  # 通用实体与状态管理
+│   │   ├── entity_derive/           # 实体派生宏
+│   │   ├── lob_repo/                # 限价订单簿
+│   │   ├── lob_repo_v2/             # 第二版订单簿
+│   │   ├── db_repo/                 # 数据库仓储
+│   │   ├── id_generator/            # ID 生成器
+│   │   └── diff/                    # 差异计算
+│   └── example/                     # 交易系统业务实现
+│       ├── entity/                  # 交易领域实体
+│       ├── use_case/                # 交易业务用例
+│       ├── use_case_executor/       # 业务用例执行器
+│       ├── veldra_inbound_adapter/  # Veldra 入站适配器
+│       ├── dex_inbound_adapter/     # DEX 入站适配器
+│       ├── outbound_adapter/        # 状态加载、持久化与事件输出
+│       ├── hotstuff_demo_v3/        # HotStuff 共识交易示例
+│       ├── hotstuff_use_case_demo/  # HotStuff 用例集成示例
+│       └── raft_use_case_demo/      # Raft 用例集成示例
+├── app/                             # 应用程序
+│   ├── client/                      # HTTP 与 WebSocket 客户端
+│   └── pingora_gateway/             # Pingora 网关
+├── operating/cex/                   # 中心化交易所服务
+│   ├── exchange/
+│   │   ├── wallet/                  # 钱包服务
+│   │   └── spot_market_data/        # 现货行情服务
+│   └── push/push/                   # 消息推送服务
+├── design/                          # 架构设计与业务文档
+│   ├── docs/                        # 技术设计文档
+│   ├── process/                     # 业务流程与需求
+│   └── deploy/                      # 部署方案
+├── scripts/                         # 工程与运行脚本
+└── study/                           # 技术研究与实验
+    ├── hotstuff/                    # HotStuff 共识研究
+    ├── hyperliquid_node/            # Hyperliquid 节点研究
+    ├── web3/                        # Web3 集成
+    └── zk-snarks/                   # 零知识证明
 ```
+
+从 [业务架构说明](lib/example/README.md) 了解 `lib/example/` 中的交易调用链和依赖方向。
+
+- **领域核心** — `entity` 定义交易状态，`use_case` 定义业务规则与业务动作。
+- **用例执行** — `use_case_executor` 负责编排交易用例的执行。
+- **入站适配** — `veldra_inbound_adapter` 和 `dex_inbound_adapter` 将外部请求转换为业务命令与查询。
+- **出站适配** — `outbound_adapter` 负责状态加载、持久化、重放与事件发布。
 
 ---
 
@@ -222,25 +211,7 @@ cargo test --all
 # ✅ test result: ok. 48 passed; 0 failed
 ```
 
-### 启动 WebSocket 服务
-
-```bash
-cd app/client
-cargo run --release
-# 🚀 服务启动: ws://localhost:9090/ws
-```
-
-### 运行示例客户端
-
-```bash
-cd app/client
-cargo run --example ws_client --release
-# 实时查看订单执行和成交推送
-```
-
----
-
-## 📡 WebSocket API
+## 📡 WebSocket 消息示例
 
 ### 客户端消息
 
@@ -262,7 +233,6 @@ cargo run --example ws_client --release
 { "type": "v1", "trade_id": 789012, "buyer": "alice", "seller": "bob", "price": 50000 }
 ```
 
-详细 API 文档：[WEBSOCKET.md](app/client/WEBSOCKET.md)
 
 ---
 
@@ -383,7 +353,6 @@ Ping/Pong 延迟:
 | [hard.md](design/process/story/hardware/hard.md) | 硬件需求分析（三级配置方案） |
 | [futures_design.md](design/process/story/futures_design.md) | 永续合约设计 |
 | [options_design.md](design/process/story/options_design.md) | 期权交易设计 |
-| [WEBSOCKET.md](app/client/WEBSOCKET.md) | WebSocket API 详细文档 |
 
 ---
 

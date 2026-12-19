@@ -69,7 +69,7 @@ fn transition<'a, T: FsmKernelV4>(
     let after = current.derive_transition_unchecked(&metadata, payload)?;
     if current.entity_id() != after.entity_id() {
         // EntityIdMismatch 需要分配两个 String。
-        return Err(EntityError::Static("entity ID mismatch").into());
+        return Err(EntityError::Static("entity ID mismatch".into()).into());
     }
 
     // new_in 预留字段和载荷，完整事件头由 reset_header 统一填写。

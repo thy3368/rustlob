@@ -91,9 +91,9 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    #[ignore = "需要先启动 axum_server 服务端"]
+    #[ignore = "需要先启动服务端"]
     async fn test_restful_client_test_new_order() {
-        // 注意：需要先启动服务端 (axum_server)
+        // 注意：需要先启动服务端
         let client = RestfulClient::new("http://localhost:3001");
 
         let test_cmd = SpotTradeCmdOrQuery::Cmd(SpotTradeCmd::TestNewOrder(TestNewOrderCmd::new(

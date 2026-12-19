@@ -6,8 +6,6 @@ Binary application services.
 
 ```
 app/
-├── axum_server/         # HTTP REST API server
-├── websocket_sockudo/   # WebSocket trading server
 ├── pingora_gateway/     # API gateway
 ├── xdp_libbpf/         # XDP network acceleration (eBPF)
 └── client/              # Client examples
@@ -17,8 +15,6 @@ app/
 
 | Task | Location |
 |------|----------|
-| REST API | `app/axum_server/` |
-| WebSocket | `app/websocket_sockudo/` |
 | Gateway | `app/pingora_gateway/` |
 | Network acceleration | `app/xdp_libbpf/` |
 
@@ -33,5 +29,4 @@ app/
 
 ## NOTES
 
-- 6 binary crates
-- Uses Axum for HTTP, custom XDP for network
+- Uses custom XDP for network acceleration

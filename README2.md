@@ -118,7 +118,6 @@ rustlob/
 │   └── veldra/                  # 独立 bounded context
 ├── operating/
 │   └── cex/                     # 并行或历史 CEX 业务实现与推送模块
-├── inbound_adapter/             # 独立 HTTP / WebSocket 服务入口
 ├── app/                         # client、网关及网络相关应用
 ├── study/                       # HotStuff、Web3、Hyperliquid 等研究项目
 └── design/                      # 架构、业务流程和外部协议资料
@@ -129,7 +128,6 @@ rustlob/
 - [`lib/common/`](lib/common/)：基础类型、命令处理、实体通用能力、LOB、数据库仓储、ID 生成和 HotStuff 通用组件。
 - [`lib/core/`](lib/core/)：L1 和更底层的核心能力，当前不作为主要交易业务入口。
 - [`operating/cex/`](operating/cex/)：现有 CEX 交易、衍生品、钱包、行情和推送实现，与 `lib/example` 并行演进或保留历史业务路径。
-- [`inbound_adapter/`](inbound_adapter/)：独立 HTTP/WebSocket 接入服务。
 - [`app/`](app/)：客户端、Pingora 网关和其他运行时/网络应用；[`app/xdp_libbpf/`](app/xdp_libbpf/) 需要 Linux 环境。
 - [`study/`](study/)：HotStuff、Web3、Hyperliquid 分析等研究和实验项目。
 - [`design/`](design/)：架构文档、业务流程、协议资料和部署研究。

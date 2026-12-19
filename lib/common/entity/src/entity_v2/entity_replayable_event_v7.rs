@@ -40,7 +40,7 @@ pub trait EntityEventV7: Entity {
         event: &mut ReplayableDomainEventV7<&Bump>,
     ) -> Result<(), EntityError> {
         if self.entity_id() != before.entity_id() {
-            return Err(EntityError::Static("entity ID mismatch"));
+            return Err(EntityError::Static("entity ID mismatch".into()));
         }
         event.reset_header(before, metadata, EntityChangeTypeV7::Updated);
         self.write_fields(Some(before), event)?;
@@ -925,6 +925,38 @@ impl<A: Allocator> PartialEq for ReplayableDomainEventV7<A> {
 impl<A: Allocator> Eq for ReplayableDomainEventV7<A> {}
 
 impl<'a> ReplayableDomainEventV7<&'a crate::Bump> {
+    /// 先校验归档，再把各列复制到接收端 arena，不借用输入缓冲区。
+    pub fn decode_in(arena: &'a Bump, bytes: &[u8]) -> Result<Self> {
+        let mut aligned = AlignedVec::<16>::new();
+        aligned.extend_from_slice(bytes);
+        let view = ReplayableDomainEventV7::view(&aligned)?;
+        let mut event = Self::new_at_in(
+            arena,
+            view.metadata().len(),
+            view.payload().len(),
+            view.t,
+            view.p,
+            view.logical_ts.into(),
+            view.previous_lsn.into(),
+            view.previous_command_index.into(),
+            view.lsn.into(),
+            view.command_index.into(),
+            view.entity_id.into(),
+            view.entity_type,
+            view.change_type,
+        )?;
+        event.domain_event_type = view.domain_event_type;
+        for ((meta, old), new) in view
+            .iter_metadata()
+            .zip(view.old_values())
+            .zip(view.new_values())
+        {
+            event.fields.append(meta, old.to_native(), new.to_native());
+        }
+        event.fields.payload.extend_from_slice(view.payload());
+        Ok(event)
+    }
+
     /// 在热路径外为每个字段预留两个扩展值（含最长 42 字节的 PartyId）。
     pub fn slot(arena: &'a crate::Bump, count: u16) -> Self {
         let count = usize::from(count);
