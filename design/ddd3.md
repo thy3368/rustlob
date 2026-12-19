@@ -402,7 +402,7 @@ event handler 容易被误认为 use case。RustLOB example 把它放在更外�
 2. 解析 K 线聚合需要的最小成交事实。
 3. 调用 `SpotKlineAggregator` 生成 K 线更新。
 
-再看 `lib/veldra_dex/veldra_inbound_adapter/src/on_event/spot/on_aeron_match_spot_order.rs`：Aeron adapter 负责配置、订阅、fragment 解码和运行时循环；真正的事件语义处理委托给 `MatchSpotOrderCreatedEventHandler`。
+以 Aeron 接入为例，adapter 负责配置、订阅、fragment 解码和运行时循环；真正的事件语义处理委托给 `MatchSpotOrderCreatedEventHandler`。
 
 所以 event handler 的定位是：
 
@@ -444,7 +444,7 @@ outbound 则实现状态加载与副作用端口。比如：
 
 Command inbound 的职责是外部命令到 core command 的翻译。
 
-例如 `lib/veldra_dex/veldra_inbound_adapter/src/command/exchange/actions/order.rs`：
+以旧版订单接入流程为例：
 
 - 校验 action type、签名公共字段、grouping、cloid、wire order type。
 - 将 wire order 转成 `PlaceOnlySpotOrderV2OrderCmd`。
