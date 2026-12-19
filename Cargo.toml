@@ -20,6 +20,8 @@ members = [
     "lib/veldra_dex/outbound_adapter",
     "lib/veldra_dex/veldra_inbound_adapter",
     "lib/veldra_dex/veldra_api_gateway",
+    "lib/veldra_dex/veldra_exchange_protocol",
+    "lib/veldra_dex/veldra_sdk",
     "lib/veldra_dex/hotstuff_use_case_demo",
     "lib/veldra_dex/hotstuff_demo_v3",
     "lib/veldra_dex/raft_use_case_demo",

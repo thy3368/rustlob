@@ -3,11 +3,11 @@ use std::io::Write;
 use std::time::Duration;
 
 use rust_decimal::Decimal;
-use serde_json::{Value, json};
 use veldra_sdk::{
-    AssetId, Cloid, ExchangeAction, ExchangeClient, FilledOrder, LimitOrder, LocalSigner, Network,
-    NonceProvider, OrderAction, OrderGrouping, OrderRequest, OrderStatus, OrderType, Price,
-    RequestOptions, SharedNonce, Signer, Size, TimeInForce,
+    AssetId, Cloid, ExchangeAction, ExchangeClient, FilledOrder, InfoClient, InfoRequest,
+    InfoResponse, LimitOrder, LocalSigner, Network, NonceProvider, OrderAction, OrderGrouping,
+    OrderRequest, OrderStatus, OrderType, Price, RequestOptions, SharedNonce, Signer, Size,
+    TimeInForce,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -64,16 +64,21 @@ fn order_id(status: &OrderStatus) -> Result<u64> {
     clippy::disallowed_methods,
     reason = "serde_json::json! expands internal unwrap calls in generated code"
 )]
-async fn check_order_status(client: &reqwest::Client, oid: u64, user: &str) -> Result<Value> {
-    let result: Value = client
-        .post("http://127.0.0.1:39006/info")
-        .json(&json!({"type":"orderStatus","user":user,"oid":oid}))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
+async fn check_order_status(
+    client: &InfoClient,
+    oid: u64,
+    user: veldra_sdk::Address,
+) -> Result<veldra_sdk::OrderStatusInfo> {
+    let result = client
+        .query(InfoRequest::OrderStatus {
+            user,
+            oid: veldra_sdk::OrderIdOrCloid::Oid(veldra_sdk::OrderId(oid)),
+        })
         .await?;
-    if result.pointer("/order/order/oid").and_then(Value::as_u64) != Some(oid) {
+    let InfoResponse::OrderStatus(result) = result else {
+        return Err("网关返回了意外的查询结果".into());
+    };
+    if result.order.as_ref().map(|x| x.order.oid.0) != Some(oid) {
         return Err("未查到已提交订单，请勿重复下单".into());
     }
     Ok(result)
@@ -153,15 +158,17 @@ async fn main() -> Result<()> {
         )?;
     }
 
-    let client = reqwest::Client::builder()
+    let client = InfoClient::builder()
+        .base_url("http://127.0.0.1:39006")
         .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
+        .no_redirects()
         .timeout(Duration::from_secs(20))
         .build()?;
-    let result = check_order_status(&client, oid, &user).await?;
+    let result = check_order_status(&client, oid, user.parse()?).await?;
     let state = result
-        .pointer("/order/status")
-        .and_then(Value::as_str)
+        .order
+        .as_ref()
+        .map(|x| x.status.as_str())
         .ok_or("缺少订单状态")?;
     writeln!(std::io::stdout(), "已确认 oid={oid} status={state}")?;
     Ok(())
@@ -169,6 +176,8 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     const TEST_CLOID: Cloid = Cloid([0x12; 16]);
