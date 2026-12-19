@@ -1,393 +1,129 @@
-# RustLOB · 高性能交易系统
+# Veldra DEX · 高性能去中心化交易所
 
-[![Rust](https://img.shields.io/badge/rust-1.70+-orange.svg)](https://www.rust-lang.org)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-48%20passed-green.svg)](lib/lob/tests)
-[![Architecture](https://img.shields.io/badge/architecture-clean-green.svg)](CLAUDE.md)
+Veldra DEX 是一个使用 Rust 开发的去中心化交易所（DEX），以中央限价订单簿（CLOB）为核心，面向 Hyperliquid API 兼容性设计。RustLOB 是本项目的仓库名。
 
-RustLOB 是一个基于 Rust 构建的高性能交易系统，以限价订单簿（Limit Order Book）为核心，探索如何从零构建低时延、高可靠、可扩展的交易所基础设施。
+项目将订单处理、风控、撮合和结算组织成确定性的交易状态机。验证节点通过 HotStuff BFT 对区块达成共识，客户端可通过 HTTP 和 WebSocket 查询已提交的交易状态。
 
-项目围绕订单从接入、风控、撮合到清算的完整生命周期展开，涵盖内存交易引擎、实时行情、状态持久化与分布式共识，并通过 Clean Architecture 将交易业务规则与底层基础设施解耦。
+当前开发重点是现货交易、分布式共识和 API 兼容性。[快速开始](#快速开始)可在本机启动单进程四节点演示，查询 BTC/USDT 订单簿。
 
-## 设计理念
+## 核心特性
 
-- **低时延** — 通过内存计算、缓存友好的数据结构和减少热路径内存分配，降低交易处理时延。
-- **确定性** — 以确定性的业务执行为基础，支持交易状态重放、验证与恢复。
-- **高可靠** — 探索通过日志、快照和分布式共识保障交易状态的一致性与可恢复性。
-- **可演进** — 隔离领域模型、业务用例与外部适配器，让交易规则能够独立于通信协议和存储实现演进。
+- **低时延撮合**。在内存中维护现货订单簿，按价格和时间优先级撮合限价单。
+- **确定性执行**。各验证节点从相同的起始状态出发，按区块内的命令顺序执行风控、撮合与结算。
+- **BFT 共识**。网关核对验证节点在相同提交高度的区块哈希和现货状态，发现分歧时停止发布快照。
+- **状态重放**。可用相同的初始状态和区块输入重新执行交易，核对订单与余额变化。当前演示仅在内存中保存状态，重启后从创世状态开始。
 
----
+## Hyperliquid API 兼容性
 
-## 📦 产品线
+下表列出本地 HotStuff 共识网关支持的接口。当前现货市场为 BTC/USDT，行情查询使用 `coin="@0"`，交易使用 `asset=10000`。
 
-| 产品 | 状态 | 功能 |
-|-----|------|------|
-| **现货交易** | ✅ 已开发 | 币币交易、限价/市价订单、实时撮合 |
-| **合约交易** | 🚧 规划中 | 永续/交割合约、杠杆交易、强平机制 |
-| **期权交易** | 📅 规划中 | 欧式/美式期权、隐含波动率、Greeks |
+| 入口 | 当前支持范围 |
+| --- | --- |
+| `POST /exchange` | 签名限价下单 `order`、按订单号撤单 `cancel`、按客户端订单号撤单 `cancelByCloid` |
+| `POST /info` | 市场元数据、订单簿、近期成交、K 线、挂单、订单状态、用户成交和现货余额等 |
+| `WS /ws` | 订阅行情、订单更新和用户成交等，通过 `post.action` 和 `post.info` 提交交易与查询请求 |
+| 官方 Python SDK | 使用本地脚本验证签名挂单、深度与冻结金额、WebSocket 撤单和余额恢复 |
 
----
+[协议兼容性矩阵](lib/veldra_dex/veldra_api_gateway/docs/compatibility.md)分别记录了协议类型和离线测试覆盖范围。协议建模表示能解析请求，离线模拟器可返回模拟结果。只有上表中的三种交易动作接入了共识执行。例如，离线模拟器支持 `modify`，共识网关尚未支持改单。
 
-## 🔥 核心特性
+限价单支持 `Gtc`、`Ioc` 和 `Alo`。默认只有一个授权账户，结算拒绝自成交，因此本地演示适合验证挂单和撤单。更多限制、签名配置和超时处理见[共识网关说明](lib/veldra_dex/hotstuff_demo_v3/API_SERVER_V2.md)。
 
-### 1. 内存交易引擎
+## 系统架构
 
-全内存架构，订单簿/持仓/账户驻留内存，撮合过程零磁盘 I/O，通过 WAL + Snapshot 保证持久化。
+```mermaid
+flowchart TD
+    Client[Hyperliquid SDK / 交易客户端]
+    Gateway[Veldra API 网关]
+    Consensus[HotStuff BFT 验证节点]
+    Execution[确定性交易状态机]
+    Engine[订单簿 / 撮合 / 结算]
+    State[已提交状态 / 内存存储]
+    Query[Info / WebSocket]
 
-**性能指标**：
-- 订单处理时延: **< 50ns**
-- 订单簿更新: **< 200ns**
-- 端到端撮合: **< 1μs**
-
-**技术手段**：
-- 定长数组 FIFO 队列，充分利用 CPU 缓存
-- 缓存行对齐 (#[repr(align(64))])，避免 false sharing
-- 零内存分配，避免 GC 和碎片
-
----
-
-### 2. 业务流隔离部署
-
-```
-单个业务流 = [下单 → 风控 → 撮合 → 清算 → 通知]
-              ↓
-          独立进程/容器部署
+    Client -->|签名交易| Gateway
+    Gateway -->|验签与授权后提交命令| Consensus
+    Consensus -->|提议与验证区块| Execution
+    Execution --> Engine
+    Engine -->|区块提交后| State
+    State -->|一致性检查与快照发布| Query
+    Client -->|查询与订阅| Query
+    Query -->|响应与推送| Client
 ```
 
-**核心优势**：
-- ✅ 避免分布式锁 - 流内独占资源
-- ✅ 避免跨服务调用 - 本地函数调用
-- ✅ 内存队列通信 - 消除网络时延
-- ✅ 故障隔离彻底 - 单流故障不影响其他交易对
+HTTP 和 WebSocket 交易共用验签、授权和 nonce 检查。网关等待查询快照达到交易回执的区块高度后才返回成功。请求超时后，已入队的命令仍可能提交，客户端应先按订单号或客户端订单号查询状态。
 
-**差异化 SLA**：
-| 交易对 | 时延目标 | QPS | 资源 |
-|-------|---------|-----|------|
-| 热门币对 | < 1μs | 100K TPS | 8核32GB |
-| 普通币对 | < 10μs | 50K TPS | 4核16GB |
-| 长尾币种 | < 100μs | 10K TPS | 2核8GB |
+## 项目结构
 
----
-
-### 3. 多协议接入
-
-**支持协议**：
-- 🌐 **REST API** - HTTP/1.1, HTTP/2（账户管理、历史查询）
-- ⚡ **WebSocket** - 双向实时推送（行情、订单、成交）
-- 📡 **FIX 协议** - 专业机构接入（FIX 4.2/4.4）
-- 📤 **UDP 组播** - 低延迟行情广播
-- 🔒 **TCP 单播** - 可靠交易指令传输
-
-**底层技术**：Tokio 异步运行时 + mio 底层 I/O 多路复用 + bytes 零拷贝处理
-
----
-
-### 4. Clean Architecture 实践
-
-```
-┌────────────────────────────────────┐
-│  基础设施层 (Frameworks)            │  Tokio/PostgreSQL/Kafka
-├────────────────────────────────────┤
-│  接口适配层 (Adapters)              │  REST/WebSocket/FIX/Repository
-├────────────────────────────────────┤
-│  应用层 (Use Cases)                 │  PlaceOrder/CancelOrder/Matching
-├────────────────────────────────────┤
-│  领域层 (Domain) ⭐                 │  Order/Trade/Position/Account
-└────────────────────────────────────┘
-```
-
-**设计原则**：
-- ✅ 依赖倒置 - trait 定义抽象接口
-- ✅ 领域独立 - 无外部依赖，纯业务逻辑
-- ✅ 微内核架构 - 插件化扩展（风控/清算/费率）
-- ✅ 模块化分层 - core/support/common
-
----
-
-## ⚡ 技术亮点
-
-### 极致性能优化
-- **零拷贝** - zerocopy crate, bytes 零拷贝网络数据
-- **无锁并发** - crossbeam 无锁队列，原子操作
-- **SIMD 优化** - AVX2 向量化计算
-- **自定义分配器** - jemalloc 替代系统分配器
-
-### 金融级高可用
-- **Raft 共识** - 1主2备，RPO=0 零数据丢失
-- **快速恢复** - 内存快照 + 增量日志，RTO<5min
-- **多活架构** - 跨地域异地容灾（上海/深圳/香港）
-
-### Rust 并发安全
-- **消息传递** - tokio::mpsc 避免共享可变状态
-- **Actor 模型** - actix 线程安全
-- **类型安全** - Newtype 模式，Option/Result 消除空指针
-- **编译期保证** - 所有权系统消除数据竞争
-
-### 类 Redis 线程模型
-- **多 IO 线程** - 负责网络 I/O
-- **单业务线程** - 处理撮合逻辑
-- **crossbeam 通信** - 高性能跨线程队列
-
-### 事件溯源
-- **事件持久化** - 所有状态变更以事件存储
-- **不可变设计** - 领域实体 immutable，提升并发
-- **状态回放** - 支持审计和故障恢复
-
----
-
-## 🛠️ 工程实践
-
-- ✅ **模块化架构** - Workspace 多 crate 组织
-- ✅ **完整测试** - 48个测试（单元/集成/文档）
-- ✅ **模糊测试** - proptest 基于属性测试
-- ✅ **性能基准** - Criterion 性能回归检测
-- ✅ **文档注释** - Rustdoc + 示例代码
-- ✅ **CI/CD** - GitHub Actions 自动化
-
----
-
-## 📁 项目结构
+RustLOB 使用 Cargo workspace，DEX 相关代码集中在 [lib/veldra_dex/](lib/veldra_dex/)。
 
 ```text
-rustlob/
-├── Cargo.toml                       # Cargo 工作区配置
-├── lib/
-│   ├── common/                      # 通用基础库
-│   │   ├── base_types/              # 基础数据类型
-│   │   ├── base_types_v2/           # 第二版基础类型
-│   │   ├── entity/                  # 通用实体与状态管理
-│   │   ├── entity_derive/           # 实体派生宏
-│   │   ├── lob_repo/                # 限价订单簿
-│   │   ├── lob_repo_v2/             # 第二版订单簿
-│   │   ├── db_repo/                 # 数据库仓储
-│   │   ├── id_generator/            # ID 生成器
-│   │   └── diff/                    # 差异计算
-│   └── veldra_dex/                  # 交易系统业务实现
-│       ├── entity/                  # 交易领域实体
-│       ├── use_case/                # 交易业务用例
-│       ├── use_case_executor/       # 业务用例执行器
-│       ├── veldra_inbound_adapter/  # Veldra 入站适配器
-│       ├── dex_inbound_adapter/     # DEX 入站适配器
-│       ├── outbound_adapter/        # 状态加载、持久化与事件输出
-│       ├── hotstuff_demo_v3/        # HotStuff 共识交易示例
-│       ├── hotstuff_use_case_demo/  # HotStuff 用例集成示例
-│       └── raft_use_case_demo/      # Raft 用例集成示例
-├── app/                             # 应用程序
-│   └── pingora_gateway/             # Pingora 网关
-├── operating/cex/                   # 中心化交易所服务
-│   └── push/push/                   # 消息推送服务
-├── design/                          # 架构设计与业务文档
-│   ├── docs/                        # 技术设计文档
-│   ├── process/                     # 业务流程与需求
-│   └── deploy/                      # 部署方案
-├── scripts/                         # 工程与运行脚本
-└── study/                           # 技术研究与实验
-    ├── hotstuff/                    # HotStuff 共识研究
-    ├── hyperliquid_node/            # Hyperliquid 节点研究
-    ├── web3/                        # Web3 集成
-    └── zk-snarks/                   # 零知识证明
+lib/veldra_dex/
+├── entity/                  领域实体与交易规则
+├── use_case/                业务用例
+├── use_case_executor/       现货区块执行器
+├── dex_inbound_adapter/     DEX 入口适配
+├── veldra_inbound_adapter/  命令、事件与定时任务入口
+├── outbound_adapter/        状态存取与外部依赖适配
+├── veldra_api_gateway/      HTTP、WebSocket 协议与离线模拟
+├── hotstuff_demo_v3/        四验证节点与共识网关
+├── hotstuff_use_case_demo/  HotStuff 用例示例
+└── raft_use_case_demo/      Raft 用例示例
 ```
 
-从 [业务架构说明](lib/veldra_dex/README.md) 了解 `lib/veldra_dex/` 中的交易调用链和依赖方向。
+## 快速开始
 
-- **领域核心** — `entity` 定义交易状态，`use_case` 定义业务规则与业务动作。
-- **用例执行** — `use_case_executor` 负责编排交易用例的执行。
-- **入站适配** — `veldra_inbound_adapter` 和 `dex_inbound_adapter` 将外部请求转换为业务命令与查询。
-- **出站适配** — `outbound_adapter` 负责状态加载、持久化、重放与事件发布。
+> 仅供本地测试。默认账户使用公开测试密钥，请勿接入真实资产或对公网开放。停止进程后，订单、余额变更和 nonce 记录都会丢失。
 
----
+在仓库根目录运行以下命令。使用 rustup 安装 [rust-toolchain.toml](rust-toolchain.toml) 指定的工具链，并准备 C/C++ 编译器和 libclang。确认本地存在以下 Cargo 路径依赖，缺失时需先补齐源码。
 
-## 🚀 快速开始
+- `lib/common/hotstuff_rs/Cargo.toml` 为共识库入口。
+- `lib/common/fin_proto_rs/` 下的 `binary-codec` 和 `sse-binary` 供 workspace 成员 `fin_proto_example` 使用，Cargo 加载工作区时需要读取它们的清单。
 
-### 运行核心库测试
+在第一个终端启动网关，保持进程运行。
 
 ```bash
-cd lib/core/exchange/lob_repo
-cargo test --all
-# ✅ test result: ok. 48 passed; 0 failed
+cargo run -p hotstuff_demo_v3 --bin hotstuff_gateway_v3
 ```
 
-## 📡 WebSocket 消息示例
-
-### 客户端消息
-
-```json
-// 限价订单
-{ "type": "limit_order", "trader_id": "alice", "side": "buy", "price": 50000, "quantity": 10 }
-
-// 取消订单
-{ "type": "cancel_order", "order_id": 123456 }
-```
-
-### 服务器推送
-
-```json
-// 订单确认
-{ "type": "order_ack", "order_id": 123456, "status": "open", "latency_us": 87 }
-
-// 成交广播
-{ "type": "v1", "trade_id": 789012, "buyer": "alice", "seller": "bob", "price": 50000 }
-```
-
-
----
-
-## 🗺️ 路线图
-
-### ✅ 第一阶段 - 现货交易 MVP（已完成）
-- 核心订单簿匹配引擎
-- WebSocket 实时推送
-- 48个测试覆盖
-
-### 🚧 第二阶段 - 现货增强（1-3个月）
-- WAL 日志 + Raft 共识
-- 多订单簿管理
-- REST API + 用户认证
-
-### 📈 第三阶段 - 永续合约（3-6个月）
-- 合约引擎 + 杠杆交易
-- 标记价格 + 资金费率
-- 强平机制 + 风险引擎
-
-### 📊 第四阶段 - 期权交易（6-12个月）
-- Black-Scholes 定价
-- Greeks 计算
-- 组合保证金
-
-### 🚀 第五阶段 - 极致性能（持续）
-- DPDK 用户态网络栈
-- FPGA 订单簿加速
-- RDMA 网络 (< 2μs)
-
-参考文档：[技术路线图详情](design/process/story/)
-
----
-
-## 🏛️ 系统架构
-
-### 整体架构
-
-```
-┌────────────────────────────────────────────────────────┐
-│              Load Balancer (LVS/Nginx)                 │
-├────────────────────────────────────────────────────────┤
-│  [API Gateway]          [WebSocket Gateway]            │
-├────────────────────────────────────────────────────────┤
-│  业务流隔离层                                            │
-│  ┌─────────────────────────────────────────────┐       │
-│  │ BTC/USDT 现货流 (独立进程)                   │       │
-│  │ [匹配引擎] → [清算] → [推送]                │       │
-│  │      ↓ WAL (Raft 1主2备)                   │       │
-│  └─────────────────────────────────────────────┘       │
-│  ┌─────────────────────────────────────────────┐       │
-│  │ ETH/USDT 现货流 (独立进程)                   │       │
-│  └─────────────────────────────────────────────┘       │
-├────────────────────────────────────────────────────────┤
-│  共享服务层: 用户/资金/风控/行情聚合                    │
-├────────────────────────────────────────────────────────┤
-│  持久化层: PostgreSQL/Redis/RocksDB/Kafka              │
-└────────────────────────────────────────────────────────┘
-```
-
-### Kubernetes 部署示例
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: rustlob-btcusdt-spot
-spec:
-  replicas: 3  # 1主2备
-  template:
-    spec:
-      containers:
-      - name: matching-engine
-        image: rustlob:latest
-        env:
-        - name: SYMBOL
-          value: "BTCUSDT"
-        resources:
-          requests:
-            cpu: "8"      # 独占8核
-            memory: "16Gi"
-```
-
----
-
-## 📚 文档导航
-
-| 文档 | 说明 |
-|------|------|
-| [CLAUDE.md](CLAUDE.md) | 开发规范（低延迟标准 + Clean Architecture） |
-| [hard.md](design/process/story/hardware/hard.md) | 硬件需求分析（三级配置方案） |
-| [futures_design.md](design/process/story/futures_design.md) | 永续合约设计 |
-| [options_design.md](design/process/story/options_design.md) | 期权交易设计 |
-
----
-
-## 🚀 生产环境部署
-
-### Docker 部署
-
-```dockerfile
-FROM rust:1.70 AS builder
-WORKDIR /app
-COPY . .
-RUN cargo build --release --bin sapp
-
-FROM debian:bullseye-slim
-COPY --from=builder /app/target/release/sapp /usr/local/bin/
-EXPOSE 9090
-CMD ["sapp"]
-```
-
----
-
-## 🤝 贡献指南
-
-### 开发流程
-
-1. Fork 项目
-2. 创建特性分支 (`git checkout -b feature/amazing-feature`)
-3. 编写代码并测试 (`cargo test`)
-4. 提交变更 (`git commit -m 'Add amazing feature'`)
-5. 推送到分支 (`git push origin feature/amazing-feature`)
-6. 开启 Pull Request
-
-### 代码规范
+默认监听 `127.0.0.1:39006`。在第二个终端查询现货订单簿，无需签名。
 
 ```bash
-cargo test --all          # 运行所有测试
-cargo clippy -- -D warnings  # 代码检查
-cargo fmt --all --check   # 格式检查
+curl -sS http://127.0.0.1:39006/info \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"l2Book","coin":"@0"}'
 ```
 
-### 开发规范
+响应中 `coin` 为 `@0`，`levels` 依次包含买盘和卖盘。刚启动时没有挂单，返回 `"levels":[[],[]]`。
 
-- 遵循 [CLAUDE.md](CLAUDE.md) 低延迟开发标准
-- 遵循 Clean Architecture 设计原则
-- 编写单元测试覆盖核心逻辑
-- 性能关键路径需要基准测试验证
+### 用 Python SDK 验证交易
 
----
+保持默认网关运行，在尚未挂单的初始状态下执行[兼容性脚本](lib/veldra_dex/hotstuff_demo_v3/src/api_server_v2/tests/sdk.py)。在已激活的 Python 虚拟环境中运行以下命令。
 
-## 📄 许可证
+```bash
+python3 -m pip install hyperliquid-python-sdk==0.24.0 websocket-client
+python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server_v2/tests/sdk.py
+```
 
-本项目采用 MIT 许可证 - 详见 [LICENSE](LICENSE) 文件
+脚本会向本地网关提交测试订单并撤单。验证结束后，在第一个终端按 `Ctrl+C` 停止网关。
 
----
+## 路线图
 
-## 🙏 致谢
+| 方向 | 当前实现 | 后续计划 |
+| --- | --- | --- |
+| 现货 | BTC/USDT 限价单、撤单和账户查询 | 扩展交易对和订单类型 |
+| 共识 | 单进程四验证节点 | 多机部署与故障恢复验证 |
+| 持久化 | 演示网关使用内存状态 | 持久化已提交状态并验证重启恢复 |
+| 永续合约 | 共识网关仅执行现货交易 | 接入永续合约撮合、保证金与清算 |
 
-- Rust 社区优秀工具链
-- Clean Architecture 设计启发
-- 高频交易系统最佳实践
-- 头部 CEX 技术架构参考（Binance/OKX/Bybit）
+## 开发指南
 
----
+遵循[工程规范](AGENTS.md)，将业务规则放在领域实体与用例中，协议转换和存储实现放在适配器中。修改交易行为时，请补充正常执行、拒绝、幂等和重放测试。
 
-## 📧 联系方式
+启用仓库的版本化 Git hook，并运行共识网关所在包的测试。
 
-- **Issues**: [GitHub Issues](https://github.com/yourusername/rustlob/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/yourusername/rustlob/discussions)
+```bash
+git config core.hooksPath .githooks
+cargo test -p hotstuff_demo_v3
+```
 
+提交前按[质量门控](QUALITY_GATES.md)完成相关检查。提交 Pull Request 时说明行为变化、兼容性影响和测试结果。接口变更请同步更新兼容性矩阵和网关说明。
