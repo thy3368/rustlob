@@ -1,13 +1,13 @@
-use example_veldra_api_gateway::application::Output;
+use example_veldra_api_gateway::application::{
+    ExchangeError, FilledOrder, OrderId, OrderStatus, Price, RestingOrder, Size,
+};
 use hotstuff_demo_v3::CommandResult;
 use rust_decimal::Decimal;
-use serde_json::json;
-
-pub(crate) fn status(result: CommandResult) -> Output {
+pub(crate) fn status(result: CommandResult) -> Result<OrderStatus, ExchangeError> {
     let value = match result {
-        CommandResult::Cancel(Ok(_)) => return Ok(json!("success")),
+        CommandResult::Cancel(Ok(_)) => return Err("Cancel status mapped separately"),
         CommandResult::Cancel(Err(e)) | CommandResult::Place(Err(e)) => {
-            return Ok(json!({"error":e.to_string()}));
+            return Ok(OrderStatus::Error(e.to_string()));
         }
         CommandResult::Place(Ok(v)) => v,
     };
@@ -16,14 +16,22 @@ pub(crate) fn status(result: CommandResult) -> Output {
         .and_then(|o| o.iter().next())
         .ok_or("Invalid place receipt")?;
     let order = &changes["created_order"]["order"]["after"]["order_base"];
-    let oid = order["order_id"].as_u64().ok_or("Missing committed oid")?;
-    let mut data = json!({"oid":oid});
-    if !order["cloid"].is_null() {
-        data["cloid"] = order["cloid"].clone()
-    }
+    let oid = OrderId(order["order_id"].as_u64().ok_or("Missing committed oid")?);
+    let cloid = order["cloid"]
+        .as_str()
+        .map(|s| s.parse())
+        .transpose()
+        .map_err(|_| "Invalid cloid")?;
     match kind.as_str() {
-        "Resting" => Ok(json!({"resting":data})),
-        "Rejected" => Err("Order rejected by matching engine"),
+        "Resting" => Ok(OrderStatus::Resting(RestingOrder {
+            oid,
+            cloid,
+            total_sz: None,
+            avg_px: None,
+        })),
+        "Rejected" => Ok(OrderStatus::Error(
+            "Order rejected by matching engine".into(),
+        )),
         "Filled" | "PartiallyFilled" | "CanceledAfterPartialFill" => {
             let mut size = Decimal::ZERO;
             let mut value = Decimal::ZERO;
@@ -40,23 +48,30 @@ pub(crate) fn status(result: CommandResult) -> Output {
                 };
                 let qty = read("size")?;
                 size = size.checked_add(qty).ok_or("Settlement size overflow")?;
-                value = qty
-                    .checked_mul(read("price")?)
-                    .and_then(|cost| value.checked_add(cost))
-                    .ok_or("Settlement value overflow")?;
+                value = value
+                    .checked_add(
+                        qty.checked_mul(read("price")?)
+                            .ok_or("Settlement overflow")?,
+                    )
+                    .ok_or("Settlement overflow")?;
             }
-            data["totalSz"] = json!(size.normalize().to_string());
-            data["avgPx"] = json!(
-                value
-                    .checked_div(size)
-                    .ok_or("Empty settlement")?
-                    .normalize()
-                    .to_string()
-            );
+            let avg = value.checked_div(size).ok_or("Empty settlement")?;
+            let total_sz = Size(size.normalize().to_string());
+            let avg_px = Price(avg.normalize().to_string());
             if kind == "PartiallyFilled" {
-                Ok(json!({"resting":data}))
+                Ok(OrderStatus::Resting(RestingOrder {
+                    oid,
+                    cloid,
+                    total_sz: Some(total_sz),
+                    avg_px: Some(avg_px),
+                }))
             } else {
-                Ok(json!({"filled":data}))
+                Ok(OrderStatus::Filled(FilledOrder {
+                    oid,
+                    cloid,
+                    total_sz,
+                    avg_px,
+                }))
             }
         }
         _ => Err("Unknown place receipt"),
