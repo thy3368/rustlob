@@ -20,13 +20,10 @@
       "sbe",
       "push",
       "spot_behavior",
-      "derivatives_behavior",
-      "wallet_behavior",
-      "spot_md_behavior"
+      "derivatives_behavior"
     ],
     "infra": [
       "mdbx",
-      "client",
       "pingora_gateway",
       "xdp_libbpf",
       "web3",

@@ -117,24 +117,24 @@ description: >
 
 ## 工程目录结构参考
 
-本仓库的标准参考实现位于 `/Users/hongyaotang/src/rustlob/lib/example`。
+本仓库的标准参考实现位于 `/Users/hongyaotang/src/rustlob/lib/veldra_dex`。
 
 使用本 skill 给目录建议前，必须先查看当前目录结构：
 
 ```bash
-find lib/example -maxdepth 4 -type d | sort
-find lib/example -maxdepth 4 -type f | sort | sed -n '1,160p'
+find lib/veldra_dex -maxdepth 4 -type d | sort
+find lib/veldra_dex -maxdepth 4 -type f | sort | sed -n '1,160p'
 ```
 
 以实际文件为准，不要依赖本文档中的过期快照。
 
 使用该结构作为目录建议时：
 
-- `lib/example/entity` 对应 `core.entity`
-- `lib/example/use_case` 对应 `core.use_case`
-- `lib/example/use_case/src/use_case/<use_case_group>/<use_case>.rs` 对应具体业务用例，例如 `trading/spot/place_order.rs`
-- `lib/example/veldra_inbound_adapter` 与 `lib/example/dex_inbound_adapter` 对应 `adapter.inbound`
-- `lib/example/outbound_adapter` 对应 `adapter.outbound`
+- `lib/veldra_dex/entity` 对应 `core.entity`
+- `lib/veldra_dex/use_case` 对应 `core.use_case`
+- `lib/veldra_dex/use_case/src/use_case/<use_case_group>/<use_case>.rs` 对应具体业务用例，例如 `trading/spot/place_order.rs`
+- `lib/veldra_dex/veldra_inbound_adapter` 与 `lib/veldra_dex/dex_inbound_adapter` 对应 `adapter.inbound`
+- `lib/veldra_dex/outbound_adapter` 对应 `adapter.outbound`
 ## Output Contract
 
 

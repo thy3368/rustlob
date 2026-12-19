@@ -7,8 +7,7 @@ Binary application services.
 ```
 app/
 ├── pingora_gateway/     # API gateway
-├── xdp_libbpf/         # XDP network acceleration (eBPF)
-└── client/              # Client examples
+└── xdp_libbpf/          # XDP network acceleration (eBPF)
 ```
 
 ## WHERE TO LOOK

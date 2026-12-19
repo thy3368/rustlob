@@ -88,7 +88,7 @@ infra
 
 ## 关键实现路径
 
-- `lib/example/entity/src/entity/spot/spot_order_v7.rs`
+- `lib/veldra_dex/entity/src/entity/spot/spot_order_v7.rs`
 - `lib/common/entity/src/entity_v2/fsm.rs`
 - `lib/common/entity/src/use_case/state_machine_v2.rs`
-- `lib/example/entity/src/entity/spot/spot_order_primitives.rs`
+- `lib/veldra_dex/entity/src/entity/spot/spot_order_primitives.rs`

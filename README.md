@@ -162,7 +162,7 @@ rustlob/
 │   │   ├── db_repo/                 # 数据库仓储
 │   │   ├── id_generator/            # ID 生成器
 │   │   └── diff/                    # 差异计算
-│   └── example/                     # 交易系统业务实现
+│   └── veldra_dex/                  # 交易系统业务实现
 │       ├── entity/                  # 交易领域实体
 │       ├── use_case/                # 交易业务用例
 │       ├── use_case_executor/       # 业务用例执行器
@@ -173,12 +173,8 @@ rustlob/
 │       ├── hotstuff_use_case_demo/  # HotStuff 用例集成示例
 │       └── raft_use_case_demo/      # Raft 用例集成示例
 ├── app/                             # 应用程序
-│   ├── client/                      # HTTP 与 WebSocket 客户端
 │   └── pingora_gateway/             # Pingora 网关
 ├── operating/cex/                   # 中心化交易所服务
-│   ├── exchange/
-│   │   ├── wallet/                  # 钱包服务
-│   │   └── spot_market_data/        # 现货行情服务
 │   └── push/push/                   # 消息推送服务
 ├── design/                          # 架构设计与业务文档
 │   ├── docs/                        # 技术设计文档
@@ -192,7 +188,7 @@ rustlob/
     └── zk-snarks/                   # 零知识证明
 ```
 
-从 [业务架构说明](lib/example/README.md) 了解 `lib/example/` 中的交易调用链和依赖方向。
+从 [业务架构说明](lib/veldra_dex/README.md) 了解 `lib/veldra_dex/` 中的交易调用链和依赖方向。
 
 - **领域核心** — `entity` 定义交易状态，`use_case` 定义业务规则与业务动作。
 - **用例执行** — `use_case_executor` 负责编排交易用例的执行。
@@ -318,33 +314,6 @@ spec:
 
 ---
 
-## 📊 性能基准
-
-```bash
-cd app/client
-cargo run --example ws_benchmark --release
-```
-
-**典型结果** (Apple M1 / Intel i7-12700K):
-
-```
-=== 性能测试报告 ===
-
-Ping/Pong 延迟:
-  平均: 345 μs
-  P99: 523 μs
-
-订单处理延迟:
-  平均: 87 μs
-  P99: 150 μs
-
-吞吐量:
-  订单处理: 68,000 orders/s
-  消息广播: 120,000 msg/s
-```
-
----
-
 ## 📚 文档导航
 
 | 文档 | 说明 |
@@ -370,14 +339,6 @@ FROM debian:bullseye-slim
 COPY --from=builder /app/target/release/sapp /usr/local/bin/
 EXPOSE 9090
 CMD ["sapp"]
-```
-
-### 编译优化
-
-```bash
-cd app/client
-cargo build --release --target x86_64-unknown-linux-gnu
-# 二进制: target/release/client
 ```
 
 ---

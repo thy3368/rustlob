@@ -1,6 +1,6 @@
 # Example Breakdown
 
-Use `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs` as the main calibration example for this skill.
+Use `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs` as the main calibration example for this skill.
 
 ## What Makes It A Good Reference
 

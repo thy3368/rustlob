@@ -15,8 +15,8 @@ Use this as the happy-path entry point for current RustLOB state-machine use cas
 ## Read First
 
 - Contract: `lib/common/entity/src/use_case/use_case_v2.rs`
-- Calibration test: `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs`
-- Calibration implementation: `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`
+- Calibration test: `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs`
+- Calibration implementation: `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`
 - Pair-first rule: `.agents/skills/shared/changes_pair_first_rule.md`
 - `references/example_breakdown.md` for test structure
 - `references/checklist.md` before finishing spec-only work

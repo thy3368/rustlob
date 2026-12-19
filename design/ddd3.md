@@ -2,7 +2,7 @@
 
 ## 摘要
 
-本文把 `design/支持cqrs,es,ddd,clean的领域架构，业务开发只需要关注use_case, entity设计，use_case只完成计算操作.jpg` 作为入口，但不止讲图，而是回到 `lib/example` 的真实代码：RustLOB 的 DDD 3.0 可以理解为一种“use case 原子计算 + IO 外置”的领域架构。
+本文把 `design/支持cqrs,es,ddd,clean的领域架构，业务开发只需要关注use_case, entity设计，use_case只完成计算操作.jpg` 作为入口，但不止讲图，而是回到 `lib/veldra_dex` 的真实代码：RustLOB 的 DDD 3.0 可以理解为一种“use case 原子计算 + IO 外置”的领域架构。
 
 这里的“DDD 3.0”不是通用行业术语，而是本文对 RustLOB 当前工程实践的命名。它强调业务开发主要设计 `use_case` 和 `entity`；`command_inbound`、`event_inbound`、`event_handler`、`executor`、`outbound_adapter`、infra 负责把外部世界接进来、执行起来、落出去。
 
@@ -248,11 +248,11 @@ review use case 时可以直接问：
 - 这个业务动作是否已经形成原子计算？
 - 这个业务动作是否被错误拆成了跨节点事务？
 
-这些问题在 `lib/example/use_case` 里可以直接从类型定义中得到答案。
+这些问题在 `lib/veldra_dex/use_case` 里可以直接从类型定义中得到答案。
 
 ## 7. 小案例：`PlaceOnlySpotOrderV2UseCase`
 
-先看一个相对小的下单意图创建案例：`lib/example/use_case/src/use_case/trading/spot/place_only_spot_order_v2.rs`。
+先看一个相对小的下单意图创建案例：`lib/veldra_dex/use_case/src/use_case/trading/spot/place_only_spot_order_v2.rs`。
 
 它的 command 是 `PlaceOnlySpotOrderV2Cmd`：
 
@@ -289,7 +289,7 @@ NormalTpsl -> parent create event + children create events
 
 ## 8. 复杂案例：`PlaceHyperliquidPerpOrderUseCase`
 
-再看复杂一点的合约下单：`lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`。
+再看复杂一点的合约下单：`lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`。
 
 `PlaceHyperliquidPerpOrderCmd` 显性表达 Hyperliquid 下单意图：
 
@@ -347,7 +347,7 @@ NormalTpsl -> parent create event + children create events
 
 ## 9. Entity：领域规则的稳定承载者
 
-`lib/example/entity/src/entity/spot/spot_order_v2.rs` 展示了 entity 应该承担什么。
+`lib/veldra_dex/entity/src/entity/spot/spot_order_v2.rs` 展示了 entity 应该承担什么。
 
 `SpotOrderV2` 持有订单自身的业务行为：
 
@@ -385,8 +385,8 @@ event handler 容易被误认为 use case。RustLOB example 把它放在更外�
 
 看两个文件：
 
-- `lib/example/use_case_executor/src/trading/spot/on_event/match_spot_order_created.rs`
-- `lib/example/use_case_executor/src/trading/spot/on_event/spot_trade_created.rs`
+- `lib/veldra_dex/use_case_executor/src/trading/spot/on_event/match_spot_order_created.rs`
+- `lib/veldra_dex/use_case_executor/src/trading/spot/on_event/spot_trade_created.rs`
 
 `MatchSpotOrderCreatedEventHandler` 做的事是：
 
@@ -402,7 +402,7 @@ event handler 容易被误认为 use case。RustLOB example 把它放在更外�
 2. 解析 K 线聚合需要的最小成交事实。
 3. 调用 `SpotKlineAggregator` 生成 K 线更新。
 
-再看 `lib/example/veldra_inbound_adapter/src/on_event/spot/on_aeron_match_spot_order.rs`：Aeron adapter 负责配置、订阅、fragment 解码和运行时循环；真正的事件语义处理委托给 `MatchSpotOrderCreatedEventHandler`。
+再看 `lib/veldra_dex/veldra_inbound_adapter/src/on_event/spot/on_aeron_match_spot_order.rs`：Aeron adapter 负责配置、订阅、fragment 解码和运行时循环；真正的事件语义处理委托给 `MatchSpotOrderCreatedEventHandler`。
 
 所以 event handler 的定位是：
 
@@ -414,7 +414,7 @@ event handler 容易被误认为 use case。RustLOB example 把它放在更外�
 
 ## 11. Executor 与 Outbound：IO 编排层
 
-`lib/example/use_case_executor/src/trading/spot/place_only_spot_order_v2_executor.rs` 是 executor 层的典型形态：
+`lib/veldra_dex/use_case_executor/src/trading/spot/place_only_spot_order_v2_executor.rs` 是 executor 层的典型形态：
 
 ```text
 execute_place_only_spot_order_v2
@@ -426,8 +426,8 @@ execute_place_only_spot_order_v2
 
 outbound 则实现状态加载与副作用端口。比如：
 
-- `lib/example/outbound_adapter/src/trading/place_only_default.rs`
-- `lib/example/outbound_adapter/src/trading/place_default.rs`
+- `lib/veldra_dex/outbound_adapter/src/trading/place_only_default.rs`
+- `lib/veldra_dex/outbound_adapter/src/trading/place_default.rs`
 
 `place_only_default.rs` 为 `PlaceOnlySpotOrderV2UseCase` 实现：
 
@@ -444,7 +444,7 @@ outbound 则实现状态加载与副作用端口。比如：
 
 Command inbound 的职责是外部命令到 core command 的翻译。
 
-例如 `lib/example/veldra_inbound_adapter/src/command/exchange/actions/order.rs`：
+例如 `lib/veldra_dex/veldra_inbound_adapter/src/command/exchange/actions/order.rs`：
 
 - 校验 action type、签名公共字段、grouping、cloid、wire order type。
 - 将 wire order 转成 `PlaceOnlySpotOrderV2OrderCmd`。

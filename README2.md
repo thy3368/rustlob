@@ -6,7 +6,7 @@ RustLOB 是一个用 Rust 编写的交易系统与 Clean Architecture 实践仓�
 
 - 28 个 workspace member
 - 28 个 default member
-- 当前最完整、最主要的交易业务实现位于 [`lib/example/`](lib/example/)
+- 当前最完整、最主要的交易业务实现位于 [`lib/veldra_dex/`](lib/veldra_dex/)
 
 `example` 是历史目录名称。它现在承载了仓库的主要核心业务链路，不应理解为只有玩具代码的临时目录。
 
@@ -18,18 +18,18 @@ RustLOB 当前优先用于：
 - 用 StateMachineV2 组织现货、资金、衍生品和风险相关业务动作；
 - 用执行器和 outbound port 连接状态加载、事件持久化、回放、发布和 broker；
 - 用 HTTP、CLI、事件、定时任务和 DEX/交易入口验证不同接入方式；
-- 通过测试、BDD 场景和 [`lib/example/gate.md`](lib/example/gate.md) 持续校验核心行为。
+- 通过测试、BDD 场景和 [`lib/veldra_dex/gate.md`](lib/veldra_dex/gate.md) 持续校验核心行为。
 
 这是一个持续演进中的工程仓库。README 描述当前实现和可运行入口，不把尚未实现或尚未验证的生产能力当作系统承诺。
 
 ## 当前核心实现
 
-`lib/example/` 采用 `core / adapter / infra` 的 Clean Architecture 视角组织代码：
+`lib/veldra_dex/` 采用 `core / adapter / infra` 的 Clean Architecture 视角组织代码：
 
 ### Core
 
-- [`lib/example/entity/`](lib/example/entity/)：订单、账户、余额、冻结/预约、成交、市场规则，以及实体自身的业务行为和不变量。
-- [`lib/example/use_case/`](lib/example/use_case/)：现货下单、撮合、撤单、改单、资金充提报价，以及永续合约资金、风险和清算相关 StateMachineV2 用例。
+- [`lib/veldra_dex/entity/`](lib/veldra_dex/entity/)：订单、账户、余额、冻结/预约、成交、市场规则，以及实体自身的业务行为和不变量。
+- [`lib/veldra_dex/use_case/`](lib/veldra_dex/use_case/)：现货下单、撮合、撤单、改单、资金充提报价，以及永续合约资金、风险和清算相关 StateMachineV2 用例。
 
 用例的基本形状是：
 
@@ -41,14 +41,14 @@ Command + GivenState -> Changes -> ReplayableEvents
 
 ### Adapter
 
-- [`lib/example/use_case_executor/`](lib/example/use_case_executor/)：将用例、状态访问和 outbound 调用组合成可复用的执行流程，当前重点覆盖现货订单及区块执行。
-- [`lib/example/outbound_adapter/`](lib/example/outbound_adapter/)：内存和 MySQL 状态访问、事件持久化与回放、事件发布、broker，以及现货交易 outbound。
-- [`lib/example/veldra_inbound_adapter/`](lib/example/veldra_inbound_adapter/)：面向交易命令、事件和定时任务的入口编排，包含交易和信息 API 的接入路径。
-- [`lib/example/dex_inbound_adapter/`](lib/example/dex_inbound_adapter/)：DEX 请求的入站示例。
+- [`lib/veldra_dex/use_case_executor/`](lib/veldra_dex/use_case_executor/)：将用例、状态访问和 outbound 调用组合成可复用的执行流程，当前重点覆盖现货订单及区块执行。
+- [`lib/veldra_dex/outbound_adapter/`](lib/veldra_dex/outbound_adapter/)：内存和 MySQL 状态访问、事件持久化与回放、事件发布、broker，以及现货交易 outbound。
+- [`lib/veldra_dex/veldra_inbound_adapter/`](lib/veldra_dex/veldra_inbound_adapter/)：面向交易命令、事件和定时任务的入口编排，包含交易和信息 API 的接入路径。
+- [`lib/veldra_dex/dex_inbound_adapter/`](lib/veldra_dex/dex_inbound_adapter/)：DEX 请求的入站示例。
 
 ### Infra 与演示
 
-- [`lib/example/hotstuff_use_case_demo/`](lib/example/hotstuff_use_case_demo/)：HotStuff 网络/节点演示与交易用例结合的实验入口。
+- [`lib/veldra_dex/hotstuff_use_case_demo/`](lib/veldra_dex/hotstuff_use_case_demo/)：HotStuff 网络/节点演示与交易用例结合的实验入口。
 - `inbound_adapter` 和 `outbound_adapter` 内部使用的 Axum、Actix Web、Tokio、MySQL、broker 等具体技术属于外围机制，由最外层入口装配。
 
 ## 依赖方向
@@ -69,7 +69,7 @@ dex_inbound_adapter ─────┴──> use_case_executor ───> outbo
 - 具体 demo 入口负责装配实现；
 - outbound 不把数据库或 broker 规则反向塞入实体和用例。
 
-完整的目录级说明见 [`lib/example/README.md`](lib/example/README.md)。
+完整的目录级说明见 [`lib/veldra_dex/README.md`](lib/veldra_dex/README.md)。
 
 ## 测试与质量门禁
 
@@ -98,14 +98,14 @@ cargo test -p example_veldra_inbound_adapter
 cargo clippy -p example_core_entity -p example_core_use_case -- -D warnings
 ```
 
-核心质量门禁和覆盖率命令见 [`lib/example/gate.md`](lib/example/gate.md)。`cargo test --workspace` 会包含更多平台相关或实验性 crate；例如 `app/xdp_libbpf` 依赖 Linux 内核头和 `libelf`，在 macOS 上不应强行构建。
+核心质量门禁和覆盖率命令见 [`lib/veldra_dex/gate.md`](lib/veldra_dex/gate.md)。`cargo test --workspace` 会包含更多平台相关或实验性 crate；例如 `app/xdp_libbpf` 依赖 Linux 内核头和 `libelf`，在 macOS 上不应强行构建。
 
 ## 目录导航
 
 ```text
 rustlob/
 ├── lib/
-│   ├── example/                 # 当前主要核心业务实现
+│   ├── veldra_dex/              # 当前主要核心业务实现
 │   │   ├── entity/              # 领域实体与规则
 │   │   ├── use_case/            # StateMachineV2 业务用例
 │   │   ├── use_case_executor/   # 用例执行编排
@@ -127,7 +127,7 @@ rustlob/
 
 - [`lib/common/`](lib/common/)：基础类型、命令处理、实体通用能力、LOB、数据库仓储、ID 生成和 HotStuff 通用组件。
 - [`lib/core/`](lib/core/)：L1 和更底层的核心能力，当前不作为主要交易业务入口。
-- [`operating/cex/`](operating/cex/)：现有 CEX 交易、衍生品、钱包、行情和推送实现，与 `lib/example` 并行演进或保留历史业务路径。
+- [`operating/cex/`](operating/cex/)：现有 CEX 交易、衍生品、钱包、行情和推送实现，与 `lib/veldra_dex` 并行演进或保留历史业务路径。
 - [`app/`](app/)：客户端、Pingora 网关和其他运行时/网络应用；[`app/xdp_libbpf/`](app/xdp_libbpf/) 需要 Linux 环境。
 - [`study/`](study/)：HotStuff、Web3、Hyperliquid 分析等研究和实验项目。
 - [`design/`](design/)：架构文档、业务流程、协议资料和部署研究。
@@ -136,7 +136,7 @@ rustlob/
 
 路线图表示演进方向，不表示对应能力已经完成：
 
-1. 完善 `lib/example` 中现货订单从下单、冻结、撮合、成交到撤单/改单的生命周期。
+1. 完善 `lib/veldra_dex` 中现货订单从下单、冻结、撮合、成交到撤单/改单的生命周期。
 2. 完善资金充提、事件链、replay、snapshot、broker 和持久化边界。
 3. 继续扩展衍生品、账户、清算、风险和市场数据相关用例。
 4. 为稳定的核心能力补齐更明确的 production/core crate 命名和装配边界。
@@ -148,7 +148,7 @@ rustlob/
 
 - 使用 Rust 2021 edition 和 Cargo workspace。
 - 核心业务优先遵守 `core / adapter / infra` 边界。
-- 新业务动作优先参考 `lib/example/entity`、`lib/example/use_case` 和现有 executor/outbound 模式。
+- 新业务动作优先参考 `lib/veldra_dex/entity`、`lib/veldra_dex/use_case` 和现有 executor/outbound 模式。
 - 不在生产代码新增无必要的 `unwrap()`、`expect()` 或没有安全说明的 `unsafe`。
 - 修改核心行为时同步补充实体、用例或 BDD 测试。
 - 运行格式化和 lint：

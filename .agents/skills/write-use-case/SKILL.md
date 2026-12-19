@@ -11,9 +11,9 @@ description: Create or refactor RustLOB command-style use cases that coordinate 
 
 - Contract: `lib/common/entity/src/use_case/use_case_v2.rs`
 - Runtime orchestration: `lib/common/entity/src/use_case/executor.rs`
-- Calibration use case: `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`
-- Happy-path specification: `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs`
-- Executor wiring: `lib/example/use_case_executor/src/trading/spot/spot_block_executor.rs`
+- Calibration use case: `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order.rs`
+- Happy-path specification: `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/place_perp_order/compute_replayable_events_happy_path.rs`
+- Executor wiring: `lib/veldra_dex/use_case_executor/src/trading/spot/spot_block_executor.rs`
 - Shared boundaries: `.agents/skills/shared/use_case_entity_constraints.md`
 - Pair-first rule: `.agents/skills/shared/changes_pair_first_rule.md`
 

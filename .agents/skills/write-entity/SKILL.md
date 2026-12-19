@@ -70,10 +70,10 @@ impl Fsm for Entity {
 
 当前代码校准样例：
 
-- `lib/example/entity/src/entity/account/balance_v2.rs`：余额 FSM 与原子余额/版本变更。
-- `lib/example/entity/src/entity/spot/spot_trade_v3.rs`：简单终态迁移和业务查询。
-- `lib/example/entity/src/entity/spot/spot_order_v7.rs`：返回成交等业务结果的订单 FSM。
-- `lib/example/entity/src/entity/perp/trade/perp_position_v3.rs`：交易、资金费、杠杆和逐仓保证金等多事件 FSM。
+- `lib/veldra_dex/entity/src/entity/account/balance_v2.rs`：余额 FSM 与原子余额/版本变更。
+- `lib/veldra_dex/entity/src/entity/spot/spot_trade_v3.rs`：简单终态迁移和业务查询。
+- `lib/veldra_dex/entity/src/entity/spot/spot_order_v7.rs`：返回成交等业务结果的订单 FSM。
+- `lib/veldra_dex/entity/src/entity/perp/trade/perp_position_v3.rs`：交易、资金费、杠杆和逐仓保证金等多事件 FSM。
 
 样例用于校准当前接口，不要求机械复制其字段、可见性或聚合边界。
 

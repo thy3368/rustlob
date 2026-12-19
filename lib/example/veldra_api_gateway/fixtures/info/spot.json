@@ -1,6 +1,0 @@
-{
- "tokens":[
- {"name":"USDC","index":0,"szDecimals":8,"weiDecimals":8,"tokenId":"0x00000000000000000000000000000001","isCanonical":true,"evmContract":null,"fullName":"USD Coin"},
- {"name":"HYPE","index":1,"szDecimals":2,"weiDecimals":8,"tokenId":"0x00000000000000000000000000000002","isCanonical":true,"evmContract":null,"fullName":"HYPE"}],
- "universe":[{"tokens":[1,0],"name":"@0","index":0,"isCanonical":true}]
-}

@@ -27,4 +27,4 @@ fn pack(key: &[u8; 16]) -> u128 {
 - `optional` 对应 `Option<T>`。自定义 `encode` 函数接收 `&T`，返回 codec 所需的值或借用。字段比较发生在编码前。
 - 聚合字段可重复标注不同 ID，用 `path = "symbol.base"` 选择嵌套字段。用 `getter = order_price` 选取无参方法的返回值。
 - 依赖重命名后，在结构体上指定 `#[v7(crate_path = common_entity)]`。
-- 完整示例见 [SpotOrderV7](../../example/entity/src/entity/spot/spot_order_v7.rs) 和 [编码测试](../entity/tests/derive_v7.rs)。
+- 完整示例见 [SpotOrderV7](../../veldra_dex/entity/src/entity/spot/spot_order_v7.rs) 和 [编码测试](../entity/tests/derive_v7.rs)。

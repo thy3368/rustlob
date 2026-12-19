@@ -12,7 +12,7 @@ description: Write or refresh Rustdoc for RustLOB command, StateGiven, business 
 
 - `lib/common/entity/src/use_case/use_case_v2.rs`：`UseCase` / `StateDiff` 契约
 - `lib/common/entity/src/use_case/executor.rs`：运行时编排与副作用顺序
-- `lib/example/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/match_perp_order.rs`：代表性实现
+- `lib/veldra_dex/use_case/src/use_case/trading/derivatives/hyperliquid_perp/execution/match_perp_order.rs`：代表性实现
 - `.agents/skills/shared/changes_pair_first_rule.md`：update changes 的共享规则
 
 ## 当前契约

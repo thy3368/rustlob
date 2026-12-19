@@ -68,9 +68,6 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/common/rust_analyzer/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/algo/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/algo/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/app/client/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/app/client/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/app/client/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/app/pingora_gateway/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/cache_analyzer_derive/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/cache_analyzer_derive/src" isTestSource="false" />
@@ -109,26 +106,11 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/common/bdd/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/bdd_core/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/common_entity/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/derivatives/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/derivatives/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/derivatives/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/prep_derive/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/spot/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/spot/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/spot_market_data/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/spot_market_data/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/spot_market_data/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/operating/cex/exchange/wallet/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/operating/cex/push/push/benches" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/operating/cex/push/push/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/operating/common/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/operating/dex/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/operating/dex/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/inbound_adapter/axum_server/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/inbound_adapter/axum_server/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/inbound_adapter/websocket_sockudo/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/inbound_adapter/websocket_sockudo/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/core/l1/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/core/l1_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/core/l1_e2e/src" isTestSource="false" />
@@ -140,9 +122,9 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/core/l1/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/common_entity/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/core/l1/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/app/composition_root/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/core/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/outbound_adapter/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/app/composition_root/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/core/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/outbound_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/entity/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/core/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/outbound_adapter/src" isTestSource="false" />
@@ -150,42 +132,42 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/inbound_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/other/hyperliquid-python-sdk" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/entity/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_inbound_adapter/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/entity/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/entity/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/entity/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/use_case/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_inbound_adapter/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/dex_inbound_adapter/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/hotstuff_use_case_demo/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/dex_inbound_adapter/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/hotstuff_use_case_demo/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/lob_repo_v2/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/lob_repo_v2/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/lob_repo_v2/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/lob_repo_v2/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/benches" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_compat/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_domain/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hl_node_domain/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/study/hyperliquid_node/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hyperliquid_node/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/base_types_v2/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/raft_use_case_demo/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/raft_use_case_demo/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_sbe_adapter/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sbe_adapter/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sbe_adapter/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/entity/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/entity/benches" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/hotstuff_demo_v3/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_inbound_adapter/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/benches" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/hotstuff_demo_v3/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_api_gateway/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/example/veldra_api_gateway/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_api_gateway/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_api_gateway/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/app/dapp/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/domain/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
@@ -193,11 +175,9 @@
       <excludeFolder url="file://$MODULE_DIR$/lib/lob/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/core/exchange/lob/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/common/rust_analyzer/target" />
-      <excludeFolder url="file://$MODULE_DIR$/app/client/target" />
       <excludeFolder url="file://$MODULE_DIR$/app/promptline-rust/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/common/hotstuff_rs/target" />
-      <excludeFolder url="file://$MODULE_DIR$/inbound_adapter/websocket_sockudo/target" />
-      <excludeFolder url="file://$MODULE_DIR$/lib/example/use_case_executor/target" />
+      <excludeFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/target" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

@@ -1,6 +1,4 @@
 /target
-axum_server.log
-sockudo_server.log
 server.log
 *.log
 benchmark_automation.log

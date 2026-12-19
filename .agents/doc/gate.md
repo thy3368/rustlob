@@ -34,7 +34,7 @@ Rust 工具链高度统一在 `cargo` 生态，编译器自带内存安全与类
 
 ### 作用范围
 
-- 默认严格执行 `app/`、`inbound_adapter/`、`lib/`、`operating/` 中的主业务 crate；`study/` 这类研究/分析 crate 默认不作为同一层级的硬门槛，按单独纳管或阶段性收紧
+- 默认严格执行 `app/`、`lib/`、`operating/` 中的主业务 crate；`study/` 这类研究/分析 crate 默认不作为同一层级的硬门槛，按单独纳管或阶段性收紧
 - 明确豁免生成物、vendored 第三方代码、测试、示例、基准目录
 - `#[allow(...)]` 只接受局部、可审查、带理由的豁免，不接受 crate 级的宽泛放行
 - `missing_docs` 不作为门控1的全仓库硬门槛，只对新公开 API 或单独纳管的 crate 逐步收紧

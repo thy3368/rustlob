@@ -92,7 +92,7 @@ cargo run
 参考 `/Users/hongyaotang/src/rustlob/app/rest_axum` 项目：
 
 ```rust
-// axum_server/src/main.rs
+// 服务端入口示例
 use hotpath::measure;
 
 /// 应用服务 - 封装订单处理器
