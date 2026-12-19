@@ -1,6 +1,6 @@
 use example_core_use_case::{BalanceV2, OrderSide, OrderTif, OrderType, PartyId};
 use example_outbound_adapter::database::decode_build_block_state;
-use hotstuff_demo_v3::{CommandResult, examples};
+use hotstuff_demo_v3::{CommandResult, CommittedReceipt, examples};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
     SpotBlockCommandExecutionV3, SpotBlockCommandV2, build_block_spot_v3,
 };
@@ -71,7 +71,7 @@ fn settled_receipts_and_projections() -> crate::Result<()> {
 }
 
 #[test]
-fn batch_keeps_order_and_cancel_by_cloid() -> crate::Result<()> {
+fn batch_preserves_order_and_cancel_indexes() -> crate::Result<()> {
     let transport = InProcessLeaderTransport::default();
     let nodes = cluster::start(network::StubNetwork, transport.clone())?;
     let backend = HotStuffBackend::new(transport, &nodes, &settings())?;
@@ -93,22 +93,71 @@ fn batch_keeps_order_and_cancel_by_cloid() -> crate::Result<()> {
         assert!(statuses[1]["error"].is_string());
         assert!(statuses[2]["error"].is_string());
         assert_eq!(statuses[3]["resting"]["oid"], nonce * 1000 + 3);
-        assert!(execute(backend.exchange.as_ref(), &batch, nonce).is_err());
-        let cancel = json!({"type":"cancelByCloid","cancels":[{"asset":10000,"cloid":cloid}]});
-        for i in 1..=2 {
-            let r = execute(backend.exchange.as_ref(), &cancel, nonce + i)?;
+        assert_eq!(
+            execute(backend.exchange.as_ref(), &batch, nonce),
+            Err("Duplicate or stale nonce")
+        );
+        let missing_cloid = "0x000000000000000000000000000000cd";
+        let oid = nonce * 1000 + 3;
+        for (cancel_nonce, cancel) in [
+            (
+                nonce + 1,
+                json!({"type":"cancelByCloid","cancels":[
+                    {"asset":0,"cloid":cloid},
+                    {"asset":10000,"cloid":cloid},
+                    {"asset":10000,"cloid":missing_cloid}
+                ]}),
+            ),
+            (
+                nonce + 2,
+                json!({"type":"cancel","cancels":[
+                    {"a":0,"o":oid},
+                    {"a":10000,"o":oid},
+                    {"a":10000,"o":999}
+                ]}),
+            ),
+        ] {
+            let r = execute(backend.exchange.as_ref(), &cancel, cancel_nonce)?;
+            let statuses = r["response"]["data"]["statuses"]
+                .as_array()
+                .ok_or("statuses")?;
+            assert_eq!(statuses.len(), 3, "{r}");
+            assert_eq!(statuses[0]["error"], "Unsupported asset", "{r}");
+            assert_eq!(statuses[1], "success", "{r}");
+            assert!(statuses[2]["error"].is_string(), "{r}");
+
+            // 本地拒绝的第 0 项不提交，但后续请求 ID 仍使用原批次索引。
+            for index in 1..=2 {
+                let request_id = format!("{LOCAL}-{cancel_nonce}-{index}");
+                let key = format!("receipt/{request_id}");
+                let bytes = tokio::task::block_in_place(|| {
+                    nodes.iter().find_map(|node| {
+                        node.block_tree_camera()
+                            .snapshot()
+                            .committed_app_state(key.as_bytes())
+                    })
+                })
+                .ok_or("missing cancel receipt")?;
+                let receipt: CommittedReceipt = serde_json::from_slice(&bytes)?;
+                assert_eq!(receipt.request_id, request_id);
+                assert!(matches!(receipt.result, CommandResult::Cancel(_)));
+                assert_eq!(receipt.result.is_ok(), index == 1);
+            }
+        }
+
+        let mut grouped = order();
+        grouped["grouping"] = json!("normalTpsl");
+        let mut with_builder = order();
+        with_builder["builder"] = json!({"b":LOCAL,"f":1});
+        for (i, unsupported) in [grouped, with_builder, json!({"type":"scheduleCancel"})]
+            .iter()
+            .enumerate()
+        {
             assert_eq!(
-                r["response"]["data"]["statuses"][0] == "success",
-                i == 1,
-                "{r}"
+                execute(backend.exchange.as_ref(), unsupported, nonce + 3 + i as u64),
+                Err("Unsupported consensus action or grouping")
             );
         }
-        let missing = json!({"type":"cancel","cancels":[{"a":10000,"o":999}]});
-        assert!(
-            execute(backend.exchange.as_ref(), &missing, nonce + 3)?["response"]["data"]["statuses"]
-                [0]["error"]
-                .is_string()
-        );
         Ok(())
     })
 }

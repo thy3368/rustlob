@@ -42,6 +42,33 @@ impl HotStuffExchangeExecutor {
             slots: Semaphore::new(16),
         }
     }
+    async fn submit_action(
+        &self,
+        action: ExchangeAction,
+        signer: Address,
+        nonce: Nonce,
+    ) -> Result<ExchangeResult, ExchangeError> {
+        match action {
+            ExchangeAction::Order(a) if a.grouping == OrderGrouping::Na && a.builder.is_none() => {
+                self.submit_orders(signer, nonce, &a.orders).await
+            }
+            ExchangeAction::Cancel(a) => {
+                let cancels = a
+                    .cancels
+                    .into_iter()
+                    .map(|x| (x.asset.0, OrderReference::Oid(x.oid)));
+                self.submit_cancels(signer, nonce, cancels).await
+            }
+            ExchangeAction::CancelByCloid(a) => {
+                let cancels = a
+                    .cancels
+                    .into_iter()
+                    .map(|x| (x.asset.0, OrderReference::Cloid(x.cloid)));
+                self.submit_cancels(signer, nonce, cancels).await
+            }
+            _ => Err("Unsupported consensus action or grouping"),
+        }
+    }
     async fn submit_orders(
         &self,
         signer: Address,
@@ -71,32 +98,35 @@ impl HotStuffExchangeExecutor {
         &self,
         signer: Address,
         nonce: Nonce,
-        cancels: Vec<(usize, u64, OrderReference)>,
+        cancels: impl IntoIterator<Item = (u64, OrderReference)>,
     ) -> Result<ExchangeResult, ExchangeError> {
-        let pending = cancels.into_iter().map(|(i, asset, id)| async move {
-            let reference = match id {
-                OrderReference::Oid(id) => example_core_use_case::OrderId::Oid(id.0),
-                OrderReference::Cloid(cloid) => {
-                    example_core_use_case::OrderId::cloid(&cloid.to_string())
-                        .map_err(|_| "Invalid cloid")?
+        let pending = cancels
+            .into_iter()
+            .enumerate()
+            .map(|(i, (asset, id))| async move {
+                let reference = match id {
+                    OrderReference::Oid(id) => example_core_use_case::OrderId::Oid(id.0),
+                    OrderReference::Cloid(cloid) => {
+                        example_core_use_case::OrderId::cloid(&cloid.to_string())
+                            .map_err(|_| "Invalid cloid")?
+                    }
+                };
+                let _snapshot = self.reader.latest()?;
+                let cmd = command_mapper::map_cancel(signer, nonce, i, asset, reference)?;
+                let receipt = self
+                    .transport
+                    .submit_and_wait_commit(cmd)
+                    .await
+                    .map_err(|_| "Consensus submission failed")?;
+                self.reader.visible(receipt.height).await?;
+                match receipt.result {
+                    hotstuff_demo_v3::CommandResult::Cancel(Ok(_)) => Ok(CancelStatus::Success),
+                    hotstuff_demo_v3::CommandResult::Cancel(Err(e)) => {
+                        Ok(CancelStatus::Error(e.to_string()))
+                    }
+                    _ => Err("Invalid cancel receipt"),
                 }
-            };
-            let _snapshot = self.reader.latest()?;
-            let cmd = command_mapper::map_cancel(signer, nonce, i, asset, reference)?;
-            let receipt = self
-                .transport
-                .submit_and_wait_commit(cmd)
-                .await
-                .map_err(|_| "Consensus submission failed")?;
-            self.reader.visible(receipt.height).await?;
-            match receipt.result {
-                hotstuff_demo_v3::CommandResult::Cancel(Ok(_)) => Ok(CancelStatus::Success),
-                hotstuff_demo_v3::CommandResult::Cancel(Err(e)) => {
-                    Ok(CancelStatus::Error(e.to_string()))
-                }
-                _ => Err("Invalid cancel receipt"),
-            }
-        });
+            });
         let statuses = join_all(pending)
             .await
             .into_iter()
@@ -120,35 +150,7 @@ impl ExchangeExecutor for HotStuffExchangeExecutor {
         let _slot = self.slots.try_acquire().map_err(|_| "Consensus busy")?;
         self.nonces
             .authorize(&self.buyer, &signing, nonce, vault, action.signing_kind())?;
-        let signer = signing.signer;
-        let submit = async {
-            match action {
-                ExchangeAction::Order(a)
-                    if a.grouping == OrderGrouping::Na && a.builder.is_none() =>
-                {
-                    self.submit_orders(signer, nonce, &a.orders).await
-                }
-                ExchangeAction::Cancel(a) => {
-                    let cancels = a
-                        .cancels
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, x)| (i, x.asset.0, OrderReference::Oid(x.oid)))
-                        .collect();
-                    self.submit_cancels(signer, nonce, cancels).await
-                }
-                ExchangeAction::CancelByCloid(a) => {
-                    let cancels = a
-                        .cancels
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, x)| (i, x.asset.0, OrderReference::Cloid(x.cloid)))
-                        .collect();
-                    self.submit_cancels(signer, nonce, cancels).await
-                }
-                _ => Err("Unsupported consensus action or grouping"),
-            }
-        };
+        let submit = self.submit_action(action, signing.signer, nonce);
         tokio::task::block_in_place(|| {
             rt.block_on(async {
                 timeout(self.timeout, submit)
@@ -156,5 +158,66 @@ impl ExchangeExecutor for HotStuffExchangeExecutor {
                     .map_err(|_| "Commit timeout, outcome unknown. Query status before retrying")?
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use example_veldra_api_gateway::application::now;
+    use serde_json::json;
+
+    use super::*;
+    use crate::{cluster, network};
+
+    #[test]
+    fn execution_guards_preserve_nonce_and_pending_command() -> crate::Result<()> {
+        let signer = Address([1; 20]);
+        let settings = Settings {
+            addr: ([127, 0, 0, 1], 0).into(),
+            network: Network::Testnet,
+            buyer: signer.to_string(),
+            timeout: Duration::from_millis(50),
+        };
+        let nodes = cluster::start(network::StubNetwork, InProcessLeaderTransport::default())?;
+        // 使用独立的提交队列，让请求保持待提交状态。
+        let transport = InProcessLeaderTransport::default();
+        let reader = CommittedStateReader::start(&nodes)?;
+        let executor = HotStuffExchangeExecutor::new(transport.clone(), reader, &settings);
+        let nonce = Nonce(now());
+        let action: ExchangeAction =
+            serde_json::from_value(json!({"type":"cancel","cancels":[{"a":10000,"o":1}]}))?;
+        let execute = |signer| {
+            executor
+                .execute(
+                    action.clone(),
+                    SigningContext {
+                        signer,
+                        cosigners: vec![],
+                    },
+                    nonce,
+                    None,
+                )
+                .err()
+        };
+
+        assert_eq!(execute(signer), Some("Runtime unavailable"));
+        tokio::runtime::Runtime::new()?.block_on(async {
+            let slots = executor.slots.try_acquire_many(16)?;
+            assert_eq!(execute(signer), Some("Consensus busy"));
+            drop(slots);
+            assert_eq!(execute(Address([2; 20])), Some("Unauthorized buyer"));
+            assert_eq!(transport.pending_count().await, 0);
+
+            assert_eq!(
+                execute(signer),
+                Some("Commit timeout, outcome unknown. Query status before retrying")
+            );
+            assert_eq!(executor.slots.available_permits(), 16);
+            assert_eq!(transport.pending_count().await, 1);
+            assert_eq!(execute(signer), Some("Duplicate or stale nonce"));
+            assert_eq!(transport.pending_count().await, 1);
+            crate::Result::Ok(())
+        })?;
+        Ok(())
     }
 }
