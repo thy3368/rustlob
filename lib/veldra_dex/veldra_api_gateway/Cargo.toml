@@ -17,6 +17,7 @@ hex = "0.4"
 base64 = "0.22"
 flate2 = "1"
 futures-util = "0.3"
+veldra_exchange_protocol = { path = "../veldra_exchange_protocol" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

@@ -4,11 +4,8 @@
 )]
 use std::env;
 use std::net::SocketAddr;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Network {
-    Mainnet,
-    Testnet,
-}
+
+pub use veldra_exchange_protocol::Network;
 #[derive(Clone)]
 pub struct Config {
     pub addr: SocketAddr,

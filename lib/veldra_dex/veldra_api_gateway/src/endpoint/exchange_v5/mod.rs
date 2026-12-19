@@ -2,7 +2,6 @@ mod error;
 mod http;
 pub mod response;
 pub mod signing;
-mod validation;
 pub mod wire;
 
 use std::sync::Arc;
