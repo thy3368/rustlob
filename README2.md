@@ -43,7 +43,6 @@ Command + GivenState -> Changes -> ReplayableEvents
 
 - [`lib/veldra_dex/use_case_executor/`](lib/veldra_dex/use_case_executor/)：将用例、状态访问和 outbound 调用组合成可复用的执行流程，当前重点覆盖现货订单及区块执行。
 - [`lib/veldra_dex/outbound_adapter/`](lib/veldra_dex/outbound_adapter/)：内存和 MySQL 状态访问、事件持久化与回放、事件发布、broker，以及现货交易 outbound。
-- [`lib/veldra_dex/veldra_inbound_adapter/`](lib/veldra_dex/veldra_inbound_adapter/)：仅保留托管行情模块和队列观测工具，无独立启动入口。
 - [`lib/veldra_dex/dex_inbound_adapter/`](lib/veldra_dex/dex_inbound_adapter/)：DEX 请求的入站示例。
 
 ### Infra 与演示
@@ -85,10 +84,10 @@ cargo test -p example_core_entity
 cargo test -p example_core_use_case
 ```
 
-入站和事件入口测试：
+入站适配器测试：
 
 ```bash
-cargo test -p example_veldra_inbound_adapter
+cargo test -p dex_inbound_adapter
 ```
 
 核心架构 lint：
@@ -109,7 +108,6 @@ rustlob/
 │   │   ├── use_case/            # StateMachineV2 业务用例
 │   │   ├── use_case_executor/   # 用例执行编排
 │   │   ├── outbound_adapter/    # 状态、事件、broker、MySQL 等 outbound
-│   │   ├── veldra_inbound_adapter/
 │   │   ├── dex_inbound_adapter/
 │   │   └── hotstuff_use_case_demo/
 │   ├── common/                  # 基础类型、命令处理、LOB、仓储和 HotStuff 通用能力

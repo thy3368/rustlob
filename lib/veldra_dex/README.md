@@ -3,7 +3,7 @@
 核心链路由以下角色组成：
 
 - `entity` 与 `use_case`（core）
-- `veldra_inbound_adapter` 与 `dex_inbound_adapter`（adapter.inbound）
+- `dex_inbound_adapter`（adapter.inbound）
 - `outbound_adapter`（adapter.outbound）
 
 目标是演示你要的两条链路：
@@ -25,7 +25,6 @@
 
 ### inbound
 
-- `veldra_inbound_adapter` 是库，只保留托管行情模块 `bootstrap::co_lo::market_data` 和队列观测工具 `queue_probe`，无独立启动入口
 - `dex_inbound_adapter` 接收 DEX 命令、事件和定时触发
 - 入站 adapter 负责把外围输入翻译为 core 可接受的 command/query，不承载核心业务规则
 
@@ -74,7 +73,6 @@ infra
 ### source dependency view
 
 ```text
-veldra_inbound_adapter -> common_entity
 dex_inbound_adapter -> core
 outbound_adapter -> core
 core -> common_entity

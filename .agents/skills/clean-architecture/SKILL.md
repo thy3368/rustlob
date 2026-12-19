@@ -133,7 +133,7 @@ find lib/veldra_dex -maxdepth 4 -type f | sort | sed -n '1,160p'
 - `lib/veldra_dex/entity` 对应 `core.entity`
 - `lib/veldra_dex/use_case` 对应 `core.use_case`
 - `lib/veldra_dex/use_case/src/use_case/<use_case_group>/<use_case>.rs` 对应具体业务用例，例如 `trading/spot/place_order.rs`
-- `lib/veldra_dex/veldra_inbound_adapter` 与 `lib/veldra_dex/dex_inbound_adapter` 对应 `adapter.inbound`
+- `lib/veldra_dex/dex_inbound_adapter` 对应 `adapter.inbound`
 - `lib/veldra_dex/outbound_adapter` 对应 `adapter.outbound`
 ## Output Contract
 

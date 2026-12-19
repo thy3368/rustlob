@@ -117,7 +117,7 @@ cargo test -p l1_core --test architecture
 ```bash
 cargo metadata --no-deps --format-version 1
 cargo tree -p l1_core
-cargo tree -p example_veldra_inbound_adapter
+cargo tree -p dex_inbound_adapter
 cargo tree -p l1_adapter
 ```
 
