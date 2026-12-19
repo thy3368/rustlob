@@ -44,7 +44,7 @@ pub struct QueueProbe {
 }
 impl QueueProbe {
     pub fn new(limit: usize) -> Result<Self, QueueError> {
-        let mut samples = std::array::from_fn(|_| Vec::new());
+        let mut samples: [Vec<u64>; 5] = Default::default();
         for series in &mut samples {
             series
                 .try_reserve_exact(limit)
