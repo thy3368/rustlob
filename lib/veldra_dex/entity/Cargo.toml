@@ -1,0 +1,39 @@
+[package]
+name = "example_core_entity"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[features]
+default = []
+allocator-aware-experiment = []
+allocation-contract = ["common_entity/allocation-contract"]
+
+work-contract = ["common_entity/work-contract"]
+contention-contract = ["common_entity/contention-contract"]
+copy-contract = ["common_entity/copy-contract"]
+capacity-contract = ["common_entity/capacity-contract"]
+hardware-profile = ["common_entity/hardware-profile"]
+performance-contract = ["common_entity/performance-contract", "allocation-contract", "work-contract", "contention-contract", "copy-contract", "capacity-contract"]
+
+[dependencies]
+arrayvec = { version = "0.7", features = ["serde"] }
+common_entity = { package = "entity", path = "../../common/entity" }
+base_types_v2 = { path = "../../common/base_types_v2", features = ["serde"] }
+rust_decimal = { version = "1.41", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tabular-center = "0.3.0"
+lob_repo_v2 = { path = "../../common/lob_repo_v2" }
+rust_decimal_macros = "1.40.0"
+smallvec = "1.15.1"
+[dev-dependencies]
+bumpalo = { version = "3.19", features = ["allocator_api"] }
+criterion = "0.5"
+proptest = "1"
+rstest = "0.23"
+
+[lints]
+workspace = true

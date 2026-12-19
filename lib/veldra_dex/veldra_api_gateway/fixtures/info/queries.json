@@ -1,0 +1,249 @@
+[
+  {
+    "type": "allMids"
+  },
+  {
+    "type": "meta"
+  },
+  {
+    "type": "metaAndAssetCtxs"
+  },
+  {
+    "type": "spotMeta"
+  },
+  {
+    "type": "spotMetaAndAssetCtxs"
+  },
+  {
+    "type": "perpDexs"
+  },
+  {
+    "type": "allPerpMetas"
+  },
+  {
+    "type": "perpCategories"
+  },
+  {
+    "type": "perpConciseAnnotations"
+  },
+  {
+    "type": "perpDeployAuctionStatus"
+  },
+  {
+    "type": "perpsAtOpenInterestCap"
+  },
+  {
+    "type": "predictedFundings"
+  },
+  {
+    "type": "allBorrowLendReserveStates"
+  },
+  {
+    "type": "spotPairDeployAuctionStatus"
+  },
+  {
+    "type": "outcomeMeta"
+  },
+  {
+    "type": "outcomeTemplates"
+  },
+  {
+    "type": "exchangeStatus"
+  },
+  {
+    "type": "validatorStats"
+  },
+  {
+    "type": "l2Book",
+    "coin": "BTC"
+  },
+  {
+    "type": "perpAnnotation",
+    "coin": "BTC"
+  },
+  {
+    "type": "recentTrades",
+    "coin": "BTC"
+  },
+  {
+    "type": "openOrders",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "frontendOpenOrders",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userFills",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userRateLimit",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "historicalOrders",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userTwapSliceFills",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "twapHistory",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "subAccounts",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userVaultEquities",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userRole",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "portfolio",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "referral",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userFees",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "delegations",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "delegatorSummary",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "delegatorHistory",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "delegatorRewards",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userDexAbstraction",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userAbstraction",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "borrowLendUserState",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "approvedBuilders",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "clearinghouseState",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "spotClearinghouseState",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "spotDeployState",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "extraAgents",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userToMultiSigSigners",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userFunding",
+    "startTime": 0,
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userNonFundingLedgerUpdates",
+    "startTime": 0,
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userFillsByTime",
+    "startTime": 0,
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "userTwapSliceFillsByTime",
+    "startTime": 0,
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "fundingHistory",
+    "coin": "ETH",
+    "startTime": 1767222000000
+  },
+  {
+    "type": "orderStatus",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+    "oid": 1
+  },
+  {
+    "type": "maxBuilderFee",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+    "builder": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "activeAssetData",
+    "user": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1",
+    "coin": "BTC"
+  },
+  {
+    "type": "perpDexLimits",
+    "dex": "xyz"
+  },
+  {
+    "type": "perpDexStatus",
+    "dex": "xyz"
+  },
+  {
+    "type": "vaultDetails",
+    "vaultAddress": "0x1a642f0e3c3af545e7acbd38b07251b3990914f1"
+  },
+  {
+    "type": "candleSnapshot",
+    "req": {
+      "coin": "ETH",
+      "interval": "1m",
+      "startTime": 1767225540000,
+      "endTime": 1767225600000
+    }
+  },
+  {
+    "type": "tokenDetails",
+    "tokenId": "0x00000000000000000000000000000001"
+  },
+  {
+    "type": "borrowLendReserveState",
+    "token": 0
+  },
+  {
+    "type": "settledOutcome",
+    "outcome": 1
+  },
+  {
+    "type": "outcomeDeployerLimits",
+    "venue": "xyz"
+  }
+]

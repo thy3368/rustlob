@@ -1,0 +1,133 @@
+use common_entity::fsm_v4::FsmV4;
+use common_entity::{
+    EntityError, LogEntry, LogEntrySequencer, ReplayableDomainEventV7, UpdatedEntityEvents,
+};
+use rust_decimal::Decimal;
+use thiserror::Error;
+
+use crate::entity::account::symbol::Symbol;
+use crate::entity::{
+    MarginModeV3, PartyId, PerpPositionV3, PerpPositionV3Error, PerpPositionV3Event,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateHyperliquidPerpLeverageCmd {
+    pub party_id: PartyId,
+    pub symbol: Symbol,
+    pub margin_mode: MarginModeV3,
+    pub leverage: Decimal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateHyperliquidPerpLeverageState {
+    pub position: PerpPositionV3,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum UpdateHyperliquidPerpLeverageError {
+    #[error(transparent)]
+    Replay(#[from] EntityError),
+    #[error("leverage must be greater than zero")]
+    InvalidLeverage,
+    #[error("position does not match command user or symbol")]
+    PositionMismatch,
+    #[error("position margin mode does not match command")]
+    MarginModeMismatch,
+    #[error("isolated position has no valid isolated margin configuration")]
+    InvalidIsolatedConfiguration,
+    #[error("arithmetic overflow while updating leverage")]
+    ArithmeticOverflow,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UpdateHyperliquidPerpLeverageUseCase;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateHyperliquidPerpLeverageChanges<'a> {
+    pub changed_position: UpdatedEntityEvents<'a, PerpPositionV3>,
+}
+
+impl<'a> common_entity::ReplayableEntityChanged for UpdateHyperliquidPerpLeverageChanges<'a> {
+    fn replayable_events(&self) -> Vec<&ReplayableDomainEventV7<&common_entity::Bump>> {
+        self.changed_position.events().iter().collect()
+    }
+}
+
+impl common_entity::UseCaseV4Kernel for UpdateHyperliquidPerpLeverageUseCase {
+    type Command = UpdateHyperliquidPerpLeverageCmd;
+    type StateGiven = UpdateHyperliquidPerpLeverageState;
+    type Error = UpdateHyperliquidPerpLeverageError;
+    type StateChanged<'a> = UpdateHyperliquidPerpLeverageChanges<'a>;
+
+    fn check_command_unchecked(&self, cmd: &LogEntry<Self::Command>) -> Result<(), Self::Error> {
+        if cmd.leverage <= Decimal::ZERO {
+            return Err(UpdateHyperliquidPerpLeverageError::InvalidLeverage);
+        }
+        Ok(())
+    }
+
+    fn validate_state_given_unchecked(
+        &self,
+        cmd: &LogEntry<Self::Command>,
+        state: &Self::StateGiven,
+    ) -> Result<(), Self::Error> {
+        if state.position.party_id() != &cmd.party_id || state.position.coin() != cmd.symbol.base {
+            return Err(UpdateHyperliquidPerpLeverageError::PositionMismatch);
+        }
+        if state.position.margin_mode() != cmd.margin_mode {
+            return Err(UpdateHyperliquidPerpLeverageError::MarginModeMismatch);
+        }
+        if cmd.margin_mode == MarginModeV3::Isolated && state.position.isolated_margin().is_none() {
+            return Err(UpdateHyperliquidPerpLeverageError::InvalidIsolatedConfiguration);
+        }
+        Ok(())
+    }
+
+    fn compute_state_changed_unchecked<'a>(
+        &self,
+        arena: &'a common_entity::Bump,
+        cmd: &LogEntry<Self::Command>,
+        state: &Self::StateGiven,
+    ) -> Result<Self::StateChanged<'a>, Self::Error> {
+        let command = LogEntrySequencer::derive_at(
+            cmd,
+            0,
+            PerpPositionV3Event::LeverageUpdated {
+                leverage: cmd.leverage,
+                margin_mode: cmd.margin_mode,
+                logical_ts: cmd.logical_ts(),
+                lsn: cmd.lsn(),
+            },
+        );
+        let (after, event) = state
+            .position
+            .transition(command, arena)
+            .map_err(map_position_error)?;
+        Ok(UpdateHyperliquidPerpLeverageChanges {
+            changed_position: UpdatedEntityEvents::new(after, [event]),
+        })
+    }
+}
+
+fn map_position_error(error: PerpPositionV3Error) -> UpdateHyperliquidPerpLeverageError {
+    match error {
+        PerpPositionV3Error::InvalidLeverage => UpdateHyperliquidPerpLeverageError::InvalidLeverage,
+        PerpPositionV3Error::InvalidMarginConfiguration
+        | PerpPositionV3Error::InvalidIsolatedMargin => {
+            UpdateHyperliquidPerpLeverageError::InvalidIsolatedConfiguration
+        }
+        PerpPositionV3Error::ArithmeticOverflow => {
+            UpdateHyperliquidPerpLeverageError::ArithmeticOverflow
+        }
+        PerpPositionV3Error::Replay(_)
+        | PerpPositionV3Error::InvalidQuantity
+        | PerpPositionV3Error::InvalidPrice
+        | PerpPositionV3Error::InvalidState
+        | PerpPositionV3Error::FundingUserMismatch
+        | PerpPositionV3Error::FundingCoinMismatch
+        | PerpPositionV3Error::InvalidFundingSettlementTime
+        | PerpPositionV3Error::StaleLsn { .. } => {
+            UpdateHyperliquidPerpLeverageError::PositionMismatch
+        }
+    }
+}

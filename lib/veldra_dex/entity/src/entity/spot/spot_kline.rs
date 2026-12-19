@@ -1,0 +1,184 @@
+use base_types_v2::Symbol;
+use common_entity::{Entity, EntityMutationModel, FourColorArchetype};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+const SPOT_KLINE_ENTITY_TYPE: u8 = 6;
+
+/// 由历史现货成交事实派生出的固定周期 K 线读模型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, common_entity::Entity)]
+#[v7(crate_path = common_entity)]
+pub struct SpotKline {
+    #[v7(id = 1, codec = "u64")]
+    pub id: u64,
+    #[v7(id = 2, codec = "u32", encode = crate::v7::symbol)]
+    pub symbol: Symbol,
+    #[v7(id = 3, codec = "u64")]
+    pub interval_ns: u64,
+    #[v7(id = 4, codec = "u64")]
+    pub open_time_ns: u64,
+    #[v7(id = 5, codec = "u64")]
+    pub close_time_ns: u64,
+    #[v7(id = 6, codec = "u128", encode = crate::v7::decimal)]
+    pub open_price: Decimal,
+    #[v7(id = 7, codec = "u128", encode = crate::v7::decimal)]
+    pub high_price: Decimal,
+    #[v7(id = 8, codec = "u128", encode = crate::v7::decimal)]
+    pub low_price: Decimal,
+    #[v7(id = 9, codec = "u128", encode = crate::v7::decimal)]
+    pub close_price: Decimal,
+    #[v7(id = 10, codec = "u128", encode = crate::v7::decimal)]
+    pub volume_base: Decimal,
+    #[v7(id = 11, codec = "u128", encode = crate::v7::decimal)]
+    pub volume_quote: Decimal,
+    #[v7(id = 12, codec = "u64")]
+    pub trade_count: u64,
+    #[v7(id = 13, codec = "u64")]
+    pub first_trade_id: u64,
+    #[v7(id = 14, codec = "u64")]
+    pub last_trade_id: u64,
+}
+
+impl SpotKline {
+    /// 从已校验的聚合事实构造完整周期快照。
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "K 线需要完整保留 OHLCV 与来源成交事实"
+    )]
+    pub fn new(
+        symbol: Symbol,
+        interval_ns: u64,
+        open_time_ns: u64,
+        close_time_ns: u64,
+        open_price: Decimal,
+        high_price: Decimal,
+        low_price: Decimal,
+        close_price: Decimal,
+        volume_base: Decimal,
+        volume_quote: Decimal,
+        trade_count: u64,
+        first_trade_id: u64,
+        last_trade_id: u64,
+    ) -> Self {
+        let id = crate::support::derived_entity_id(
+            SPOT_KLINE_ENTITY_TYPE,
+            &[
+                &symbol.id().to_le_bytes(),
+                &interval_ns.to_le_bytes(),
+                &open_time_ns.to_le_bytes(),
+            ],
+        );
+        Self {
+            id,
+            symbol,
+            interval_ns,
+            open_time_ns,
+            close_time_ns,
+            open_price,
+            high_price,
+            low_price,
+            close_price,
+            volume_base,
+            volume_quote,
+            trade_count,
+            first_trade_id,
+            last_trade_id,
+        }
+    }
+}
+
+impl Entity for SpotKline {
+    fn entity_id(&self) -> u64 {
+        self.id
+    }
+    fn is_derived() -> bool {
+        true
+    }
+    fn entity_type() -> u8 {
+        SPOT_KLINE_ENTITY_TYPE
+    }
+    fn four_color_archetype() -> FourColorArchetype {
+        FourColorArchetype::MomentInterval
+    }
+    fn mutation_model() -> EntityMutationModel {
+        EntityMutationModel::AppendOnlyRecord
+    }
+    fn lsn(&self) -> u64 {
+        1
+    }
+
+    fn owner_id(&self) -> common_entity::PartyId {
+        common_entity::PartyId::default()
+    }
+
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
+    }
+
+    fn created_at(&self) -> u64 {
+        todo!()
+    }
+
+    fn updated_at(&self) -> u64 {
+        todo!()
+    }
+}
+
+impl SpotKline {
+    pub fn partition(&self) -> u8 {
+        self.symbol.id() as u8
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use base_types_v2::Coin;
+    use common_entity::{Entity, EntityEventV7};
+
+    use super::*;
+
+    fn kline() -> SpotKline {
+        SpotKline::new(
+            Symbol::new(10_001, Coin::BTC, Coin::USDT),
+            60,
+            120,
+            179,
+            Decimal::new(1005, 1),
+            Decimal::new(1105, 1),
+            Decimal::new(905, 1),
+            Decimal::new(1055, 1),
+            Decimal::new(55, 1),
+            Decimal::new(52025, 2),
+            3,
+            1,
+            3,
+        )
+    }
+
+    #[test]
+    fn structured_identity_replay_and_partition_are_stable() {
+        let kline = kline();
+        assert_eq!(kline.entity_id(), self::kline().entity_id());
+        assert_eq!(kline.partition(), 10_001_u32 as u8);
+        let metadata =
+            common_entity::LogEntryMetadata::new(0, 0, 1, 1, 0, common_entity::PartyId::default());
+        let arena = common_entity::Bump::new();
+        let event = kline.create_event(&arena, &metadata).unwrap();
+        let encoded = event.encode().unwrap();
+        let view = common_entity::ReplayableDomainEventV7::view(&encoded).unwrap();
+        assert_eq!(
+            Decimal::deserialize(view.required_u128_field(11).unwrap().to_le_bytes()),
+            kline.volume_quote
+        );
+        assert_eq!(view.required_u64_field(4).unwrap(), 120);
+    }
+
+    #[test]
+    fn metadata_separates_derivation_from_the_mutation_model() {
+        assert!(SpotKline::is_derived());
+        assert_eq!(
+            SpotKline::mutation_model(),
+            EntityMutationModel::AppendOnlyRecord
+        );
+    }
+}

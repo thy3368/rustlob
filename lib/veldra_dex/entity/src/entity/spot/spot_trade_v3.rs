@@ -1,0 +1,238 @@
+use common_entity::{
+    AggregateRole, Entity, EntityError, EntityEventV7, EntityMutationModel, FourColorArchetype,
+};
+use rust_decimal::Decimal;
+use thiserror::Error;
+
+use crate::OrderSide;
+use crate::entity::common::common_trade::TradeBase;
+
+/// 一笔现货成交在买卖双方的结算金额。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpotTradeSettlementAmounts {
+    pub base_amount: Decimal,
+    pub buyer_quote_payment: Decimal,
+    pub seller_quote_receipt: Decimal,
+}
+
+/// 现货成交结算金额派生错误。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SpotTradeSettlementError {
+    #[error("trade price and size must be greater than zero")]
+    InvalidTradeAmount,
+    #[error("trade fees must not be negative")]
+    InvalidFee,
+    #[error("trade amount arithmetic overflow")]
+    ArithmeticOverflow,
+    #[error("seller fee exceeds quote proceeds")]
+    SellerFeeExceedsProceeds,
+}
+
+/// 现货成交的结算生命周期状态。
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpotTradeSettlementStatus {
+    Unsettled,
+    Settled,
+}
+
+/// 现货成交支持的生命周期命令。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpotTradeV3Command {
+    Settle,
+}
+
+/// 现货成交状态迁移错误。
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum SpotTradeStateError {
+    #[error("replay projection failed: {0}")]
+    Replay(#[from] EntityError),
+    #[error("spot trade settlement was already completed")]
+    AlreadySettled,
+    #[error("stale lsn {incoming_lsn}; current lsn is {current_lsn}")]
+    StaleLsn { incoming_lsn: u64, current_lsn: u64 },
+}
+
+/// 现货成交；结算版本直接采用 command LSN，可从较早版本跳号。
+#[derive(
+    serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, common_entity::Entity,
+)]
+#[v7(crate_path = common_entity)]
+pub struct SpotTradeV3 {
+    #[v7(id = 1, codec = "u64", path = "trade_id")]
+    #[v7(id = 2, codec = "u32", path = "symbol", encode = crate::v7::symbol)]
+    #[v7(id = 3, codec = "str", path = "taker_party")]
+    #[v7(id = 4, codec = "str", path = "maker_party")]
+    #[v7(id = 5, codec = "u64", path = "taker_order_id")]
+    #[v7(id = 6, codec = "u64", path = "maker_order_id")]
+    #[v7(id = 7, codec = "enum_u32", path = "taker_side")]
+    #[v7(id = 8, codec = "u128", path = "price", encode = crate::v7::decimal)]
+    #[v7(id = 9, codec = "u128", path = "size", encode = crate::v7::decimal)]
+    #[v7(id = 10, codec = "u128", path = "taker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 11, codec = "u128", path = "maker_fee", encode = crate::v7::decimal)]
+    #[v7(id = 12, codec = "u64", path = "created_at")]
+    #[v7(id = 13, codec = "u64", path = "updated_at")]
+    #[v7(id = 14, codec = "u64", path = "version")]
+    pub comon_trade: TradeBase,
+    #[v7(id = 15, codec = "enum_u32")]
+    pub settlement_status: SpotTradeSettlementStatus,
+    #[v7(skip)]
+    pub lsn: u64,
+    #[v7(skip)]
+    pub command_index: u32,
+}
+
+impl Entity for SpotTradeV3 {
+    fn entity_id(&self) -> u64 {
+        self.comon_trade.trade_id
+    }
+    fn is_derived() -> bool {
+        false
+    }
+    fn entity_type() -> u8 {
+        13
+    }
+    fn lsn(&self) -> u64 {
+        self.lsn
+    }
+    fn command_index(&self) -> u32 {
+        self.command_index
+    }
+    fn four_color_archetype() -> FourColorArchetype {
+        FourColorArchetype::MomentInterval
+    }
+    fn mutation_model() -> EntityMutationModel {
+        EntityMutationModel::AppendOnlyRecord
+    }
+    fn aggregate_role() -> AggregateRole {
+        AggregateRole::AggregateRoot
+    }
+
+    fn owner_id(&self) -> common_entity::PartyId {
+        self.comon_trade.taker_party
+    }
+
+    fn op_id(&self) -> common_entity::PartyId {
+        self.owner_id()
+    }
+
+    fn created_at(&self) -> u64 {
+        todo!()
+    }
+
+    fn updated_at(&self) -> u64 {
+        todo!()
+    }
+}
+
+impl SpotTradeV3 {
+    pub fn partition(&self) -> u8 {
+        self.comon_trade.symbol.base.index() as u8
+    }
+}
+
+impl SpotTradeV3 {
+    /// 派生本笔成交的买方支付、卖方所得和 base 交付金额。
+    ///
+    /// 费用均以 quote 计价；买方支付本金加买方费用，卖方所得为本金减卖方费用。
+    /// 账户余额的实际变更由 settlement use case 编排。
+    pub fn settlement_amounts(
+        &self,
+    ) -> Result<SpotTradeSettlementAmounts, SpotTradeSettlementError> {
+        let trade = &self.comon_trade;
+        if trade.price <= Decimal::ZERO || trade.size <= Decimal::ZERO {
+            return Err(SpotTradeSettlementError::InvalidTradeAmount);
+        }
+        if trade.taker_fee < Decimal::ZERO || trade.maker_fee < Decimal::ZERO {
+            return Err(SpotTradeSettlementError::InvalidFee);
+        }
+
+        let quote_notional = trade
+            .price
+            .checked_mul(trade.size)
+            .ok_or(SpotTradeSettlementError::ArithmeticOverflow)?;
+        let (buyer_fee, seller_fee) = match trade.taker_side {
+            OrderSide::Buy => (trade.taker_fee, trade.maker_fee),
+            OrderSide::Sell => (trade.maker_fee, trade.taker_fee),
+        };
+        if seller_fee > quote_notional {
+            return Err(SpotTradeSettlementError::SellerFeeExceedsProceeds);
+        }
+        let buyer_quote_payment = quote_notional
+            .checked_add(buyer_fee)
+            .ok_or(SpotTradeSettlementError::ArithmeticOverflow)?;
+        let seller_quote_receipt = quote_notional
+            .checked_sub(seller_fee)
+            .ok_or(SpotTradeSettlementError::SellerFeeExceedsProceeds)?;
+
+        Ok(SpotTradeSettlementAmounts {
+            base_amount: trade.size,
+            buyer_quote_payment,
+            seller_quote_receipt,
+        })
+    }
+
+    /// Compatibility alias for callers expressing the operation as settlement.
+    pub fn settle_amounts(&self) -> Result<SpotTradeSettlementAmounts, SpotTradeSettlementError> {
+        self.settlement_amounts()
+    }
+
+    /// Retained as a side-effect-free settlement entry point for API compatibility.
+    pub fn settle(&self) -> Result<SpotTradeSettlementAmounts, SpotTradeSettlementError> {
+        self.settlement_amounts()
+    }
+}
+
+impl common_entity::fsm_v4::FsmKernelV4 for SpotTradeV3 {
+    const MAX_FIELD_CHANGES: usize = Self::FIELD_COUNT as usize;
+    const MAX_PAYLOAD_BYTES: usize = 0;
+    fn write_changes(
+        &self,
+        after: &Self,
+        event: &mut common_entity::ReplayableDomainEventV7<&common_entity::Bump>,
+    ) -> Result<(), common_entity::ReplayErrorV7> {
+        after.write_fields(Some(self), event)
+    }
+
+    type Command = SpotTradeV3Command;
+    type Error = SpotTradeStateError;
+
+    fn event_type(_: &Self::Command) -> u8 {
+        1
+    }
+
+    /// 使用 envelope 中的权威位置与逻辑时间纯计算结算后的成交事实。
+    fn derive_transition_unchecked(
+        &self,
+        metadata: &common_entity::LogEntryMetadata,
+        command: Self::Command,
+    ) -> Result<Self, Self::Error> {
+        let position = (metadata.lsn(), metadata.command_index());
+        let logical_ts = metadata.logical_ts();
+        match (self.settlement_status, command) {
+            (SpotTradeSettlementStatus::Unsettled, SpotTradeV3Command::Settle) => {
+                if position < (self.lsn, self.command_index) {
+                    return Err(SpotTradeStateError::StaleLsn {
+                        incoming_lsn: position.0,
+                        current_lsn: self.lsn,
+                    });
+                }
+                let mut after = *self;
+                after.settlement_status = SpotTradeSettlementStatus::Settled;
+                after.comon_trade.version = position.0;
+                after.comon_trade.updated_at = logical_ts;
+                after.lsn = position.0;
+                after.command_index = position.1;
+                Ok(after)
+            }
+            (SpotTradeSettlementStatus::Settled, SpotTradeV3Command::Settle) => {
+                Err(SpotTradeStateError::AlreadySettled)
+            }
+        }
+    }
+}
+
+impl From<common_entity::ReplayErrorV7> for SpotTradeStateError {
+    fn from(e: common_entity::ReplayErrorV7) -> Self {
+        common_entity::EntityError::from(e).into()
+    }
+}

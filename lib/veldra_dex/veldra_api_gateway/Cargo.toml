@@ -1,0 +1,22 @@
+[package]
+name = "example_veldra_api_gateway"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+rust_decimal = "1"
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rmp = "0.8"
+sha3 = "0.10"
+k256 = "0.13"
+hex = "0.4"
+base64 = "0.22"
+flate2 = "1"
+futures-util = "0.3"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
