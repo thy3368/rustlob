@@ -62,7 +62,7 @@ lib/veldra_dex/
 ├── use_case/                业务用例
 ├── use_case_executor/       现货区块执行器
 ├── dex_inbound_adapter/     DEX 入口适配
-├── veldra_inbound_adapter/  命令、事件与定时任务入口
+├── veldra_inbound_adapter/  托管行情模块与队列观测
 ├── outbound_adapter/        状态存取与外部依赖适配
 ├── veldra_api_gateway/      HTTP、WebSocket 协议与离线模拟
 ├── hotstuff_demo_v3/        四验证节点与共识网关

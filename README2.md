@@ -43,7 +43,7 @@ Command + GivenState -> Changes -> ReplayableEvents
 
 - [`lib/veldra_dex/use_case_executor/`](lib/veldra_dex/use_case_executor/)：将用例、状态访问和 outbound 调用组合成可复用的执行流程，当前重点覆盖现货订单及区块执行。
 - [`lib/veldra_dex/outbound_adapter/`](lib/veldra_dex/outbound_adapter/)：内存和 MySQL 状态访问、事件持久化与回放、事件发布、broker，以及现货交易 outbound。
-- [`lib/veldra_dex/veldra_inbound_adapter/`](lib/veldra_dex/veldra_inbound_adapter/)：面向交易命令、事件和定时任务的入口编排，包含交易和信息 API 的接入路径。
+- [`lib/veldra_dex/veldra_inbound_adapter/`](lib/veldra_dex/veldra_inbound_adapter/)：仅保留托管行情模块和队列观测工具，无独立启动入口。
 - [`lib/veldra_dex/dex_inbound_adapter/`](lib/veldra_dex/dex_inbound_adapter/)：DEX 请求的入站示例。
 
 ### Infra 与演示
@@ -53,13 +53,12 @@ Command + GivenState -> Changes -> ReplayableEvents
 
 ## 依赖方向
 
-以使用执行器的交易入口为代表，当前架构可以概括为：
+部分模块的依赖关系如下：
 
 ```text
-veldra_inbound_adapter ──┐
-dex_inbound_adapter ─────┴──> use_case_executor ───> outbound_adapter
-                                       v
-                              entity + use_case
+dex_inbound_adapter ──> use_case
+use_case_executor ────> outbound_adapter
+                   └──> entity + use_case
 ```
 
 需要注意：

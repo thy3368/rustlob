@@ -8,9 +8,9 @@
 
 目标是演示你要的两条链路：
 
-- 调用链路：`veldra_inbound_adapter / dex_inbound_adapter -> core -> outbound_adapter`
+- 调用链路：`dex_inbound_adapter -> core -> outbound_adapter`
 - 依赖链路：
-  - `veldra_inbound_adapter / dex_inbound_adapter -> core`
+  - `dex_inbound_adapter -> core`
   - `outbound_adapter -> core`
   - `core` 不依赖任何 adapter
 
@@ -25,7 +25,7 @@
 
 ### inbound
 
-- `veldra_inbound_adapter` 接收交易命令、事件和定时任务，并完成入口编排
+- `veldra_inbound_adapter` 是库，只保留托管行情模块 `bootstrap::co_lo::market_data` 和队列观测工具 `queue_probe`，无独立启动入口
 - `dex_inbound_adapter` 接收 DEX 命令、事件和定时触发
 - 入站 adapter 负责把外围输入翻译为 core 可接受的 command/query，不承载核心业务规则
 
@@ -46,12 +46,6 @@
 ## Infra
 
 这里不再保留 `composition_root` crate。
-
-最外层机制由现存 inbound adapter 的启动入口和 bootstrap 模块负责：
-
-- `veldra_inbound_adapter/src/main.rs`
-- `veldra_inbound_adapter/src/bin/*`
-- `veldra_inbound_adapter/src/bootstrap/*`
 
 本例里的底层技术细节仍然藏在 `outbound_adapter` 内部：
 
@@ -80,7 +74,7 @@ infra
 ### source dependency view
 
 ```text
-veldra_inbound_adapter -> core
+veldra_inbound_adapter -> common_entity
 dex_inbound_adapter -> core
 outbound_adapter -> core
 core -> common_entity
@@ -90,7 +84,7 @@ core -> common_entity
 
 ```text
 request / event / timer
-  -> veldra_inbound_adapter / dex_inbound_adapter
+  -> dex_inbound_adapter
   -> core.use_case
   -> outbound_adapter(use-case specific).load_state
   -> outbound_adapter(use-case specific).persist
