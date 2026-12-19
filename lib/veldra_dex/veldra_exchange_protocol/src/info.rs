@@ -1,3 +1,8 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Info 查询的 serde 解码需要构造集合"
+)]
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -143,10 +148,14 @@ pub enum InfoRequest {
     UserFunding {
         user: Address,
         start_time: TimestampMs,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_time: Option<TimestampMs>,
     },
     UserNonFundingLedgerUpdates {
         user: Address,
         start_time: TimestampMs,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_time: Option<TimestampMs>,
     },
     UserFillsByTime {
         user: Address,
@@ -157,6 +166,8 @@ pub enum InfoRequest {
     UserTwapSliceFillsByTime {
         user: Address,
         start_time: TimestampMs,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end_time: Option<TimestampMs>,
     },
     FundingHistory {
         coin: String,
@@ -184,6 +195,8 @@ pub enum InfoRequest {
     },
     VaultDetails {
         vault_address: Address,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<Address>,
     },
     CandleSnapshot {
         req: CandleRequest,
@@ -289,6 +302,18 @@ pub struct RecentTrade {
     pub tid: Option<u64>,
     #[serde(default)]
     pub hash: Option<String>,
+}
+
+/// Info 查询响应的强类型外壳。未在共享协议中固定字段的查询保留原始 JSON，
+/// 以便 SDK 继续严格区分有效 JSON 和不匹配的 wire 响应。
+#[derive(Debug)]
+pub enum InfoResponse {
+    AllMids(BTreeMap<String, String>),
+    L2Book(L2BookResponse),
+    RecentTrades(Vec<RecentTrade>),
+    CandleSnapshot(Vec<Candle>),
+    OrderStatus(OrderStatusInfo),
+    Json(Box<serde_json::value::RawValue>),
 }
 
 impl InfoRequest {

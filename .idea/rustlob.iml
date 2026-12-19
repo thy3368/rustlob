@@ -168,6 +168,11 @@
       <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_api_gateway/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_api_gateway/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_exchange_protocol/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_exchange_protocol/tests" isTestSource="true" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sdk/examples" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sdk/src" isTestSource="false" />
+      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sdk/tests" isTestSource="true" />
       <excludeFolder url="file://$MODULE_DIR$/app/dapp/target" />
       <excludeFolder url="file://$MODULE_DIR$/lib/domain/target" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
