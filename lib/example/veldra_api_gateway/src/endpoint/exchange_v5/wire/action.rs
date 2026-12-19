@@ -1,3 +1,7 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "Wire DTO 的 Serde flatten 在入口反序列化，不进入撮合热路径"
+)]
 use super::*;
 /// 签名字段与命令数据在协议中处于同一层。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
