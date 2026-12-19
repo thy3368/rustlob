@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use hotstuff_demo_v3::{Command, CommittedExecution, SubmitError};
 use tokio::sync::{Mutex, oneshot};
 
 use super::NODES;
-use crate::{Command, CommandTransport, CommittedExecution, SubmitError};
 
 #[derive(Clone, Default)]
 pub struct InProcessLeaderTransport(Arc<Mutex<Routing>>);
@@ -75,8 +75,8 @@ impl InProcessLeaderTransport {
     }
 }
 
-impl CommandTransport for InProcessLeaderTransport {
-    async fn submit_and_wait_commit(
+impl InProcessLeaderTransport {
+    pub async fn submit_and_wait_commit(
         &self,
         command: Command,
     ) -> Result<CommittedExecution, SubmitError> {
@@ -89,16 +89,19 @@ impl CommandTransport for InProcessLeaderTransport {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use common_entity::ExecutionErrorV4;
     use example_outbound_adapter::database::CancelSpotOrderBuildBlockSourceError::OrderNotFound;
     use hotstuff_demo_v3::{CommandResult, CommittedReceipt};
+    use tokio::time::{sleep, timeout};
 
     use super::*;
 
     #[test]
     fn leader_handoff_preserves_pending_until_first_commit() -> crate::Result<()> {
         let transport = InProcessLeaderTransport::default();
-        let [place, cancel] = hotstuff_demo_v3::examples(1)?;
+        let [place, cancel] = crate::test_support::examples(1)?;
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         let mut first = runtime
             .block_on(transport.enqueue(place))
@@ -143,6 +146,106 @@ mod tests {
             Err(oneshot::error::TryRecvError::Empty)
         ));
         assert_eq!(transport.commands(2, 6).len(), 1);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn committed_results_match_direct_execution_and_all_nodes_converge() -> crate::Result<()>
+    {
+        let transport = InProcessLeaderTransport::default();
+        let [place, cancel] = crate::test_support::examples(2)?;
+        let bad_transport = transport.clone();
+        let bad_command = cancel.clone();
+        let bad_task =
+            tokio::spawn(async move { bad_transport.submit_and_wait_commit(bad_command).await });
+        timeout(Duration::from_secs(2), async {
+            while transport.pending_count().await == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let good_transport = transport.clone();
+        let good_command = place.clone();
+        let good_task =
+            tokio::spawn(async move { good_transport.submit_and_wait_commit(good_command).await });
+        timeout(Duration::from_secs(2), async {
+            while transport.pending_count().await != 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+
+        let nodes = tokio::task::block_in_place(|| {
+            crate::cluster::start(crate::network::StubNetwork, transport)
+        })?;
+        assert_eq!(nodes.len(), 4);
+        let bad = bad_task.await?.map_err(|_| "bad submission")?;
+        let good = good_task.await?.map_err(|_| "good submission")?;
+        let arena = common_entity::Bump::new();
+        assert!(matches!(
+            bad.result(&arena).map_err(|_| "bad receipt")?,
+            CommandResult::Cancel(Err(_))
+        ));
+        assert!(matches!(
+            good.result(&arena).map_err(|_| "good receipt")?,
+            CommandResult::Place(Ok(_))
+        ));
+        assert_eq!(good.height, bad.height);
+        crate::validators::tests::compare_direct(
+            None,
+            &[cancel.clone(), place.clone()],
+            &[&bad, &good],
+        )?;
+
+        for node in &nodes {
+            for receipt in [&bad, &good] {
+                let key = format!("receipt/{}", receipt.request_id);
+                let bytes = timeout(Duration::from_secs(5), async {
+                    loop {
+                        if let Some(bytes) = tokio::task::block_in_place(|| {
+                            node.block_tree_camera()
+                                .snapshot()
+                                .committed_app_state(key.as_bytes())
+                        }) {
+                            break bytes;
+                        }
+                        sleep(Duration::from_millis(10)).await;
+                    }
+                })
+                .await?;
+                assert_eq!(
+                    &CommittedExecution::from_bytes(&receipt.request_id, bytes)
+                        .map_err(|_| "receipt")?,
+                    receipt
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn timeout_keeps_command_and_reserves_request_id() -> crate::Result<()> {
+        let transport = InProcessLeaderTransport::default();
+        let [place, _] = crate::test_support::examples(3)?;
+        assert!(
+            timeout(
+                Duration::from_millis(20),
+                transport.clone().submit_and_wait_commit(place.clone())
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(transport.pending_count().await, 1);
+        assert!(matches!(
+            transport.submit_and_wait_commit(place.clone()).await,
+            Err(SubmitError::Duplicate)
+        ));
+        let mut invalid = place;
+        invalid.request_id = " ".into();
+        assert!(matches!(
+            transport.submit_and_wait_commit(invalid).await,
+            Err(SubmitError::InvalidId)
+        ));
         Ok(())
     }
 }

@@ -2,7 +2,7 @@ use example_outbound_adapter::database::State4BuildBlock;
 
 use super::*;
 pub(super) fn assert_trade(state: &State4BuildBlock) -> crate::Result<()> {
-    use crate::api_server_v2::info::{account, market};
+    use crate::api_server::info::{account, market};
     let recent = market::query(state, "recentTrades", &json!({}))?;
     assert_eq!(recent.as_array().map(Vec::len), Some(1));
     let time = recent[0]["time"].as_u64().ok_or("trade time")?;

@@ -2,7 +2,7 @@ use example_veldra_api_gateway::application::{InfoProvider, Output};
 use serde_json::{Value, json};
 
 use super::{account, market, order};
-use crate::api_server_v2::committed_state::CommittedStateReader;
+use crate::api_server::committed_state::CommittedStateReader;
 
 pub struct HotStuffInfoProvider {
     pub reader: CommittedStateReader,

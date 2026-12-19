@@ -4,10 +4,19 @@ use example_core_use_case::{
 };
 use example_outbound_adapter::database::State4BuildBlock;
 use example_veldra_api_gateway::application::{Address, Nonce, OrderRequest};
+use hotstuff_demo_v3::Command;
 use rust_decimal::Decimal;
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::SpotBlockCommandV2;
 
-use crate::Command;
+fn request_id(signer: Address, nonce: Nonce, index: usize) -> String {
+    let mut id = signer.to_string();
+    id.push('-');
+    id.push_str(&nonce.0.to_string());
+    id.push('-');
+    id.push_str(&index.to_string());
+    id
+}
+
 fn amount(s: &str) -> Result<Decimal, &'static str> {
     Decimal::from_str_exact(s)
         .ok()
@@ -72,7 +81,7 @@ pub(super) fn map(
         fee_bps: state.taker_fee_bps,
     });
     Ok(Command {
-        request_id: format!("{}-{}-{}", signer, nonce.0, index),
+        request_id: request_id(signer, nonce, index),
         command,
     })
 }
@@ -88,7 +97,7 @@ pub(super) fn map_cancel(
         return Err("Unsupported asset");
     }
     Ok(Command {
-        request_id: format!("{}-{}-{}", signer, nonce.0, index),
+        request_id: request_id(signer, nonce, index),
         command: SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd { order_id: id }),
     })
 }

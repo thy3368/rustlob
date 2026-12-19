@@ -10,7 +10,7 @@
 flowchart TB
     Client[DEX Client]
     subgraph Server[单机服务端进程]
-        API[Axum API Server]
+        API[Veldra API Gateway]
         Queue[InProcessLeaderTransport]
         Network[StubNetwork]
         subgraph Cluster[HotStuff Cluster]
@@ -28,12 +28,12 @@ flowchart TB
         Cluster <--> Network
         Cluster -->|Committed Receipt| Queue
     end
-    Client <-->|HTTP 39005| API
+    Client <-->|HTTP 39006| API
 ~~~
 
 | 组件 | 当前实现 |
 |---|---|
-| API Server | Axum，绑定 127.0.0.1:39005 |
+| API Server | Veldra API Gateway，绑定 127.0.0.1:39006 |
 | 命令路由 | InProcessLeaderTransport，进程内内存队列和回执等待通道 |
 | 共识节点 | 4 个各持一票的 Validator，进程启动时生成临时 Ed25519 密钥 |
 | 共识网络 | StubNetwork，进程内同步消息通道 |
@@ -43,19 +43,19 @@ flowchart TB
 | 最大 View 时间 | 配置为 1500 ms |
 | HTTP 提交等待 | 15 秒，超时返回 504 |
 
-客户端将下单与撤单以 JSON 发送至 POST /commands。HTTP 200 表示请求对应的区块已提交。result.Place 或 result.Cancel 中的 Ok 保留执行变更，Err 保留结构化业务或执行错误。业务拒单仍是已提交结果，例如 Place.Ok.Rejected。
+客户端通过网关的 Exchange API 提交签名订单和撤单。交易回执中的成功和业务错误都来自已提交区块，业务拒单仍是已提交结果。
 
 ## 交易执行链路
 
 ~~~mermaid
 sequenceDiagram
     participant C as DEX Client
-    participant A as Axum API
+    participant A as Veldra API Gateway
     participant Q as InProcessLeaderTransport
     participant L as 当前 Leader
     participant H as HotStuff Validators
     participant S as 各节点 Store
-    C->>A: POST /commands 下单或撤单
+    C->>A: POST /exchange 下单或撤单
     A->>Q: 校验 request_id 并入队
     Q-->>A: 等待提交回执
     L->>Q: 按当前 view 提取待处理命令
@@ -66,7 +66,7 @@ sequenceDiagram
     S-->>H: 提交事件
     H->>Q: 读取已提交状态中的回执并通知
     Q-->>A: 返回对应 request_id 的回执
-    A-->>C: HTTP 200 与 CommittedReceipt
+    A-->>C: Exchange API 交易回执
 ~~~
 
 request_id 不能为空白，空白值返回 HTTP 400。进程内已经使用过的 ID 返回 HTTP 409，ID 在首次入队时保留，即使命令还未提交。提交事件会从该节点的已提交状态按请求 ID 读取回执；多个节点通知同一回执时，只有第一个通知唤醒等待者。
@@ -90,7 +90,7 @@ flowchart TB
         ReadAPI[Read API]
     end
     subgraph Private[私有服务网络]
-        CT[CommandTransport
+        CT[Transport Interface
 Leader 路由与回执关联]
         IDX[Indexer]
         subgraph Validators[共识执行与存储层]
@@ -138,7 +138,7 @@ DEX Executor]
 | 部署层 | 组件 | 职责 |
 |---|---|---|
 | 接入层 | Load Balancer、API Gateway | 公网 TLS 接入、认证、限流，并将读请求交给 Read API |
-| 命令层 | CommandTransport | 请求转发、Leader 路由、请求与提交回执关联 |
+| 命令层 | Transport Interface | 请求转发、Leader 路由、请求与提交回执关联 |
 | 共识层 | 4 台独立 Validator 主机 | 跨主机 HotStuff 共识、区块同步和提交 |
 | 执行层 | 每台主机内的 DEX Executor | 对区块命令执行确定性撮合、余额更新与状态根计算 |
 | 存储层 | 每台主机的独立持久化存储 | 持久保存区块、账本、回执及重启恢复所需状态 |
@@ -171,10 +171,10 @@ cargo run -p hotstuff_demo_v3
 看到服务已启动提示后，在另一个终端运行客户端：
 
 ~~~sh
-cargo run -p hotstuff_demo_v3 --bin client
+cargo run -p hotstuff_demo_v3 --bin gateway_client
 ~~~
 
-客户端创建一个随机订单 ID 和对应 Cloid，先提交下单，再以同一 Cloid 提交撤单。每条成功 HTTP 响应会打印一行 JSON 回执。检查两条回执的 request_id 是否分别对应 place-<订单ID> 和 cancel-<订单ID>，以及 height 和 result 字段。成功下单应有 Place.Ok，其后撤单应有 Cancel.Ok。业务拒单或撤单失败时，HTTP 仍表示区块已提交，需进一步检查结构化的 Err 字段。
+Rust 客户端提交一笔限价单并查询订单状态。Python SDK 脚本覆盖签名下单、查询、WebSocket 订阅和撤单。交易业务错误仍以网关回执中的 error 或状态返回。
 
 运行 Demo 测试：
 
@@ -182,7 +182,7 @@ cargo run -p hotstuff_demo_v3 --bin client
 cargo test --locked -p hotstuff_demo_v3
 ~~~
 
-测试覆盖 HTTP 等待提交、并发请求回执关联、相同请求 ID 拒绝、空白 ID 拒绝、超时后命令仍保留、Leader 切换后队列保留，以及撮合和回执与直接执行结果一致。
+测试覆盖进程内 transport 的并发回执关联、重复请求 ID、空请求 ID、超时后命令保留、Leader 切换后队列保留，以及撮合和回执与直接执行结果一致。
 
 ## 故障边界与安全限制
 

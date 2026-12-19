@@ -1,12 +1,13 @@
 use example_core_use_case::{BalanceV2, OrderSide, OrderTif, OrderType, PartyId};
 use example_outbound_adapter::database::decode_build_block_state;
-use hotstuff_demo_v3::{CommandResult, CommittedExecution, examples};
+use hotstuff_demo_v3::{CommandResult, CommittedExecution};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
     SpotBlockCommandExecutionV3, SpotBlockCommandV2, build_block_spot_v3,
 };
 
 use super::*;
-use crate::api_server_v2::exchange::receipt_mapper;
+use crate::api_server::exchange::receipt_mapper;
+use crate::test_support::examples;
 
 #[test]
 fn settled_receipts_and_projections() -> crate::Result<()> {
@@ -148,7 +149,7 @@ fn batch_preserves_order_and_cancel_indexes() -> crate::Result<()> {
                 let result = receipt.result(&arena).map_err(|_| "invalid result")?;
                 assert_eq!(receipt.request_id, request_id);
                 assert!(matches!(result, CommandResult::Cancel(_)));
-                assert_eq!(result.is_ok(), index == 1);
+                assert_eq!(matches!(result, CommandResult::Cancel(Ok(_))), index == 1);
             }
         }
 

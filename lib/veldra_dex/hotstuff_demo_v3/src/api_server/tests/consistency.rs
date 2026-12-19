@@ -12,7 +12,7 @@ fn concurrent_orders_visible_and_all_nodes_converge() -> crate::Result<()> {
     tokio::runtime::Runtime::new()?.block_on(async {
         let mut tasks = Vec::new();
         for n in nonce..nonce + 4 {
-            let exchange = backend.exchange.clone();
+            let exchange = std::sync::Arc::clone(&backend.exchange);
             tasks.push(tokio::spawn(async move {
                 execute(exchange.as_ref(), &order(), n)
             }));
@@ -23,7 +23,15 @@ fn concurrent_orders_visible_and_all_nodes_converge() -> crate::Result<()> {
             let status = backend
                 .info
                 .query(&json!({"type":"orderStatus","user":LOCAL,"oid":oid}))?;
-            assert_eq!(status["order"]["status"], "open", "{r}");
+            let decoded: veldra_sdk::OrderStatusInfo =
+                serde_json::from_str(&serde_json::to_string(&status)?)?;
+            let order = decoded.order.ok_or("missing SDK order")?;
+            assert_eq!(order.status, "open", "{r}");
+            assert_eq!(Some(order.order.oid.0), oid.as_u64());
+            assert_eq!(
+                order.order.extra.get("orderType").and_then(|v| v.as_str()),
+                Some("Limit")
+            );
         }
         crate::Result::Ok(())
     })?;

@@ -1,8 +1,8 @@
 use example_core_use_case::{CancelSpotOrderFsmV3Changes, OrderSide, OrderTif, OrderType};
-use hotstuff_demo_v3::examples;
 use serde_json::{Value, to_value};
 
 use super::*;
+use crate::test_support::examples;
 
 fn field<'a>(value: &'a Value, path: &'static str) -> crate::Result<&'a Value> {
     value.pointer(path).ok_or_else(|| path.into())
@@ -206,10 +206,16 @@ pub(crate) fn compare_direct(
         let restored = receipt.result(&receiver).map_err(|_| "invalid receipt")?;
         match (outcome, restored) {
             (SpotBlockCommandExecutionV3::Place { result, .. }, CommandResult::Place(actual)) => {
-                assert_eq!(&actual, result)
+                assert_eq!(
+                    serde_json::to_value(&actual)?,
+                    serde_json::to_value(result)?
+                )
             }
             (SpotBlockCommandExecutionV3::Cancel { result, .. }, CommandResult::Cancel(actual)) => {
-                assert_eq!(&actual, result)
+                assert_eq!(
+                    serde_json::to_value(&actual)?,
+                    serde_json::to_value(result)?
+                )
             }
             _ => return Err("wrong command".into()),
         };
@@ -226,7 +232,7 @@ fn invalid_committed_receipts_fail_immediately() {
     ] {
         assert!(matches!(
             decode_receipt("id", bytes.map(<[u8]>::to_vec)),
-            Err(crate::SubmitError::InvalidReceipt)
+            Err(hotstuff_demo_v3::SubmitError::InvalidReceipt)
         ));
     }
 }
@@ -339,7 +345,7 @@ fn cancel_round_trip_and_corrupt_event() -> crate::Result<()> {
         .map_err(|_| "envelope")?;
     assert!(matches!(
         corrupt.result(&arena),
-        Err(crate::SubmitError::InvalidReceipt)
+        Err(hotstuff_demo_v3::SubmitError::InvalidReceipt)
     ));
     Ok(())
 }

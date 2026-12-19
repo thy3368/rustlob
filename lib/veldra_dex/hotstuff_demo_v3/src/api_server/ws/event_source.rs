@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use tokio::task;
 
-use crate::api_server_v2::info::HotStuffInfoProvider;
+use crate::api_server::info::HotStuffInfoProvider;
 pub struct HotStuffEventsSource {
     info: Arc<HotStuffInfoProvider>,
     trades: Mutex<HashMap<(task::Id, String), (Instant, u64)>>,
@@ -44,7 +44,7 @@ impl HotStuffEventsSource {
         if from == next {
             return Ok(Value::Array(Vec::new()));
         }
-        Ok(crate::api_server_v2::info::market::trade_rows(
+        Ok(crate::api_server::info::market::trade_rows(
             &snapshot.state,
             from,
             if n == 0 { 1000 } else { usize::MAX },

@@ -1,3 +1,12 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_macros,
+        clippy::disallowed_methods,
+        clippy::indexing_slicing
+    )
+)]
+
 //! 本地 testnet 示例。每次只提交一笔订单，查询后保留挂单。
 use std::io::Write;
 use std::time::Duration;
@@ -271,6 +280,6 @@ mod tests {
     #[test]
     fn rejects_empty_and_unexpected_receipts() {
         assert!(receipt_order_status(vec![]).is_err());
-        assert!(matches!(order_id(&OrderStatus::WaitingForFill), Err(_)));
+        assert!(order_id(&OrderStatus::WaitingForFill).is_err());
     }
 }

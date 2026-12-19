@@ -6,7 +6,7 @@
 cargo run -p hotstuff_demo_v3 --bin hotstuff_gateway_v3
 ```
 
-默认监听 `127.0.0.1:39006`。原命令 `cargo run -p hotstuff_demo_v3` 仍启动 39005 上的 /commands 服务。两个进程各自维护状态，重启会丢失订单和 nonce 记录。
+默认监听 `127.0.0.1:39006`。`cargo run -p hotstuff_demo_v3` 和 `cargo run -p hotstuff_demo_v3 --bin hotstuff_gateway_v3` 启动同一个网关目标，重启会丢失订单和 nonce 记录。
 
 | 环境变量 | 默认值与用途 |
 | --- | --- |
@@ -40,7 +40,7 @@ HTTP 和 WS 共用验签、授权和 nonce 集合。使用毫秒 nonce，保留�
 ```bash
 cargo test -p hotstuff_demo_v3
 # 另起终端，使用已安装 hyperliquid-python-sdk 和 websocket-client 的环境，连接刚启动的默认网关
-python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server_v2/tests/sdk.py
+python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server/tests/sdk.py
 ```
 
 脚本通过 SDK 初始化和订阅订单，以 HTTP 签名挂单，核对深度和冻结金额，使用 WS Post 查询、撤单，检查跨协议重放被拒绝及余额恢复。

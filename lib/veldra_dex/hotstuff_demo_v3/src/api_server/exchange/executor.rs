@@ -7,17 +7,16 @@ use example_veldra_api_gateway::application::{
     SigningContext,
 };
 use futures_util::future::join_all;
-use hotstuff_demo_v3::CommandResult;
+use hotstuff_demo_v3::{Command, CommandResult, CommittedExecution};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 use super::authorization::Nonces;
 use super::{command_mapper, receipt_mapper};
-use crate::api_server_v2::committed_state::CommittedStateReader;
-use crate::api_server_v2::config::Settings;
+use crate::api_server::committed_state::CommittedStateReader;
+use crate::api_server::config::Settings;
 use crate::cluster::InProcessLeaderTransport;
-use crate::{Command, CommandTransport, CommittedExecution};
 pub struct HotStuffExchangeExecutor {
     transport: InProcessLeaderTransport,
     reader: CommittedStateReader,

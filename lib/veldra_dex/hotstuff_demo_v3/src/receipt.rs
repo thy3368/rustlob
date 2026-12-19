@@ -50,10 +50,6 @@ impl CommittedExecution {
         })
     }
 
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.receipt_bytes
-    }
-
     /// 返回值只依赖接收端 arena，解码后可立即释放回执。
     pub fn result<'a>(&self, arena: &'a Bump) -> Result<CommandResult<'a>, SubmitError> {
         #[derive(Deserialize)]

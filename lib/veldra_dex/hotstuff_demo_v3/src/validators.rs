@@ -4,7 +4,7 @@ use example_core_use_case::BalanceV2;
 use example_outbound_adapter::database::{
     State4BuildBlock, decode_build_block_state, encode_build_block_state,
 };
-use hotstuff_demo_v3::{CommandResult, CommittedReceipt};
+use hotstuff_demo_v3::{Command, CommandResult, CommittedExecution, CommittedReceipt};
 use hotstuff_rs::app::{
     App, ProduceBlockRequest, ProduceBlockResponse, ValidateBlockRequest, ValidateBlockResponse,
 };
@@ -22,7 +22,6 @@ use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
 
 use crate::cluster::InProcessLeaderTransport;
 use crate::storage::Store;
-use crate::{Command, CommittedExecution};
 const STATE: &[u8] = b"spot";
 fn receipt_key(id: &str) -> Vec<u8> {
     [b"receipt/".as_slice(), id.as_bytes()].concat()
@@ -155,13 +154,13 @@ fn execute(
             (
                 SpotBlockCommandV2::Place(input),
                 SpotBlockCommandExecutionV3::Place { command, result },
-            ) if command.lsn() == entry.lsn() && command.payload() == input => {
+            ) if command.lsn() == entry.lsn() && *command.payload() == *input => {
                 CommandResult::Place(result)
             }
             (
                 SpotBlockCommandV2::Cancel(input),
                 SpotBlockCommandExecutionV3::Cancel { command, result },
-            ) if command.lsn() == entry.lsn() && command.payload() == input => {
+            ) if command.lsn() == entry.lsn() && *command.payload() == *input => {
                 CommandResult::Cancel(result)
             }
             _ => return Err("command result mismatch".into()),
@@ -278,8 +277,11 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T>
 fn decode_receipt(
     id: &str,
     bytes: Option<Vec<u8>>,
-) -> Result<CommittedExecution, crate::SubmitError> {
-    CommittedExecution::from_bytes(id, bytes.ok_or(crate::SubmitError::InvalidReceipt)?)
+) -> Result<CommittedExecution, hotstuff_demo_v3::SubmitError> {
+    CommittedExecution::from_bytes(
+        id,
+        bytes.ok_or(hotstuff_demo_v3::SubmitError::InvalidReceipt)?,
+    )
 }
 
 #[cfg(test)]
