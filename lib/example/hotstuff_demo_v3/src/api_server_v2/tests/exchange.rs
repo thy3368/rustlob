@@ -59,7 +59,7 @@ fn settled_receipts_and_projections() -> crate::Result<()> {
                 return Err("receipt".into());
             };
             let receipt = serde_json::from_value::<CommandResult>(json!({"Place":result}))?;
-            let status = receipt_mapper::status(receipt)?;
+            let status = serde_json::to_value(receipt_mapper::status(receipt)?)?;
             if i == 2 {
                 assert_eq!(status[branch]["avgPx"], "100", "{status}");
                 assert_eq!(status[branch]["totalSz"], "1");
@@ -87,16 +87,16 @@ fn batch_keeps_order_and_cancel_by_cloid() -> crate::Result<()> {
             item["a"] = json!(a);
             batch["orders"].as_array_mut().ok_or("orders")?.push(item);
         }
-        let r = backend.exchange.execute(action(&batch, nonce))?;
+        let r = execute(backend.exchange.as_ref(), &batch, nonce)?;
         let statuses = &r["response"]["data"]["statuses"];
         assert_eq!(statuses[0]["resting"]["cloid"], cloid, "{r}");
         assert!(statuses[1]["error"].is_string());
         assert!(statuses[2]["error"].is_string());
         assert_eq!(statuses[3]["resting"]["oid"], nonce * 1000 + 3);
-        assert!(backend.exchange.execute(action(&batch, nonce)).is_err());
+        assert!(execute(backend.exchange.as_ref(), &batch, nonce).is_err());
         let cancel = json!({"type":"cancelByCloid","cancels":[{"asset":10000,"cloid":cloid}]});
         for i in 1..=2 {
-            let r = backend.exchange.execute(action(&cancel, nonce + i))?;
+            let r = execute(backend.exchange.as_ref(), &cancel, nonce + i)?;
             assert_eq!(
                 r["response"]["data"]["statuses"][0] == "success",
                 i == 1,
@@ -105,7 +105,7 @@ fn batch_keeps_order_and_cancel_by_cloid() -> crate::Result<()> {
         }
         let missing = json!({"type":"cancel","cancels":[{"a":10000,"o":999}]});
         assert!(
-            backend.exchange.execute(action(&missing, nonce + 3))?["response"]["data"]["statuses"]
+            execute(backend.exchange.as_ref(), &missing, nonce + 3)?["response"]["data"]["statuses"]
                 [0]["error"]
                 .is_string()
         );

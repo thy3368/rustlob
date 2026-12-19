@@ -3,7 +3,7 @@ use example_core_use_case::{
     PlaceSpotOrderPipelineV2Cmd,
 };
 use example_outbound_adapter::database::State4BuildBlock;
-use example_veldra_api_gateway::application::{ExchangeCommand, VerifiedAction};
+use example_veldra_api_gateway::application::{Address, Nonce, OrderRequest};
 use rust_decimal::Decimal;
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::SpotBlockCommandV2;
 
@@ -15,17 +15,12 @@ fn amount(s: &str) -> Result<Decimal, &'static str> {
         .ok_or("Invalid price or size")
 }
 pub(super) fn map(
-    r: &VerifiedAction,
+    v: &OrderRequest,
+    signer: Address,
+    nonce: Nonce,
     index: usize,
     state: &State4BuildBlock,
 ) -> Result<Command, &'static str> {
-    let ExchangeCommand::Order(action) = &r.action else {
-        return Err("Only order command supported");
-    };
-    if action.grouping != example_veldra_api_gateway::application::exchange::OrderGrouping::Na {
-        return Err("Unsupported grouping");
-    }
-    let v = action.orders.get(index).ok_or("Invalid order index")?;
     if v.asset.0 != 10000 {
         return Err("Unsupported asset");
     }
@@ -54,8 +49,7 @@ pub(super) fn map(
         .map_err(|_| "Invalid cloid")?;
     let command = SpotBlockCommandV2::Place(PlaceSpotOrderPipelineV2Cmd {
         party_id: PartyId::new("buyer").map_err(|_| "Invalid party")?,
-        order_id: r
-            .nonce
+        order_id: nonce
             .0
             .checked_mul(1000)
             .and_then(|n| n.checked_add(index as u64))
@@ -78,13 +72,14 @@ pub(super) fn map(
         fee_bps: state.taker_fee_bps,
     });
     Ok(Command {
-        request_id: format!("{}-{}-{}", r.signer, r.nonce.0, index),
+        request_id: format!("{}-{}-{}", signer, nonce.0, index),
         command,
     })
 }
 
 pub(super) fn map_cancel(
-    r: &VerifiedAction,
+    signer: Address,
+    nonce: Nonce,
     index: usize,
     asset: u64,
     id: OrderId,
@@ -93,7 +88,7 @@ pub(super) fn map_cancel(
         return Err("Unsupported asset");
     }
     Ok(Command {
-        request_id: format!("{}-{}-{}", r.signer, r.nonce.0, index),
+        request_id: format!("{}-{}-{}", signer, nonce.0, index),
         command: SpotBlockCommandV2::Cancel(CancelSpotOrderFsmV3Cmd { order_id: id }),
     })
 }

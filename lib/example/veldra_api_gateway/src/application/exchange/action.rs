@@ -3,6 +3,121 @@
     reason = "Wire DTO 的 Serde flatten 在入口反序列化，不进入撮合热路径"
 )]
 use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SigningKind {
+    L1,
+    UserSigned,
+    MultiSig,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionKind {
+    Order,
+    Cancel,
+    CancelByCloid,
+    Modify,
+    BatchModify,
+    ScheduleCancel,
+    TwapOrder,
+    TwapCancel,
+    TrailingStop,
+    UpdateLeverage,
+    UpdateIsolatedMargin,
+    TopUpIsolatedOnlyMargin,
+    UsdSend,
+    SpotSend,
+    SendAsset,
+    AgentSendAsset,
+    SendToEvmWithData,
+    Withdraw3,
+    UsdClassTransfer,
+    VaultTransfer,
+    Hip3LiquidatorTransfer,
+    CDeposit,
+    CDeposit2,
+    CWithdraw,
+    TokenDelegate,
+    ClaimRewards,
+    ApproveAgent,
+    ApproveBuilderFee,
+    UserDexAbstraction,
+    AgentEnableDexAbstraction,
+    UserSetAbstraction,
+    AgentSetAbstraction,
+    CreateSubAccount,
+    SubAccountTransfer,
+    SubAccountSpotTransfer,
+    ConvertToMultiSigUser,
+    Noop,
+    ReserveRequestWeight,
+    SetReferrer,
+    EvmUserModify,
+    GossipPriorityBid,
+    ValidatorL1Stream,
+    AuthorizeAqav2Role,
+    UserOutcome,
+    SpotDeploy,
+    PerpDeploy,
+    CSignerAction,
+    CValidatorAction,
+    MultiSig,
+}
+impl ActionKind {
+    pub fn signing_kind(self) -> SigningKind {
+        match self {
+            Self::Order => SigningKind::L1,
+            Self::Cancel => SigningKind::L1,
+            Self::CancelByCloid => SigningKind::L1,
+            Self::Modify => SigningKind::L1,
+            Self::BatchModify => SigningKind::L1,
+            Self::ScheduleCancel => SigningKind::L1,
+            Self::TwapOrder => SigningKind::L1,
+            Self::TwapCancel => SigningKind::L1,
+            Self::TrailingStop => SigningKind::L1,
+            Self::UpdateLeverage => SigningKind::L1,
+            Self::UpdateIsolatedMargin => SigningKind::L1,
+            Self::TopUpIsolatedOnlyMargin => SigningKind::L1,
+            Self::UsdSend => SigningKind::UserSigned,
+            Self::SpotSend => SigningKind::UserSigned,
+            Self::SendAsset => SigningKind::UserSigned,
+            Self::AgentSendAsset => SigningKind::L1,
+            Self::SendToEvmWithData => SigningKind::UserSigned,
+            Self::Withdraw3 => SigningKind::UserSigned,
+            Self::UsdClassTransfer => SigningKind::UserSigned,
+            Self::VaultTransfer => SigningKind::L1,
+            Self::Hip3LiquidatorTransfer => SigningKind::L1,
+            Self::CDeposit => SigningKind::UserSigned,
+            Self::CDeposit2 => SigningKind::L1,
+            Self::CWithdraw => SigningKind::UserSigned,
+            Self::TokenDelegate => SigningKind::UserSigned,
+            Self::ClaimRewards => SigningKind::L1,
+            Self::ApproveAgent => SigningKind::UserSigned,
+            Self::ApproveBuilderFee => SigningKind::UserSigned,
+            Self::UserDexAbstraction => SigningKind::UserSigned,
+            Self::AgentEnableDexAbstraction => SigningKind::L1,
+            Self::UserSetAbstraction => SigningKind::UserSigned,
+            Self::AgentSetAbstraction => SigningKind::L1,
+            Self::CreateSubAccount => SigningKind::L1,
+            Self::SubAccountTransfer => SigningKind::L1,
+            Self::SubAccountSpotTransfer => SigningKind::L1,
+            Self::ConvertToMultiSigUser => SigningKind::UserSigned,
+            Self::Noop => SigningKind::L1,
+            Self::ReserveRequestWeight => SigningKind::L1,
+            Self::SetReferrer => SigningKind::L1,
+            Self::EvmUserModify => SigningKind::L1,
+            Self::GossipPriorityBid => SigningKind::L1,
+            Self::ValidatorL1Stream => SigningKind::L1,
+            Self::AuthorizeAqav2Role => SigningKind::L1,
+            Self::UserOutcome => SigningKind::L1,
+            Self::SpotDeploy => SigningKind::L1,
+            Self::PerpDeploy => SigningKind::L1,
+            Self::CSignerAction => SigningKind::L1,
+            Self::CValidatorAction => SigningKind::L1,
+            Self::MultiSig => SigningKind::MultiSig,
+        }
+    }
+}
+
 /// 签名字段与命令数据在协议中处于同一层。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,59 +249,6 @@ impl ExchangeAction {
     pub fn signing_kind(&self) -> SigningKind {
         self.kind().signing_kind()
     }
-    pub fn into_command(self) -> Result<ExchangeCommand, &'static str> {
-        match self {
-            Self::Order(v) => Ok(ExchangeCommand::Order(v)),
-            Self::Cancel(v) => Ok(ExchangeCommand::Cancel(v)),
-            Self::CancelByCloid(v) => Ok(ExchangeCommand::CancelByCloid(v)),
-            Self::Modify(v) => Ok(ExchangeCommand::Modify(v)),
-            Self::BatchModify(v) => Ok(ExchangeCommand::BatchModify(v)),
-            Self::ScheduleCancel(v) => Ok(ExchangeCommand::ScheduleCancel(v)),
-            Self::TwapOrder(v) => Ok(ExchangeCommand::TwapOrder(v)),
-            Self::TwapCancel(v) => Ok(ExchangeCommand::TwapCancel(v)),
-            Self::TrailingStop(v) => Ok(ExchangeCommand::TrailingStop(v)),
-            Self::UpdateLeverage(v) => Ok(ExchangeCommand::UpdateLeverage(v)),
-            Self::UpdateIsolatedMargin(v) => Ok(ExchangeCommand::UpdateIsolatedMargin(v)),
-            Self::TopUpIsolatedOnlyMargin(v) => Ok(ExchangeCommand::TopUpIsolatedOnlyMargin(v)),
-            Self::UsdSend(v) => Ok(ExchangeCommand::UsdSend(v.command)),
-            Self::SpotSend(v) => Ok(ExchangeCommand::SpotSend(v.command)),
-            Self::SendAsset(v) => Ok(ExchangeCommand::SendAsset(v.command)),
-            Self::AgentSendAsset(v) => Ok(ExchangeCommand::AgentSendAsset(v)),
-            Self::SendToEvmWithData(v) => Ok(ExchangeCommand::SendToEvmWithData(v.command)),
-            Self::Withdraw3(v) => Ok(ExchangeCommand::Withdraw3(v.command)),
-            Self::UsdClassTransfer(v) => Ok(ExchangeCommand::UsdClassTransfer(v.command)),
-            Self::VaultTransfer(v) => Ok(ExchangeCommand::VaultTransfer(v)),
-            Self::Hip3LiquidatorTransfer(v) => Ok(ExchangeCommand::Hip3LiquidatorTransfer(v)),
-            Self::CDeposit(v) => Ok(ExchangeCommand::CDeposit(v.command)),
-            Self::CDeposit2(v) => Ok(ExchangeCommand::CDeposit2(v)),
-            Self::CWithdraw(v) => Ok(ExchangeCommand::CWithdraw(v.command)),
-            Self::TokenDelegate(v) => Ok(ExchangeCommand::TokenDelegate(v.command)),
-            Self::ClaimRewards(v) => Ok(ExchangeCommand::ClaimRewards(v)),
-            Self::ApproveAgent(v) => Ok(ExchangeCommand::ApproveAgent(v.command)),
-            Self::ApproveBuilderFee(v) => Ok(ExchangeCommand::ApproveBuilderFee(v.command)),
-            Self::UserDexAbstraction(v) => Ok(ExchangeCommand::UserDexAbstraction(v.command)),
-            Self::AgentEnableDexAbstraction(v) => Ok(ExchangeCommand::AgentEnableDexAbstraction(v)),
-            Self::UserSetAbstraction(v) => Ok(ExchangeCommand::UserSetAbstraction(v.command)),
-            Self::AgentSetAbstraction(v) => Ok(ExchangeCommand::AgentSetAbstraction(v)),
-            Self::CreateSubAccount(v) => Ok(ExchangeCommand::CreateSubAccount(v)),
-            Self::SubAccountTransfer(v) => Ok(ExchangeCommand::SubAccountTransfer(v)),
-            Self::SubAccountSpotTransfer(v) => Ok(ExchangeCommand::SubAccountSpotTransfer(v)),
-            Self::ConvertToMultiSigUser(v) => Ok(ExchangeCommand::ConvertToMultiSigUser(v.command)),
-            Self::Noop(v) => Ok(ExchangeCommand::Noop(v)),
-            Self::ReserveRequestWeight(v) => Ok(ExchangeCommand::ReserveRequestWeight(v)),
-            Self::SetReferrer(v) => Ok(ExchangeCommand::SetReferrer(v)),
-            Self::EvmUserModify(v) => Ok(ExchangeCommand::EvmUserModify(v)),
-            Self::GossipPriorityBid(v) => Ok(ExchangeCommand::GossipPriorityBid(v)),
-            Self::ValidatorL1Stream(v) => Ok(ExchangeCommand::ValidatorL1Stream(v)),
-            Self::AuthorizeAqav2Role(v) => Ok(ExchangeCommand::AuthorizeAqav2Role(v)),
-            Self::UserOutcome(v) => Ok(ExchangeCommand::UserOutcome(v)),
-            Self::SpotDeploy(v) => Ok(ExchangeCommand::SpotDeploy(v)),
-            Self::PerpDeploy(v) => Ok(ExchangeCommand::PerpDeploy(v)),
-            Self::CSignerAction(v) => Ok(ExchangeCommand::CSignerAction(v)),
-            Self::CValidatorAction(v) => Ok(ExchangeCommand::CValidatorAction(v)),
-            Self::MultiSig(_) => Err("MultiSig requires verification"),
-        }
-    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -201,4 +263,47 @@ pub struct MultiSigPayload {
     pub multi_sig_user: Address,
     pub outer_signer: Address,
     pub action: ExchangeAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Signature {
+    pub r: SignatureScalar,
+    pub s: SignatureScalar,
+    pub v: RecoveryId,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub struct RecoveryId(u8);
+impl RecoveryId {
+    pub fn parity(&self) -> u8 {
+        match self.0 {
+            27 | 0 => 0,
+            _ => 1,
+        }
+    }
+}
+impl TryFrom<u8> for RecoveryId {
+    type Error = &'static str;
+    fn try_from(n: u8) -> Result<Self, Self::Error> {
+        match n {
+            0 | 1 | 27 | 28 => Ok(Self(n)),
+            _ => Err("Invalid recovery ID"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum HyperliquidChain {
+    Mainnet,
+    Testnet,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct SignatureChainId(String);
+impl TryFrom<String> for SignatureChainId {
+    type Error = &'static str;
+    fn try_from(v: String) -> Result<Self, Self::Error> {
+        u64::from_str_radix(v.strip_prefix("0x").ok_or("Invalid chain")?, 16)
+            .map_err(|_| "Invalid chain")?;
+        Ok(Self(v))
+    }
 }

@@ -10,9 +10,9 @@ fn timeout_leaves_one_pending_and_no_visible_order() -> crate::Result<()> {
     tokio::runtime::Runtime::new()?.block_on(async {
         let n = now();
         assert!(
-            matches!(backend.exchange.execute(action(&order(),n)),Err(e) if e.contains("timeout"))
+            matches!(execute(backend.exchange.as_ref(), &order(), n),Err(e) if e.contains("timeout"))
         );
-        assert!(backend.exchange.execute(action(&order(), n)).is_err());
+        assert!(execute(backend.exchange.as_ref(), &order(), n).is_err());
         assert_eq!(isolated.pending_count().await, 1);
         let q = json!({"type":"openOrders","user":LOCAL});
         assert_eq!(backend.info.query(&q)?, json!([]));

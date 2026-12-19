@@ -33,13 +33,17 @@ impl ExchangeV5 {
     fn handle_request(&self, request: ExchangeRequest) -> Result<ExchangeResponse, &'static str> {
         let action = request.parse_action()?;
         action.validate()?;
-        Ok(
-            match signing::verify(request, action, self.0.network())
-                .and_then(|action| self.0.execute(action))
-            {
-                Ok(value) => ExchangeResponse::Ok(value),
-                Err(error) => ExchangeResponse::Err(error.into()),
-            },
-        )
+        let result = signing::verify(&request, &action, self.0.network()).and_then(|signing| {
+            let action = match action {
+                ExchangeAction::MultiSig(m) => m.payload.action,
+                action => action,
+            };
+            self.0
+                .execute(action, signing, request.nonce, request.vault_address)
+        });
+        Ok(match result {
+            Ok(value) => ExchangeResponse::Ok(value),
+            Err(error) => ExchangeResponse::Err(error.into()),
+        })
     }
 }

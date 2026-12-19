@@ -14,7 +14,7 @@ fn concurrent_orders_visible_and_all_nodes_converge() -> crate::Result<()> {
         for n in nonce..nonce + 4 {
             let exchange = backend.exchange.clone();
             tasks.push(tokio::spawn(async move {
-                exchange.execute(action(&order(), n))
+                execute(exchange.as_ref(), &order(), n)
             }));
         }
         for task in tasks {

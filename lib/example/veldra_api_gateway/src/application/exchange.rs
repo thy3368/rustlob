@@ -2,26 +2,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::Network;
 mod account;
-mod command;
+mod action;
 mod common;
 mod deploy;
 pub mod result;
 mod trading;
 pub use account::*;
-pub use command::*;
+pub use action::*;
 pub use common::*;
 pub use deploy::*;
 pub use result::*;
 pub use trading::*;
-pub struct VerifiedAction {
+pub struct SigningContext {
     pub signer: Address,
-    pub vault: Option<Address>,
-    pub nonce: Nonce,
-    pub action: ExchangeCommand,
     pub cosigners: Vec<Address>,
 }
 pub type ExchangeError = &'static str;
 pub trait ExchangeExecutor: Send + Sync {
     fn network(&self) -> Network;
-    fn execute(&self, action: VerifiedAction) -> Result<ExchangeResult, ExchangeError>;
+    fn execute(
+        &self,
+        action: ExchangeAction,
+        signing: SigningContext,
+        nonce: Nonce,
+        vault: Option<Address>,
+    ) -> Result<ExchangeResult, ExchangeError>;
 }

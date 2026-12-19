@@ -9,7 +9,7 @@ use sha3::{Digest, Keccak256};
 
 use super::wire::{self, ExchangeAction, SigningKind};
 use crate::Network;
-use crate::application::{VerifiedAction, now};
+use crate::application::{SigningContext, now};
 use crate::endpoint::address;
 type Word = [u8; 32];
 type Result<T> = std::result::Result<T, &'static str>;
@@ -245,10 +245,10 @@ pub fn digest(
 }
 /// 原始对象仅用于签名摘要，字段顺序及数字文本不能经过 DTO 重排。
 pub(super) fn verify(
-    request: wire::ExchangeRequest,
-    action: ExchangeAction,
+    request: &wire::ExchangeRequest,
+    action: &ExchangeAction,
     net: Network,
-) -> Result<VerifiedAction> {
+) -> Result<SigningContext> {
     let raw: Value = serde_json::from_str(request.action.get()).map_err(|_| BAD)?;
     let nonce = request.nonce.0;
     let expires = request.expires_after.map(|x| x.0);
@@ -258,7 +258,7 @@ pub(super) fn verify(
         return Err("Action expired");
     }
     let mut cosigners = Vec::new();
-    let (signer, action) = if let ExchangeAction::MultiSig(m) = action {
+    let signer = if let ExchangeAction::MultiSig(m) = action {
         let mut body = raw.clone();
         body.as_object_mut().ok_or(BAD)?.shift_remove("type");
         let h = action_hash(&body, vault, nonce, expires)?;
@@ -298,7 +298,7 @@ pub(super) fn verify(
             }
             cosigners.push(addr);
         }
-        (user, m.payload.action)
+        user
     } else {
         let hash = match action.signing_kind() {
             SigningKind::UserSigned => {
@@ -310,13 +310,7 @@ pub(super) fn verify(
             SigningKind::L1 => agent_digest(action_hash(&raw, vault, nonce, expires)?, net),
             SigningKind::MultiSig => return Err(BAD),
         };
-        (recover_typed(hash, &request.signature)?.parse()?, action)
+        recover_typed(hash, &request.signature)?.parse()?
     };
-    Ok(VerifiedAction {
-        signer,
-        action: action.into_command()?,
-        nonce: request.nonce,
-        vault: request.vault_address,
-        cosigners,
-    })
+    Ok(SigningContext { signer, cosigners })
 }

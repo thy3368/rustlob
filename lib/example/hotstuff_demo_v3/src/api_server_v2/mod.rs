@@ -28,14 +28,17 @@ mod tests {
             timeout: Duration::from_secs(15),
         }
     }
-    fn action(action: &Value, nonce: u64) -> VerifiedAction<'_> {
-        VerifiedAction {
-            signer: LOCAL.into(),
-            vault: None,
+    fn execute(exchange: &dyn ExchangeExecutor, action: &Value, nonce: u64) -> Output {
+        let signing = SigningContext {
+            signer: LOCAL.parse()?,
             cosigners: vec![],
-            action,
-            nonce,
-        }
+        };
+        let action = serde_json::from_value(action.clone()).map_err(|_| "Invalid test action")?;
+        let result = exchange.execute(action, signing, Nonce(nonce), None)?;
+        serde_json::to_value(
+            example_veldra_api_gateway::endpoint::exchange_v5::ExchangeResponse::Ok(result),
+        )
+        .map_err(|_| "Invalid test response")
     }
     fn order() -> Value {
         json!({"type":"order","grouping":"na","orders":[{"a":10000,"b":true,"r":false,"p":"100.25","s":"2","t":{"limit":{"tif":"Gtc"}}}]})

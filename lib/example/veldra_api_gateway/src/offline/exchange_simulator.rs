@@ -12,7 +12,6 @@ use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 use super::ASSETS;
-use crate::application::ExchangeCommand as Cmd;
 const MISSING: &str = "Order was never placed, already canceled, or filled.";
 use crate::application::*;
 use crate::endpoint::address;
@@ -163,9 +162,15 @@ impl ExchangeExecutor for OfflineExchange {
     fn network(&self) -> Network {
         self.config.network
     }
-    fn execute(&self, r: VerifiedAction) -> Result<ExchangeResult, ExchangeError> {
-        let signer = r.signer.to_string();
-        let nonce = r.nonce.0;
+    fn execute(
+        &self,
+        action: ExchangeAction,
+        signing: SigningContext,
+        nonce: Nonce,
+        vault: Option<Address>,
+    ) -> Result<ExchangeResult, ExchangeError> {
+        let signer = signing.signer.to_string();
+        let nonce = nonce.0;
         let t = now();
         if nonce <= t.saturating_sub(172800000) || nonce >= t + 86400000 {
             return Err("Invalid nonce");
@@ -185,14 +190,14 @@ impl ExchangeExecutor for OfflineExchange {
                 })
             })
             .map(|(k, _)| k.clone());
-        if agent.is_some() && r.action.kind().signing_kind() == SigningKind::UserSigned {
+        if agent.is_some() && action.signing_kind() == SigningKind::UserSigned {
             return Err("Agent not authorized");
         }
         let owner = agent.as_ref().unwrap_or(&signer);
         if !self.config.accounts.is_empty() && !self.config.accounts.contains(owner) {
             return Err("User or API Wallet does not exist.");
         }
-        if let Cmd::ApproveAgent(a) = &r.action {
+        if let ExchangeAction::ApproveAgent(UserSigned { command: a, .. }) = &action {
             let addr = a.agent_address.to_string();
             if self.config.accounts.contains(&addr)
                 || accounts
@@ -203,15 +208,15 @@ impl ExchangeExecutor for OfflineExchange {
             }
         }
         let master = accounts.entry(owner.clone()).or_default();
-        if !master.multi.is_null() || !r.cosigners.is_empty() {
+        if !master.multi.is_null() || !signing.cosigners.is_empty() {
             let members = master.multi["authorizedUsers"]
                 .as_array()
                 .ok_or("Unauthorized multisig")?;
-            if r.cosigners.len()
+            if signing.cosigners.len()
                 < (master.multi["threshold"]
                     .as_u64()
                     .ok_or("Invalid threshold")? as usize)
-                || !r
+                || !signing
                     .cosigners
                     .iter()
                     .all(|s| members.iter().any(|v| v == &s.to_string()))
@@ -219,13 +224,19 @@ impl ExchangeExecutor for OfflineExchange {
                 return Err("Unauthorized multisig");
             }
         }
-        if let Cmd::UserSetAbstraction(UserSetAbstractionAction { user, .. })
-        | Cmd::UserDexAbstraction(UserDexAbstractionAction { user, .. }) = &r.action
+        if let ExchangeAction::UserSetAbstraction(UserSigned {
+            command: UserSetAbstractionAction { user, .. },
+            ..
+        })
+        | ExchangeAction::UserDexAbstraction(UserSigned {
+            command: UserDexAbstractionAction { user, .. },
+            ..
+        }) = &action
             && user.to_string() != *owner
         {
             return Err("Invalid user");
         }
-        if let Some(v) = &r.vault
+        if let Some(v) = &vault
             && !master
                 .subs
                 .iter()
@@ -242,7 +253,7 @@ impl ExchangeExecutor for OfflineExchange {
         }
         let user = accounts
             .entry(
-                r.vault
+                vault
                     .map(|v| v.to_string())
                     .unwrap_or_else(|| owner.clone()),
             )
@@ -280,8 +291,8 @@ impl ExchangeExecutor for OfflineExchange {
                 .push(json!({"time":t,"hash":format!("0x{nonce:064x}"),"delta":delta}));
             Ok(())
         };
-        match r.action {
-            Cmd::Order(a) => {
+        match action {
+            ExchangeAction::Order(a) => {
                 return Ok(ExchangeResult::Order(OrderResponse {
                     statuses: a
                         .orders
@@ -290,9 +301,9 @@ impl ExchangeExecutor for OfflineExchange {
                         .collect(),
                 }));
             }
-            Cmd::Modify(a) => return Ok(modify(vec![a], user, &mut allocate)),
-            Cmd::BatchModify(a) => return Ok(modify(a.modifies, user, &mut allocate)),
-            Cmd::Cancel(a) => {
+            ExchangeAction::Modify(a) => return Ok(modify(vec![a], user, &mut allocate)),
+            ExchangeAction::BatchModify(a) => return Ok(modify(a.modifies, user, &mut allocate)),
+            ExchangeAction::Cancel(a) => {
                 return Ok(ExchangeResult::Cancel(CancelResponse {
                     statuses: a
                         .cancels
@@ -301,7 +312,7 @@ impl ExchangeExecutor for OfflineExchange {
                         .collect(),
                 }));
             }
-            Cmd::CancelByCloid(a) => {
+            ExchangeAction::CancelByCloid(a) => {
                 return Ok(ExchangeResult::Cancel(CancelResponse {
                     statuses: a
                         .cancels
@@ -310,7 +321,7 @@ impl ExchangeExecutor for OfflineExchange {
                         .collect(),
                 }));
             }
-            Cmd::TwapOrder(a) => {
+            ExchangeAction::TwapOrder(a) => {
                 let id = allocate();
                 let w = a.twap;
                 let status = if !(5..=1440).contains(&w.minutes)
@@ -326,7 +337,7 @@ impl ExchangeExecutor for OfflineExchange {
                 };
                 return Ok(ExchangeResult::TwapOrder(TwapOrderResponse { status }));
             }
-            Cmd::TwapCancel(a) => {
+            ExchangeAction::TwapCancel(a) => {
                 let len = user.twaps.len();
                 user.twaps
                     .retain(|x| x[0] != a.twap_id.0 || x[1]["a"] != a.asset.0);
@@ -338,13 +349,13 @@ impl ExchangeExecutor for OfflineExchange {
                     },
                 }));
             }
-            Cmd::ScheduleCancel(a) => {
+            ExchangeAction::ScheduleCancel(a) => {
                 if a.time.is_some_and(|n| n.0 < t + 5000) {
                     return Err("Scheduled cancel must be at least 5 seconds ahead");
                 }
                 user.scheduled = a.time.map(|n| n.0)
             }
-            Cmd::UpdateLeverage(a) => {
+            ExchangeAction::UpdateLeverage(a) => {
                 if !(1..=40).contains(&a.leverage) || !ASSETS.iter().any(|x| x.0 == a.asset.0) {
                     return Err("Invalid leverage");
                 }
@@ -353,7 +364,7 @@ impl ExchangeExecutor for OfflineExchange {
                     json!({"type":if a.is_cross{"cross"}else{"isolated"},"value":a.leverage}),
                 );
             }
-            Cmd::TrailingStop(a) => {
+            ExchangeAction::TrailingStop(a) => {
                 let coin = ASSETS
                     .iter()
                     .find(|x| x.0 == a.asset.0)
@@ -369,41 +380,45 @@ impl ExchangeExecutor for OfflineExchange {
                 }));
             }
 
-            Cmd::UsdClassTransfer(a) => record(
+            ExchangeAction::UsdClassTransfer(UserSigned { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"accountClassTransfer","usdc":a.amount,"toPerp":a.to_perp}),
             )?,
-            Cmd::Withdraw3(a) => record(
+            ExchangeAction::Withdraw3(Timed { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"withdraw","usdc":a.amount,"nonce":nonce,"fee":"0"}),
             )?,
-            Cmd::UsdSend(a) => record(
+            ExchangeAction::UsdSend(Timed { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"internalTransfer","usdc":a.amount,"user":owner,"destination":a.destination,"fee":"0"}),
             )?,
-            Cmd::SpotSend(a) => record(
+            ExchangeAction::SpotSend(Timed { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":null,"destinationDex":null,"fee":"0"}),
             )?,
-            Cmd::SendAsset(a) => record(
+            ExchangeAction::SendAsset(UserSigned { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":a.source_dex,"destinationDex":a.destination_dex,"fee":"0"}),
             )?,
-            Cmd::AgentSendAsset(a) => record(
+            ExchangeAction::AgentSendAsset(a) => record(
                 &a.amount,
                 json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":a.source_dex,"destinationDex":a.destination_dex,"fee":"0"}),
             )?,
-            Cmd::SendToEvmWithData(a) => record(
+            ExchangeAction::SendToEvmWithData(UserSigned { command: a, .. }) => record(
                 &a.amount,
                 json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":null,"sourceDex":a.source_dex,"destinationDex":null,"fee":"0"}),
             )?,
-            Cmd::CDeposit(CDepositAction { wei }) | Cmd::CDeposit2(CDeposit2Action { wei }) => {
+            ExchangeAction::CDeposit(UserSigned {
+                command: CDepositAction { wei },
+                ..
+            })
+            | ExchangeAction::CDeposit2(CDeposit2Action { wei }) => {
                 if wei.0 == 0 {
                     return Err("Invalid amount");
                 }
                 user.stake = user.stake.checked_add(wei.0).ok_or("Invalid deposit")?
             }
-            Cmd::CWithdraw(a) => {
+            ExchangeAction::CWithdraw(UserSigned { command: a, .. }) => {
                 if a.wei.0 == 0 {
                     return Err("Invalid amount");
                 }
@@ -412,7 +427,7 @@ impl ExchangeExecutor for OfflineExchange {
                     .checked_sub(a.wei.0)
                     .ok_or("Insufficient stake")?
             }
-            Cmd::TokenDelegate(a) => {
+            ExchangeAction::TokenDelegate(UserSigned { command: a, .. }) => {
                 let amount = a.wei.0;
                 if amount == 0 {
                     return Err("Invalid amount");
@@ -434,15 +449,17 @@ impl ExchangeExecutor for OfflineExchange {
                 user.stake = stake;
                 user.delegated.insert(validator, delegated);
             }
-            Cmd::UserDexAbstraction(a) => {
+            ExchangeAction::UserDexAbstraction(UserSigned { command: a, .. }) => {
                 user.abstraction = json!(if a.enabled {
                     "dexAbstraction"
                 } else {
                     "disabled"
                 })
             }
-            Cmd::AgentEnableDexAbstraction(_) => user.abstraction = json!("dexAbstraction"),
-            Cmd::ApproveAgent(a) => {
+            ExchangeAction::AgentEnableDexAbstraction(_) => {
+                user.abstraction = json!("dexAbstraction")
+            }
+            ExchangeAction::ApproveAgent(UserSigned { command: a, .. }) => {
                 let addr = a.agent_address.to_string();
                 if addr == *owner {
                     return Err("Invalid agent");
@@ -452,7 +469,7 @@ impl ExchangeExecutor for OfflineExchange {
                 user.agents
                     .push(json!({"address":addr,"name":a.agent_name,"validUntil":t+15552000000u64}))
             }
-            Cmd::ApproveBuilderFee(a) => {
+            ExchangeAction::ApproveBuilderFee(UserSigned { command: a, .. }) => {
                 let fee = a
                     .max_fee_rate
                     .strip_suffix('%')
@@ -471,13 +488,13 @@ impl ExchangeExecutor for OfflineExchange {
                         .ok_or("Invalid fee")?
                 ]))
             }
-            Cmd::CreateSubAccount(a) => {
+            ExchangeAction::CreateSubAccount(a) => {
                 let addr: Address = format!("0x{:040x}", allocate()).parse()?;
                 user.subs
                     .push(json!({"subAccountUser":addr,"master":owner,"name":a.name}));
                 return Ok(ExchangeResult::CreateSubAccount(addr));
             }
-            Cmd::ConvertToMultiSigUser(a) => {
+            ExchangeAction::ConvertToMultiSigUser(UserSigned { command: a, .. }) => {
                 let m = a.signers;
                 if m.authorized_users.is_empty() && m.threshold == 0 {
                     user.multi = Value::Null
@@ -487,34 +504,39 @@ impl ExchangeExecutor for OfflineExchange {
                     user.multi = json!(m)
                 }
             }
-            Cmd::UserSetAbstraction(a) => user.abstraction = json!(a.abstraction),
-            Cmd::AgentSetAbstraction(a) => {
+            ExchangeAction::UserSetAbstraction(UserSigned { command: a, .. }) => {
+                user.abstraction = json!(a.abstraction)
+            }
+            ExchangeAction::AgentSetAbstraction(a) => {
                 user.abstraction = json!(match a.abstraction {
                     AgentAbstraction::I => "disabled",
                     AgentAbstraction::U => "unifiedAccount",
                     AgentAbstraction::P => "portfolioMargin",
                 })
             }
-            Cmd::ReserveRequestWeight(a) => user.weight = user.weight.saturating_add(a.weight),
+            ExchangeAction::ReserveRequestWeight(a) => {
+                user.weight = user.weight.saturating_add(a.weight)
+            }
             // 仅校验并消耗 nonce，离线后端没有这些状态迁移。
-            Cmd::Noop(_)
-            | Cmd::UpdateIsolatedMargin(_)
-            | Cmd::TopUpIsolatedOnlyMargin(_)
-            | Cmd::VaultTransfer(_)
-            | Cmd::Hip3LiquidatorTransfer(_)
-            | Cmd::ClaimRewards(_)
-            | Cmd::SubAccountTransfer(_)
-            | Cmd::SubAccountSpotTransfer(_)
-            | Cmd::SetReferrer(_)
-            | Cmd::EvmUserModify(_)
-            | Cmd::GossipPriorityBid(_)
-            | Cmd::ValidatorL1Stream(_)
-            | Cmd::AuthorizeAqav2Role(_)
-            | Cmd::UserOutcome(_)
-            | Cmd::SpotDeploy(_)
-            | Cmd::PerpDeploy(_)
-            | Cmd::CSignerAction(_)
-            | Cmd::CValidatorAction(_) => {}
+            ExchangeAction::MultiSig(_) => return Err("MultiSig requires verification"),
+            ExchangeAction::Noop(_)
+            | ExchangeAction::UpdateIsolatedMargin(_)
+            | ExchangeAction::TopUpIsolatedOnlyMargin(_)
+            | ExchangeAction::VaultTransfer(_)
+            | ExchangeAction::Hip3LiquidatorTransfer(_)
+            | ExchangeAction::ClaimRewards(_)
+            | ExchangeAction::SubAccountTransfer(_)
+            | ExchangeAction::SubAccountSpotTransfer(_)
+            | ExchangeAction::SetReferrer(_)
+            | ExchangeAction::EvmUserModify(_)
+            | ExchangeAction::GossipPriorityBid(_)
+            | ExchangeAction::ValidatorL1Stream(_)
+            | ExchangeAction::AuthorizeAqav2Role(_)
+            | ExchangeAction::UserOutcome(_)
+            | ExchangeAction::SpotDeploy(_)
+            | ExchangeAction::PerpDeploy(_)
+            | ExchangeAction::CSignerAction(_)
+            | ExchangeAction::CValidatorAction(_) => {}
         }
         Ok(ExchangeResult::Default)
     }
