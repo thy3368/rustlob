@@ -265,19 +265,19 @@ pub struct OrderDetails {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Box<serde_json::value::RawValue>>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookLevel {
     pub px: String,
     pub sz: String,
     pub n: u64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct L2BookResponse {
     pub coin: String,
     pub time: TimestampMs,
     pub levels: [Vec<BookLevel>; 2],
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Candle {
     pub t: TimestampMs,
     #[serde(rename = "T")]
@@ -291,7 +291,7 @@ pub struct Candle {
     pub v: String,
     pub n: u64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentTrade {
     pub coin: String,
     pub time: TimestampMs,
