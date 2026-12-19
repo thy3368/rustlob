@@ -1,9 +1,13 @@
-use std::collections::BTreeMap;
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "Info SDK 边界需要构造 URL、JSON 请求和测试 HTTP 服务"
+)]
+
 use std::time::Duration;
 
-use serde::Deserialize;
 use serde_json::value::RawValue;
-use veldra_exchange_protocol::{Candle, InfoRequest, L2BookResponse, RecentTrade};
+use veldra_exchange_protocol::{InfoRequest, InfoResponse};
 
 use crate::ClientConfig;
 
@@ -22,16 +26,6 @@ pub enum InfoClientError {
     Decode(#[from] serde_json::Error),
     #[error("gateway response did not match the requested operation")]
     ResponseMismatch,
-}
-
-#[derive(Debug)]
-pub enum InfoResponse {
-    AllMids(BTreeMap<String, String>),
-    L2Book(L2BookResponse),
-    RecentTrades(Vec<RecentTrade>),
-    CandleSnapshot(Vec<Candle>),
-    OrderStatus(veldra_exchange_protocol::OrderStatusInfo),
-    Json(Box<RawValue>),
 }
 
 #[derive(Clone)]
@@ -77,8 +71,10 @@ pub struct InfoClientBuilder {
 
 impl Default for InfoClientBuilder {
     fn default() -> Self {
-        let mut config = ClientConfig::default();
-        config.path = "/info".to_owned();
+        let config = ClientConfig {
+            path: "/info".to_owned(),
+            ..ClientConfig::default()
+        };
         Self {
             config,
             no_proxy: false,
@@ -123,7 +119,7 @@ impl InfoClientBuilder {
     }
 }
 
-fn decode_response(kind: &str, body: &str) -> Result<InfoResponse, InfoClientError> {
+pub(crate) fn decode_response(kind: &str, body: &str) -> Result<InfoResponse, InfoClientError> {
     match kind {
         "allMids" => Ok(InfoResponse::AllMids(
             serde_json::from_str(body).map_err(|_| InfoClientError::ResponseMismatch)?,
@@ -162,7 +158,8 @@ mod tests {
             let (mut stream, _) = listener.accept().await.expect("accept");
             let mut request = vec![0; 4096];
             let size = stream.read(&mut request).await.expect("read");
-            let text = String::from_utf8_lossy(&request[..size]);
+            let text =
+                String::from_utf8_lossy(request.get(..size).expect("read size within buffer"));
             assert!(text.starts_with(&format!("POST {expected_path} HTTP/1.1")));
             let body = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n\r\n{response}",
@@ -210,6 +207,3 @@ mod tests {
         assert!(matches!(response, Err(InfoClientError::ResponseMismatch)));
     }
 }
-
-#[allow(dead_code)]
-fn _assert_deserialize<T: for<'de> Deserialize<'de>>() {}
