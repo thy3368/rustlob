@@ -7,9 +7,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 use super::ASSETS;
+use crate::application::ExchangeCommand as Cmd;
+const MISSING: &str = "Order was never placed, already canceled, or filled.";
 use crate::application::*;
 use crate::endpoint::address;
 use crate::{Config, Network};
@@ -42,42 +46,69 @@ impl Account {
             self.scheduled = None
         }
     }
-    fn find(&self, id: &Value) -> Option<usize> {
+    fn find(&self, id: &OrderReference) -> Option<usize> {
         self.orders.iter().position(|row| {
-            row["status"] == "open" && (row["order"]["oid"] == *id || row["order"]["cloid"] == *id)
+            row["status"] == "open"
+                && match id {
+                    OrderReference::Oid(id) => row["order"]["oid"] == id.0,
+                    OrderReference::Cloid(c) => row["order"]["cloid"] == c.to_string(),
+                }
         })
     }
-    fn place(&mut self, o: &Value, id: u64, t: u64, replace: Option<usize>) -> Value {
-        let Some((_, coin, mid)) = ASSETS.iter().find(|x| o["a"] == x.0) else {
-            return json!({"error":"Invalid asset"});
+    fn lookup(&self, id: &OrderReference, asset: AssetId) -> Option<usize> {
+        self.find(id).filter(|i| {
+            ASSETS
+                .iter()
+                .any(|(n, c, _)| asset.0 == *n && self.orders[*i]["order"]["coin"] == *c)
+        })
+    }
+    fn cancel(&mut self, id: OrderReference, asset: AssetId, t: u64) -> CancelStatus {
+        let Some(i) = self.lookup(&id, asset) else {
+            return CancelStatus::Error(MISSING.into());
         };
-        let price = decimal(&o["p"]);
-        let size = decimal(&o["s"]);
-        if price <= 0. || size <= 0. {
-            return json!({"error":"Invalid price or size"});
+        self.orders[i]["status"] = json!("canceled");
+        self.orders[i]["statusTimestamp"] = json!(t);
+        CancelStatus::Success
+    }
+    fn place(&mut self, o: &OrderRequest, id: u64, t: u64, replace: Option<usize>) -> OrderStatus {
+        let Some((_, coin, mid)) = ASSETS.iter().find(|x| o.asset.0 == x.0) else {
+            return OrderStatus::Error("Invalid asset".into());
+        };
+        let price = decimal(&o.price.0);
+        let size = decimal(&o.size.0);
+        if price <= Decimal::ZERO || size <= Decimal::ZERO {
+            return OrderStatus::Error("Invalid price or size".into());
         }
-        if !o["c"].is_null() && self.find(&o["c"]).is_some_and(|i| Some(i) != replace) {
-            return json!({"error":"Duplicate cloid"});
+        if o.cloid
+            .and_then(|c| self.find(&OrderReference::Cloid(c)))
+            .is_some_and(|i| Some(i) != replace)
+        {
+            return OrderStatus::Error("Duplicate cloid".into());
         }
-        let buy = o["b"] == true;
-        let trigger = o["t"]["trigger"].is_object();
+        let buy = o.is_buy;
+        let (tif, trigger_px) = match &o.order_type {
+            OrderType::Limit(l) => (Some(&l.tif), None),
+            OrderType::Trigger(x) => (None, Some(&x.trigger_px.0)),
+        };
+        let trigger = trigger_px.is_some();
         let cross = !trigger
             && if buy {
-                price >= *mid as f64 + 1.
+                price >= Decimal::from(*mid + 1)
             } else {
-                price <= *mid as f64 - 1.
+                price <= Decimal::from(*mid - 1)
             };
-        let tif = &o["t"]["limit"]["tif"];
-        if (cross && tif == "Alo") || (!cross && (tif == "Ioc" || tif == "FrontendMarket")) {
-            return json!({"error":"Order could not be placed due to time in force"});
+        if (cross && matches!(tif, Some(TimeInForce::Alo)))
+            || (!cross && matches!(tif, Some(TimeInForce::Ioc | TimeInForce::FrontendMarket)))
+        {
+            return OrderStatus::Error("Order could not be placed due to time in force".into());
         }
         if let Some(i) = replace {
             self.orders[i]["status"] = json!("canceled");
             self.orders[i]["statusTimestamp"] = json!(t)
         }
         let side = if buy { "B" } else { "A" };
-        let mut order = json!({"coin":coin,"side":side,"limitPx":o["p"],"sz":if cross{json!("0")}else{o["s"].clone()},"origSz":o["s"],"oid":id,"timestamp":t,"cloid":o["c"],"reduceOnly":o["r"],"isTrigger":trigger,"triggerPx":o["t"]["trigger"]["triggerPx"].as_str().unwrap_or("0"),"triggerCondition":"N/A","children":[],"isPositionTpsl":false,"orderType":if trigger{"Stop Market"}else{"Limit"},"tif":tif});
-        if o["c"].is_null() {
+        let mut order = json!({"coin":coin,"side":side,"limitPx":o.price,"sz":if cross{json!("0")}else{json!(o.size)},"origSz":o.size,"oid":id,"timestamp":t,"cloid":o.cloid,"reduceOnly":o.reduce_only,"isTrigger":trigger,"triggerPx":trigger_px.map(String::as_str).unwrap_or("0"),"triggerCondition":"N/A","children":[],"isPositionTpsl":false,"orderType":if trigger{"Stop Market"}else{"Limit"},"tif":tif});
+        if o.cloid.is_none() {
             order.as_object_mut().map(|v| v.shift_remove("cloid"));
         }
         self.orders.push(
@@ -85,20 +116,27 @@ impl Account {
         );
         if cross {
             let px = if buy { mid + 1 } else { mid - 1 }.to_string();
-            self.fills.push(json!({"coin":coin,"px":px,"sz":o["s"],"side":side,"time":t,"startPosition":"0","dir":if buy{"Open Long"}else{"Open Short"},"closedPnl":"0","hash":format!("0x{id:064x}"),"oid":id,"crossed":true,"fee":"0","tid":id,"feeToken":"USDC"}));
-            json!({"filled":{"totalSz":o["s"],"avgPx":px,"oid":id}})
+            self.fills.push(json!({"coin":coin,"px":px,"sz":o.size,"side":side,"time":t,"startPosition":"0","dir":if buy{"Open Long"}else{"Open Short"},"closedPnl":"0","hash":format!("0x{id:064x}"),"oid":id,"crossed":true,"fee":"0","tid":id,"feeToken":"USDC"}));
+            OrderStatus::Filled(FilledOrder {
+                oid: OrderId(id),
+                total_sz: o.size.clone(),
+                avg_px: Price(px),
+                cloid: None,
+            })
         } else if trigger {
-            json!("waitingForTrigger")
+            OrderStatus::WaitingForTrigger
         } else {
-            json!({"resting":{"oid":id}})
+            OrderStatus::Resting(RestingOrder {
+                oid: OrderId(id),
+                cloid: None,
+                avg_px: None,
+                total_sz: None,
+            })
         }
     }
 }
-fn decimal(v: &Value) -> f64 {
-    v.as_str()
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|n| n.is_finite())
-        .unwrap_or_default()
+fn decimal(s: &str) -> Decimal {
+    Decimal::from_str_exact(s).unwrap_or_default()
 }
 #[derive(Default)]
 pub(super) struct State {
@@ -121,22 +159,15 @@ impl OfflineExchange {
         }))
     }
 }
-fn ok(kind: &str, data: Value) -> Value {
-    let mut v = json!({"status":"ok","response":{"type":kind}});
-    if !data.is_null() {
-        v["response"]["data"] = data
-    }
-    v
-}
 impl ExchangeExecutor for OfflineExchange {
     fn network(&self) -> Network {
         self.config.network
     }
-    fn execute(&self, r: VerifiedAction<'_>) -> Output {
-        let a = r.action;
-        let kind = a["type"].as_str().ok_or("Invalid action")?;
+    fn execute(&self, r: VerifiedAction) -> Result<ExchangeResult, ExchangeError> {
+        let signer = r.signer.to_string();
+        let nonce = r.nonce.0;
         let t = now();
-        if r.nonce <= t.saturating_sub(172800000) || r.nonce >= t + 86400000 {
+        if nonce <= t.saturating_sub(172800000) || nonce >= t + 86400000 {
             return Err("Invalid nonce");
         }
         let mut state = self.state.lock().map_err(|_| "Offline state unavailable")?;
@@ -149,23 +180,20 @@ impl ExchangeExecutor for OfflineExchange {
             .iter()
             .find(|(_, v)| {
                 v.agents.iter().any(|x| {
-                    x["address"] == r.signer
+                    x["address"] == signer
                         && x["validUntil"].as_u64().is_some_and(|until| until > t)
                 })
             })
             .map(|(k, _)| k.clone());
-        if agent.is_some() && crate::endpoint::exchange_v5::signing::is_user(kind) {
+        if agent.is_some() && r.action.kind().signing_kind() == SigningKind::UserSigned {
             return Err("Agent not authorized");
         }
-        let owner = agent.as_ref().unwrap_or(&r.signer);
+        let owner = agent.as_ref().unwrap_or(&signer);
         if !self.config.accounts.is_empty() && !self.config.accounts.contains(owner) {
             return Err("User or API Wallet does not exist.");
         }
-        if kind == "approveAgent" {
-            let addr = a["agentAddress"]
-                .as_str()
-                .ok_or("Invalid agent")?
-                .to_lowercase();
+        if let Cmd::ApproveAgent(a) = &r.action {
+            let addr = a.agent_address.to_string();
             if self.config.accounts.contains(&addr)
                 || accounts
                     .iter()
@@ -183,272 +211,311 @@ impl ExchangeExecutor for OfflineExchange {
                 < (master.multi["threshold"]
                     .as_u64()
                     .ok_or("Invalid threshold")? as usize)
-                || !r.cosigners.iter().all(|s| members.iter().any(|v| v == s))
+                || !r
+                    .cosigners
+                    .iter()
+                    .all(|s| members.iter().any(|v| v == &s.to_string()))
             {
                 return Err("Unauthorized multisig");
             }
         }
-        if a.get("user")
-            .is_some_and(|u| u.as_str().is_none_or(|s| !s.eq_ignore_ascii_case(owner)))
+        if let Cmd::UserSetAbstraction(UserSetAbstractionAction { user, .. })
+        | Cmd::UserDexAbstraction(UserDexAbstractionAction { user, .. }) = &r.action
+            && user.to_string() != *owner
         {
             return Err("Invalid user");
         }
         if let Some(v) = &r.vault
-            && !master.subs.iter().any(|s| s["subAccountUser"] == *v)
+            && !master
+                .subs
+                .iter()
+                .any(|s| s["subAccountUser"] == v.to_string())
         {
             return Err("Unauthorized vault");
         }
-        let used = nonces.entry(r.signer.clone()).or_default();
-        if (used.len() == 100 && used.first().is_some_and(|n| *n >= r.nonce))
-            || !used.insert(r.nonce)
-        {
+        let used = nonces.entry(signer.clone()).or_default();
+        if (used.len() == 100 && used.first().is_some_and(|n| *n >= nonce)) || !used.insert(nonce) {
             return Err("Invalid nonce: duplicate or too old");
         }
         if used.len() > 100 {
             used.pop_first();
         }
         let user = accounts
-            .entry(r.vault.unwrap_or_else(|| owner.clone()))
+            .entry(
+                r.vault
+                    .map(|v| v.to_string())
+                    .unwrap_or_else(|| owner.clone()),
+            )
             .or_default();
         user.expire(t);
         let mut allocate = || {
             *next += 1;
             *next
         };
-        match kind {
-            "order" | "modify" | "batchModify" | "cancel" | "cancelByCloid" => {
-                let cancel = kind.starts_with("cancel");
-                let rows = match kind {
-                    "order" => &a["orders"],
-                    "batchModify" => &a["modifies"],
-                    _ => &a["cancels"],
-                };
-                let items = rows
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or(std::slice::from_ref(a));
-                let mut statuses = Vec::with_capacity(items.len());
-                for x in items {
-                    if kind == "order" {
-                        statuses.push(user.place(x, allocate(), t, None));
-                        continue;
-                    }
-                    let id = match kind {
-                        "cancel" => &x["o"],
-                        "cancelByCloid" => &x["cloid"],
-                        _ => &x["oid"],
-                    };
-                    let asset = match kind {
-                        "cancel" => &x["a"],
-                        "cancelByCloid" => &x["asset"],
-                        _ => &x["order"]["a"],
-                    };
-                    let Some(i) = user.find(id).filter(|i| {
-                        ASSETS
-                            .iter()
-                            .any(|(n, c, _)| asset == n && user.orders[*i]["order"]["coin"] == *c)
-                    }) else {
-                        statuses.push(
-                            json!({"error":"Order was never placed, already canceled, or filled."}),
-                        );
-                        continue;
-                    };
-                    if cancel {
-                        user.orders[i]["status"] = json!("canceled");
-                        user.orders[i]["statusTimestamp"] = json!(t);
-                        statuses.push(json!("success"))
-                    } else {
-                        statuses.push(user.place(&x["order"], allocate(), t, Some(i)))
-                    }
-                }
-                return Ok(ok(
-                    if cancel { "cancel" } else { "order" },
-                    json!({"statuses":statuses}),
-                ));
+
+        let modify =
+            |items: Vec<ModifyAction>, user: &mut Account, allocate: &mut dyn FnMut() -> u64| {
+                ExchangeResult::Order(OrderResponse {
+                    statuses: items
+                        .into_iter()
+                        .map(|x| {
+                            let Some(i) = user.lookup(&x.oid, x.order.asset) else {
+                                return OrderStatus::Error(MISSING.into());
+                            };
+                            user.place(&x.order, allocate(), t, Some(i))
+                        })
+                        .collect(),
+                })
+            };
+        let mut record = |amount: &Amount, delta: Value| -> Result<(), ExchangeError> {
+            if amount
+                .0
+                .split_whitespace()
+                .next()
+                .is_none_or(|v| decimal(v) <= Decimal::ZERO)
+            {
+                return Err("Invalid amount");
             }
-            "twapOrder" => {
+            user.ledger
+                .push(json!({"time":t,"hash":format!("0x{nonce:064x}"),"delta":delta}));
+            Ok(())
+        };
+        match r.action {
+            Cmd::Order(a) => {
+                return Ok(ExchangeResult::Order(OrderResponse {
+                    statuses: a
+                        .orders
+                        .iter()
+                        .map(|o| user.place(o, allocate(), t, None))
+                        .collect(),
+                }));
+            }
+            Cmd::Modify(a) => return Ok(modify(vec![a], user, &mut allocate)),
+            Cmd::BatchModify(a) => return Ok(modify(a.modifies, user, &mut allocate)),
+            Cmd::Cancel(a) => {
+                return Ok(ExchangeResult::Cancel(CancelResponse {
+                    statuses: a
+                        .cancels
+                        .into_iter()
+                        .map(|x| user.cancel(OrderReference::Oid(x.oid), x.asset, t))
+                        .collect(),
+                }));
+            }
+            Cmd::CancelByCloid(a) => {
+                return Ok(ExchangeResult::Cancel(CancelResponse {
+                    statuses: a
+                        .cancels
+                        .into_iter()
+                        .map(|x| user.cancel(OrderReference::Cloid(x.cloid), x.asset, t))
+                        .collect(),
+                }));
+            }
+            Cmd::TwapOrder(a) => {
                 let id = allocate();
-                let w = &a["twap"];
-                if !matches!(w["m"].as_u64(), Some(5..=1440))
-                    || decimal(&w["s"]) <= 0.
-                    || !ASSETS.iter().any(|x| w["a"] == x.0)
+                let w = a.twap;
+                let status = if !(5..=1440).contains(&w.minutes)
+                    || decimal(&w.size.0) <= Decimal::ZERO
+                    || !ASSETS.iter().any(|x| x.0 == w.asset.0)
                 {
-                    return Ok(ok(kind, json!({"status":{"error":"Invalid TWAP"}})));
-                }
-                user.twaps.push(json!([id, w]));
-                return Ok(ok(kind, json!({"status":{"running":{"twapId":id}}})));
+                    TwapOrderStatus::Error("Invalid TWAP".into())
+                } else {
+                    user.twaps.push(json!([id, w]));
+                    TwapOrderStatus::Running {
+                        twap_id: TwapId(id),
+                    }
+                };
+                return Ok(ExchangeResult::TwapOrder(TwapOrderResponse { status }));
             }
-            "twapCancel" => {
+            Cmd::TwapCancel(a) => {
                 let len = user.twaps.len();
-                user.twaps.retain(|x| x[0] != a["t"] || x[1]["a"] != a["a"]);
-                return Ok(ok(
-                    kind,
-                    json!({"status":if user.twaps.len()==len{json!({"error":"Unknown TWAP"})}else{json!("success")}}),
-                ));
+                user.twaps
+                    .retain(|x| x[0] != a.twap_id.0 || x[1]["a"] != a.asset.0);
+                return Ok(ExchangeResult::TwapCancel(TwapCancelResponse {
+                    status: if len == user.twaps.len() {
+                        CancelStatus::Error("Unknown TWAP".into())
+                    } else {
+                        CancelStatus::Success
+                    },
+                }));
             }
-            "scheduleCancel" => {
-                if a["time"].as_u64().is_some_and(|n| n < t + 5000) {
+            Cmd::ScheduleCancel(a) => {
+                if a.time.is_some_and(|n| n.0 < t + 5000) {
                     return Err("Scheduled cancel must be at least 5 seconds ahead");
                 }
-                user.scheduled = a["time"].as_u64()
+                user.scheduled = a.time.map(|n| n.0)
             }
-            "updateLeverage" => {
-                let asset = a["asset"].as_u64().ok_or("Invalid asset")?;
-                if !matches!(a["leverage"].as_u64(), Some(1..=40))
-                    || !ASSETS.iter().any(|x| x.0 == asset)
-                {
+            Cmd::UpdateLeverage(a) => {
+                if !(1..=40).contains(&a.leverage) || !ASSETS.iter().any(|x| x.0 == a.asset.0) {
                     return Err("Invalid leverage");
                 }
-                user.leverage.insert(asset,json!({"type":if a["isCross"]==true{"cross"}else{"isolated"},"value":a["leverage"]}));
+                user.leverage.insert(
+                    a.asset.0,
+                    json!({"type":if a.is_cross{"cross"}else{"isolated"},"value":a.leverage}),
+                );
             }
-            "trailingStop" => {
+            Cmd::TrailingStop(a) => {
                 let coin = ASSETS
                     .iter()
-                    .find(|x| a["asset"] == x.0)
+                    .find(|x| x.0 == a.asset.0)
                     .ok_or("Invalid asset")?
                     .1;
-                if decimal(&a["sz"]) <= 0.
-                    || (!a["retracement"]["pct"].is_string() && !a["retracement"]["px"].is_string())
-                {
+                if decimal(&a.sz.0) <= Decimal::ZERO {
                     return Err("Invalid trailing stop");
                 }
                 let id = allocate();
-                user.orders.push(json!({"order":{"coin":coin,"oid":id,"timestamp":t,"orderType":"Trailing Stop","side":if a["isBuy"]==true{"B"}else{"A"},"limitPx":"0","isTrigger":true,"triggerPx":a["activationPx"].as_str().unwrap_or("0"),"sz":a["sz"],"origSz":a["sz"],"reduceOnly":a["reduceOnly"],"children":[],"isPositionTpsl":false,"triggerCondition":"N/A"},"status":"open","statusTimestamp":t}));
-                return Ok(ok(kind, json!({"oid":id})));
+                user.orders.push(json!({"order":{"coin":coin,"oid":id,"timestamp":t,"orderType":"Trailing Stop","side":if a.is_buy{"B"}else{"A"},"limitPx":"0","isTrigger":true,"triggerPx":a.activation_px.map(|p|p.0).unwrap_or_else(||"0".into()),"sz":a.sz,"origSz":a.sz,"reduceOnly":a.reduce_only,"children":[],"isPositionTpsl":false,"triggerCondition":"N/A"},"status":"open","statusTimestamp":t}));
+                return Ok(ExchangeResult::TrailingStop(TrailingStopResponse {
+                    oid: OrderId(id),
+                }));
             }
-            "usdSend" | "spotSend" | "withdraw3" | "sendAsset" | "agentSendAsset"
-            | "usdClassTransfer" | "sendToEvmWithData" => {
-                let amount = a["amount"].as_str().ok_or("Invalid amount")?;
-                if !amount
-                    .split_whitespace()
-                    .next()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .is_some_and(|n| n.is_finite() && n > 0.)
-                {
+
+            Cmd::UsdClassTransfer(a) => record(
+                &a.amount,
+                json!({"type":"accountClassTransfer","usdc":a.amount,"toPerp":a.to_perp}),
+            )?,
+            Cmd::Withdraw3(a) => record(
+                &a.amount,
+                json!({"type":"withdraw","usdc":a.amount,"nonce":nonce,"fee":"0"}),
+            )?,
+            Cmd::UsdSend(a) => record(
+                &a.amount,
+                json!({"type":"internalTransfer","usdc":a.amount,"user":owner,"destination":a.destination,"fee":"0"}),
+            )?,
+            Cmd::SpotSend(a) => record(
+                &a.amount,
+                json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":null,"destinationDex":null,"fee":"0"}),
+            )?,
+            Cmd::SendAsset(a) => record(
+                &a.amount,
+                json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":a.source_dex,"destinationDex":a.destination_dex,"fee":"0"}),
+            )?,
+            Cmd::AgentSendAsset(a) => record(
+                &a.amount,
+                json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":a.destination,"sourceDex":a.source_dex,"destinationDex":a.destination_dex,"fee":"0"}),
+            )?,
+            Cmd::SendToEvmWithData(a) => record(
+                &a.amount,
+                json!({"type":"send","token":a.token,"amount":a.amount,"user":owner,"destination":null,"sourceDex":a.source_dex,"destinationDex":null,"fee":"0"}),
+            )?,
+            Cmd::CDeposit(CDepositAction { wei }) | Cmd::CDeposit2(CDeposit2Action { wei }) => {
+                if wei.0 == 0 {
                     return Err("Invalid amount");
                 }
-                let delta = match kind {
-                    "usdClassTransfer" => {
-                        json!({"type":"accountClassTransfer","usdc":amount,"toPerp":a["toPerp"]})
-                    }
-                    "withdraw3" => {
-                        json!({"type":"withdraw","usdc":amount,"nonce":r.nonce,"fee":"0"})
-                    }
-                    "usdSend" => {
-                        json!({"type":"internalTransfer","usdc":amount,"user":owner,"destination":a["destination"],"fee":"0"})
-                    }
-                    _ => {
-                        json!({"type":"send","token":a["token"],"amount":amount,"user":owner,"destination":a["destination"],"sourceDex":a["sourceDex"],"destinationDex":a["destinationDex"],"fee":"0"})
-                    }
-                };
-                user.ledger
-                    .push(json!({"time":t,"hash":format!("0x{:064x}",r.nonce),"delta":delta}));
+                user.stake = user.stake.checked_add(wei.0).ok_or("Invalid deposit")?
             }
-            "cDeposit" | "cDeposit2" | "cWithdraw" | "tokenDelegate" => {
-                let amount = a["wei"]
-                    .as_u64()
-                    .filter(|v| *v > 0)
-                    .ok_or("Invalid amount")?;
-                match kind {
-                    "cDeposit" | "cDeposit2" => {
-                        user.stake = user.stake.checked_add(amount).ok_or("Invalid deposit")?
-                    }
-                    "cWithdraw" => {
-                        user.stake = user.stake.checked_sub(amount).ok_or("Insufficient stake")?
-                    }
-                    _ => {
-                        let validator = a["validator"]
-                            .as_str()
-                            .ok_or("Invalid validator")?
-                            .to_lowercase();
-                        let current = user.delegated.get(&validator).copied().unwrap_or_default();
-                        let (from, to) = if a["isUndelegate"] == true {
-                            (current, user.stake)
-                        } else {
-                            (user.stake, current)
-                        };
-                        let left = from.checked_sub(amount).ok_or("Insufficient stake")?;
-                        let total = to.checked_add(amount).ok_or("Invalid delegation")?;
-                        let (stake, delegated) = if a["isUndelegate"] == true {
-                            (total, left)
-                        } else {
-                            (left, total)
-                        };
-                        user.stake = stake;
-                        user.delegated.insert(validator, delegated);
-                    }
+            Cmd::CWithdraw(a) => {
+                if a.wei.0 == 0 {
+                    return Err("Invalid amount");
                 }
+                user.stake = user
+                    .stake
+                    .checked_sub(a.wei.0)
+                    .ok_or("Insufficient stake")?
             }
-            "userDexAbstraction" | "agentEnableDexAbstraction" => {
-                user.abstraction = json!(if a["enabled"] == false {
-                    "disabled"
+            Cmd::TokenDelegate(a) => {
+                let amount = a.wei.0;
+                if amount == 0 {
+                    return Err("Invalid amount");
+                }
+                let validator = a.validator.to_string();
+                let current = user.delegated.get(&validator).copied().unwrap_or_default();
+                let (from, to) = if a.is_undelegate {
+                    (current, user.stake)
                 } else {
+                    (user.stake, current)
+                };
+                let left = from.checked_sub(amount).ok_or("Insufficient stake")?;
+                let total = to.checked_add(amount).ok_or("Invalid delegation")?;
+                let (stake, delegated) = if a.is_undelegate {
+                    (total, left)
+                } else {
+                    (left, total)
+                };
+                user.stake = stake;
+                user.delegated.insert(validator, delegated);
+            }
+            Cmd::UserDexAbstraction(a) => {
+                user.abstraction = json!(if a.enabled {
                     "dexAbstraction"
+                } else {
+                    "disabled"
                 })
             }
-            "approveAgent" => {
-                let addr = a["agentAddress"]
-                    .as_str()
-                    .ok_or("Invalid agent")?
-                    .to_lowercase();
+            Cmd::AgentEnableDexAbstraction(_) => user.abstraction = json!("dexAbstraction"),
+            Cmd::ApproveAgent(a) => {
+                let addr = a.agent_address.to_string();
                 if addr == *owner {
                     return Err("Invalid agent");
                 }
-                user.agents.retain(|x| x["name"] != a["agentName"]);
-                user.agents.push(
-                    json!({"address":addr,"name":a["agentName"],"validUntil":t+15552000000u64}),
-                )
+                user.agents
+                    .retain(|x| x["name"].as_str() != a.agent_name.as_deref());
+                user.agents
+                    .push(json!({"address":addr,"name":a.agent_name,"validUntil":t+15552000000u64}))
             }
-            "approveBuilderFee" => {
-                let fee = a["maxFeeRate"]
-                    .as_str()
-                    .and_then(|s| s.strip_suffix('%'))
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .filter(|f| (0.0..=1.0).contains(f))
+            Cmd::ApproveBuilderFee(a) => {
+                let fee = a
+                    .max_fee_rate
+                    .strip_suffix('%')
+                    .and_then(|s| Decimal::from_str_exact(s).ok())
+                    .filter(|f| (Decimal::ZERO..=Decimal::ONE).contains(f))
                     .ok_or("Invalid fee")?;
-                user.builders.retain(|x| x[0] != a["builder"]);
-                user.builders
-                    .push(json!([a["builder"], (fee * 1000.).round() as u64]))
+                user.builders.retain(|x| x[0] != a.builder.to_string());
+                user.builders.push(json!([
+                    a.builder,
+                    (fee * Decimal::from(1000))
+                        .round_dp_with_strategy(
+                            0,
+                            rust_decimal::RoundingStrategy::MidpointAwayFromZero
+                        )
+                        .to_u64()
+                        .ok_or("Invalid fee")?
+                ]))
             }
-            "createSubAccount" => {
-                let addr = format!("0x{:040x}", allocate());
+            Cmd::CreateSubAccount(a) => {
+                let addr: Address = format!("0x{:040x}", allocate()).parse()?;
                 user.subs
-                    .push(json!({"subAccountUser":addr,"master":owner,"name":a["name"]}));
-                return Ok(ok("createSubAccount", json!(addr)));
+                    .push(json!({"subAccountUser":addr,"master":owner,"name":a.name}));
+                return Ok(ExchangeResult::CreateSubAccount(addr));
             }
-            "convertToMultiSigUser" => {
-                let m: Value =
-                    serde_json::from_str(a["signers"].as_str().ok_or("Invalid signers")?)
-                        .map_err(|_| "Invalid signers")?;
-                let users = m["authorizedUsers"].as_array().ok_or("Invalid users")?;
-                if users.is_empty() && m["threshold"] == 0 {
+            Cmd::ConvertToMultiSigUser(a) => {
+                let m = a.signers;
+                if m.authorized_users.is_empty() && m.threshold == 0 {
                     user.multi = Value::Null
+                } else if m.threshold == 0 || m.threshold > m.authorized_users.len() as u64 {
+                    return Err("Invalid threshold");
                 } else {
-                    if !users.iter().all(|v| v.as_str().is_some_and(address))
-                        || !m["threshold"]
-                            .as_u64()
-                            .is_some_and(|n| n > 0 && n <= users.len() as u64)
-                    {
-                        return Err("Invalid threshold");
-                    }
-                    user.multi = m
+                    user.multi = json!(m)
                 }
             }
-            "userSetAbstraction" | "agentSetAbstraction" => {
-                user.abstraction = json!(match a["abstraction"].as_str() {
-                    Some("i" | "disabled") => "disabled",
-                    Some("u" | "unifiedAccount") => "unifiedAccount",
-                    Some("p" | "portfolioMargin") => "portfolioMargin",
-                    _ => return Err("Invalid abstraction"),
+            Cmd::UserSetAbstraction(a) => user.abstraction = json!(a.abstraction),
+            Cmd::AgentSetAbstraction(a) => {
+                user.abstraction = json!(match a.abstraction {
+                    AgentAbstraction::I => "disabled",
+                    AgentAbstraction::U => "unifiedAccount",
+                    AgentAbstraction::P => "portfolioMargin",
                 })
             }
-            "reserveRequestWeight" => {
-                user.weight = user
-                    .weight
-                    .saturating_add(a["weight"].as_u64().unwrap_or_default())
-            }
-            _ => {}
+            Cmd::ReserveRequestWeight(a) => user.weight = user.weight.saturating_add(a.weight),
+            // 仅校验并消耗 nonce，离线后端没有这些状态迁移。
+            Cmd::Noop(_)
+            | Cmd::UpdateIsolatedMargin(_)
+            | Cmd::TopUpIsolatedOnlyMargin(_)
+            | Cmd::VaultTransfer(_)
+            | Cmd::Hip3LiquidatorTransfer(_)
+            | Cmd::ClaimRewards(_)
+            | Cmd::SubAccountTransfer(_)
+            | Cmd::SubAccountSpotTransfer(_)
+            | Cmd::SetReferrer(_)
+            | Cmd::EvmUserModify(_)
+            | Cmd::GossipPriorityBid(_)
+            | Cmd::ValidatorL1Stream(_)
+            | Cmd::AuthorizeAqav2Role(_)
+            | Cmd::UserOutcome(_)
+            | Cmd::SpotDeploy(_)
+            | Cmd::PerpDeploy(_)
+            | Cmd::CSignerAction(_)
+            | Cmd::CValidatorAction(_) => {}
         }
-        Ok(ok("default", Value::Null))
+        Ok(ExchangeResult::Default)
     }
 }

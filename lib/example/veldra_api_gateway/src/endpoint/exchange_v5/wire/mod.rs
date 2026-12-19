@@ -1,31 +1,58 @@
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
-use crate::endpoint::{INVALID, address};
-pub struct Request<'a> {
-    pub action: &'a Value,
-    pub signature: &'a Value,
-    pub nonce: u64,
-    pub expires: Option<u64>,
-    pub vault: Option<&'a str>,
+pub use crate::application::exchange::*;
+mod action;
+pub use action::*;
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExchangeRequest {
+    pub action: ExchangeAction,
+    pub nonce: Nonce,
+    pub signature: Signature,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_address: Option<Address>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_after: Option<TimestampMs>,
 }
-pub fn parse(v: &Value) -> Result<Request<'_>, &'static str> {
-    let vault = match &v["vaultAddress"] {
-        Value::Null => None,
-        Value::String(s) if address(s) => Some(s.as_str()),
-        _ => return Err(INVALID),
-    };
-    let expires = match &v["expiresAfter"] {
-        Value::Null => None,
-        x => Some(x.as_u64().ok_or(INVALID)?),
-    };
-    if !v["signature"].is_object() {
-        return Err(INVALID);
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Signature {
+    pub r: SignatureScalar,
+    pub s: SignatureScalar,
+    pub v: RecoveryId,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "u8")]
+pub struct RecoveryId(u8);
+impl RecoveryId {
+    pub fn parity(&self) -> u8 {
+        match self.0 {
+            27 | 0 => 0,
+            _ => 1,
+        }
     }
-    Ok(Request {
-        action: &v["action"],
-        signature: &v["signature"],
-        nonce: v["nonce"].as_u64().ok_or(INVALID)?,
-        vault,
-        expires,
-    })
+}
+impl TryFrom<u8> for RecoveryId {
+    type Error = &'static str;
+    fn try_from(n: u8) -> Result<Self, Self::Error> {
+        match n {
+            0 | 1 | 27 | 28 => Ok(Self(n)),
+            _ => Err("Invalid recovery ID"),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum HyperliquidChain {
+    Mainnet,
+    Testnet,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct SignatureChainId(String);
+impl TryFrom<String> for SignatureChainId {
+    type Error = &'static str;
+    fn try_from(v: String) -> Result<Self, Self::Error> {
+        u64::from_str_radix(v.strip_prefix("0x").ok_or("Invalid chain")?, 16)
+            .map_err(|_| "Invalid chain")?;
+        Ok(Self(v))
+    }
 }

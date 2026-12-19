@@ -7,7 +7,7 @@ use k256::ecdsa::{RecoveryId, Signature, VerifyingKey};
 use serde_json::{Value, json};
 use sha3::{Digest, Keccak256};
 
-use super::wire::Request;
+use super::wire::{self, ExchangeAction, SigningKind};
 use crate::Network;
 use crate::application::{VerifiedAction, now};
 use crate::endpoint::address;
@@ -108,16 +108,13 @@ pub fn agent_digest(id: Word, net: Network) -> Word {
     )
 }
 pub fn recover(digest: Word, s: &Value) -> Result<String> {
-    let v = match s["v"].as_u64() {
-        Some(27 | 0) => 0,
-        Some(28 | 1) => 1,
-        _ => return Err(BAD),
-    };
-    let signature = Signature::from_scalars(
-        bytes(s["r"].as_str().ok_or(BAD)?)?,
-        bytes(s["s"].as_str().ok_or(BAD)?)?,
-    )
-    .map_err(|_| BAD)?;
+    let signature = wire::Signature::deserialize(s).map_err(|_| BAD)?;
+    recover_typed(digest, &signature)
+}
+use serde::Deserialize;
+fn recover_typed(digest: Word, s: &wire::Signature) -> Result<String> {
+    let v = s.v.parity();
+    let signature = Signature::from_scalars(s.r.0, s.s.0).map_err(|_| BAD)?;
     if signature.normalize_s().is_some() {
         return Err(BAD);
     }
@@ -246,38 +243,33 @@ pub fn digest(
         Ok(agent_digest(action_hash(a, vault, nonce, expires)?, net))
     }
 }
-pub(super) fn verify(r: Request<'_>, net: Network) -> Result<VerifiedAction<'_>> {
-    if r.expires.is_some_and(|e| e <= now()) {
+/// 原始对象仅用于签名摘要，字段顺序及数字文本不能经过 DTO 重排。
+pub(super) fn verify(
+    r: wire::ExchangeRequest,
+    raw: &Value,
+    net: Network,
+) -> Result<VerifiedAction> {
+    let nonce = r.nonce.0;
+    let expires = r.expires_after.map(|x| x.0);
+    let vault_text = r.vault_address.map(|v| v.to_string());
+    let vault = vault_text.as_deref();
+    if expires.is_some_and(|e| e <= now()) {
         return Err("Action expired");
     }
-    let mut action = r.action;
-    let mut cosigners = Vec::with_capacity(0);
-    let signer = if action["type"] == "multiSig" {
-        let mut body = action.clone();
+    let mut cosigners = Vec::new();
+    let (signer, action) = if let ExchangeAction::MultiSig(m) = r.action {
+        let mut body = raw.clone();
         body.as_object_mut().ok_or(BAD)?.shift_remove("type");
-        let h = action_hash(&body, r.vault, r.nonce, r.expires)?;
-        let envelope = json!({"type":"multiSig","hyperliquidChain":chain_name(net),"signatureChainId":action["signatureChainId"],"nonce":r.nonce,"multiSigActionHash":format!("0x{}",hex::encode(h))});
-        let outer = recover(user_digest(&envelope, net, r.nonce, false)?, r.signature)?;
-        let p = &action["payload"];
-        let user = p["multiSigUser"]
-            .as_str()
-            .filter(|s| address(s))
-            .ok_or(BAD)?
-            .to_lowercase();
-        if p["outerSigner"] != outer {
+        let h = action_hash(&body, vault, nonce, expires)?;
+        let envelope = json!({"type":"multiSig","hyperliquidChain":chain_name(net),"signatureChainId":m.signature_chain_id,"nonce":nonce,"multiSigActionHash":format!("0x{}",hex::encode(h))});
+        let outer = recover_typed(user_digest(&envelope, net, nonce, false)?, &r.signature)?;
+        let user = m.payload.multi_sig_user;
+        if m.payload.outer_signer.to_string() != outer {
             return Err(BAD);
         }
-        let signatures = action["signatures"]
-            .as_array()
-            .filter(|v| !v.is_empty() && v.len() <= 16)
-            .ok_or(BAD)?;
-        action = &p["action"];
-        super::validation::validate(action)?;
-        if action["type"] == "multiSig" {
-            return Err(BAD);
-        }
-        let d = if is_user(action["type"].as_str().ok_or(BAD)?) {
-            if r.expires.is_some() || r.vault.is_some() {
+        let action = &raw["payload"]["action"];
+        let d = if m.payload.action.signing_kind() == SigningKind::UserSigned {
+            if expires.is_some() || vault.is_some() {
                 return Err(BAD);
             }
             let mut inner = action.clone();
@@ -291,35 +283,36 @@ pub(super) fn verify(r: Request<'_>, net: Network) -> Result<VerifiedAction<'_>>
             }
             inner["payloadMultiSigUser"] = json!(user);
             inner["outerSigner"] = json!(outer);
-            user_digest(&inner, net, r.nonce, true)?
+            user_digest(&inner, net, nonce, true)?
         } else {
-            digest(
-                &json!([user, outer, action]),
-                net,
-                r.vault,
-                r.nonce,
-                r.expires,
-            )?
+            digest(&json!([user, outer, action]), net, vault, nonce, expires)?
         };
-        for s in signatures {
-            let addr = recover(d, s)?;
+        for signature in &m.signatures {
+            let addr = recover_typed(d, signature)?.parse()?;
             if cosigners.contains(&addr) {
                 return Err(BAD);
             }
-            cosigners.push(addr)
+            cosigners.push(addr);
         }
-        user
+        (user, m.payload.action)
     } else {
-        recover(
-            digest(action, net, r.vault, r.nonce, r.expires)?,
-            r.signature,
-        )?
+        let hash = match r.action.signing_kind() {
+            SigningKind::UserSigned => {
+                if vault.is_some() || expires.is_some() {
+                    return Err("User-signed actions do not support vault or expiry");
+                }
+                user_digest(raw, net, nonce, false)?
+            }
+            SigningKind::L1 => agent_digest(action_hash(raw, vault, nonce, expires)?, net),
+            SigningKind::MultiSig => return Err(BAD),
+        };
+        (recover_typed(hash, &r.signature)?.parse()?, r.action)
     };
     Ok(VerifiedAction {
         signer,
-        action,
+        action: action.into_command()?,
         nonce: r.nonce,
-        vault: r.vault.map(str::to_lowercase),
+        vault: r.vault_address,
         cosigners,
     })
 }

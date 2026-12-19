@@ -1,15 +1,27 @@
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 
-use super::Output;
 use crate::Network;
-pub struct VerifiedAction<'a> {
-    pub signer: String,
-    pub vault: Option<String>,
-    pub nonce: u64,
-    pub action: &'a Value,
-    pub cosigners: Vec<String>,
+mod account;
+mod command;
+mod common;
+mod deploy;
+pub mod result;
+mod trading;
+pub use account::*;
+pub use command::*;
+pub use common::*;
+pub use deploy::*;
+pub use result::*;
+pub use trading::*;
+pub struct VerifiedAction {
+    pub signer: Address,
+    pub vault: Option<Address>,
+    pub nonce: Nonce,
+    pub action: ExchangeCommand,
+    pub cosigners: Vec<Address>,
 }
+pub type ExchangeError = &'static str;
 pub trait ExchangeExecutor: Send + Sync {
     fn network(&self) -> Network;
-    fn execute(&self, action: VerifiedAction<'_>) -> Output;
+    fn execute(&self, action: VerifiedAction) -> Result<ExchangeResult, ExchangeError>;
 }
