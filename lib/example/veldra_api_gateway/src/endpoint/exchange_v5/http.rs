@@ -4,7 +4,7 @@
 )]
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::post;
 use axum::{Json, Router};
 
@@ -17,12 +17,13 @@ impl crate::Endpoint for ExchangeV5 {
             .with_state(self)
     }
 }
-async fn handle(State(service): State<ExchangeV5>, body: Bytes) -> Response {
-    match serde_json::from_slice(&body)
+async fn handle(
+    State(service): State<ExchangeV5>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, Response> {
+    serde_json::from_slice(&body)
         .map_err(|_| crate::endpoint::INVALID)
-        .and_then(|v| service.handle(&v))
-    {
-        Ok(v) => Json(v).into_response(),
-        Err(e) => super::error::reject(e),
-    }
+        .and_then(|value| service.handle(&value))
+        .map(Json)
+        .map_err(super::error::reject)
 }

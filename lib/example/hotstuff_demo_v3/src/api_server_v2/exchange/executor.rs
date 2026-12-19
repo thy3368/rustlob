@@ -1,9 +1,11 @@
 use std::time::Duration;
 
 use example_veldra_api_gateway::Network;
-use example_veldra_api_gateway::application::{ExchangeExecutor, Output, VerifiedAction};
+use example_veldra_api_gateway::application::{
+    CancelResponse, CancelStatus, ExchangeCommand, ExchangeError, ExchangeExecutor, ExchangeResult,
+    OrderReference, OrderResponse, OrderStatus, VerifiedAction,
+};
 use futures_util::future::join_all;
-use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
@@ -14,7 +16,6 @@ use crate::CommandTransport;
 use crate::api_server_v2::committed_state::CommittedStateReader;
 use crate::api_server_v2::config::Settings;
 use crate::cluster::InProcessLeaderTransport;
-
 pub struct HotStuffExchangeExecutor {
     transport: InProcessLeaderTransport,
     reader: CommittedStateReader,
@@ -40,16 +41,15 @@ impl HotStuffExchangeExecutor {
             slots: Semaphore::new(16),
         }
     }
-    async fn submit(
+    async fn submit_orders(
         &self,
-        r: &VerifiedAction<'_>,
-        items: &[serde_json::Value],
-        kind: &str,
-    ) -> Output {
+        r: &VerifiedAction,
+        total: usize,
+    ) -> Result<ExchangeResult, ExchangeError> {
         let snapshot = self.reader.latest()?;
         let snapshot_ref = &snapshot;
-        let pending = items.iter().enumerate().map(|(i, v)| async move {
-            let cmd = command_mapper::map(r, i, v, &snapshot_ref.state)?;
+        let pending = (0..total).map(|i| async move {
+            let cmd = command_mapper::map(r, i, &snapshot_ref.state)?;
             let receipt = self
                 .transport
                 .submit_and_wait_commit(cmd)
@@ -61,33 +61,70 @@ impl HotStuffExchangeExecutor {
         let statuses = join_all(pending)
             .await
             .into_iter()
-            .map(|s| s.unwrap_or_else(|e| json!({"error":e})))
-            .collect::<Vec<_>>();
-        Ok(json!({"status":"ok","response":{"type":kind,"data":{"statuses":statuses}}}))
+            .map(|x| x.unwrap_or_else(|e| OrderStatus::Error(e.into())))
+            .collect();
+        Ok(ExchangeResult::Order(OrderResponse { statuses }))
+    }
+    async fn submit_cancels(
+        &self,
+        r: &VerifiedAction,
+        cancels: Vec<(usize, u64, OrderReference)>,
+    ) -> Result<ExchangeResult, ExchangeError> {
+        let pending = cancels.into_iter().map(|(i, asset, id)| async move {
+            let reference = match id {
+                OrderReference::Oid(id) => example_core_use_case::OrderId::Oid(id.0),
+                OrderReference::Cloid(cloid) => {
+                    example_core_use_case::OrderId::cloid(&cloid.to_string())
+                        .map_err(|_| "Invalid cloid")?
+                }
+            };
+            let _snapshot = self.reader.latest()?;
+            let cmd = command_mapper::map_cancel(r, i, asset, reference)?;
+            let receipt = self
+                .transport
+                .submit_and_wait_commit(cmd)
+                .await
+                .map_err(|_| "Consensus submission failed")?;
+            self.reader.visible(receipt.height).await?;
+            match receipt.result {
+                hotstuff_demo_v3::CommandResult::Cancel(Ok(_)) => Ok(CancelStatus::Success),
+                hotstuff_demo_v3::CommandResult::Cancel(Err(e)) => {
+                    Ok(CancelStatus::Error(e.to_string()))
+                }
+                _ => Err("Invalid cancel receipt"),
+            }
+        });
+        let statuses = join_all(pending)
+            .await
+            .into_iter()
+            .map(|x| x.unwrap_or_else(|e| CancelStatus::Error(e.into())))
+            .collect();
+        Ok(ExchangeResult::Cancel(CancelResponse { statuses }))
     }
 }
 impl ExchangeExecutor for HotStuffExchangeExecutor {
     fn network(&self) -> Network {
         self.network
     }
-    fn execute(&self, r: VerifiedAction<'_>) -> Output {
-        let (kind, items) = match r.action["type"].as_str() {
-            Some("order") if r.action["grouping"] == "na" && r.action["builder"].is_null() => {
-                ("order", &r.action["orders"])
-            }
-            Some("cancel" | "cancelByCloid") => ("cancel", &r.action["cancels"]),
-            _ => return Err("Unsupported consensus action or grouping"),
-        };
-        let items = items.as_array().ok_or("Invalid batch")?;
+    fn execute(&self, r: VerifiedAction) -> Result<ExchangeResult, ExchangeError> {
+        let action = r.action.clone();
+        let rt = Handle::try_current().map_err(|_| "Runtime unavailable")?;
         let _slot = self.slots.try_acquire().map_err(|_| "Consensus busy")?;
         self.nonces.authorize(&self.buyer, &r)?;
-        let rt = Handle::try_current().map_err(|_| "Runtime unavailable")?;
         tokio::task::block_in_place(|| {
-            rt.block_on(async {
-                timeout(self.timeout, self.submit(&r, items, kind))
-                    .await
-                    .map_err(|_| "Commit timeout, outcome unknown. Query status before retrying")?
-            })
+            rt.block_on(async{
+timeout(self.timeout,async{
+match action{
+ExchangeCommand::Order(a)=>{
+if a.grouping!=example_veldra_api_gateway::application::exchange::OrderGrouping::Na||a.builder.is_some(){return Err("Unsupported consensus action or grouping")}
+self.submit_orders(&r,a.orders.len()).await
+}
+ExchangeCommand::Cancel(a)=>self.submit_cancels(&r,a.cancels.into_iter().enumerate().map(|(i,x)|(i,x.asset.0,OrderReference::Oid(x.oid))).collect()).await,
+ExchangeCommand::CancelByCloid(a)=>self.submit_cancels(&r,a.cancels.into_iter().enumerate().map(|(i,x)|(i,x.asset.0,OrderReference::Cloid(x.cloid))).collect()).await,
+_=>Err("Unsupported consensus action or grouping")
+}
+}).await.map_err(|_|"Commit timeout, outcome unknown. Query status before retrying")?
+})
         })
     }
 }
