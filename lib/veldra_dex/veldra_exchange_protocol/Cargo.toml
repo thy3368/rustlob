@@ -1,0 +1,17 @@
+[package]
+name = "veldra_exchange_protocol"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+rmp = "0.8"
+sha3 = "0.10"
+k256 = "0.13"
+hex = "0.4"
+
+[lints]
+workspace = true
