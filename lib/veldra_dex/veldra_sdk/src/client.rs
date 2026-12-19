@@ -233,6 +233,8 @@ pub struct ExchangeClientBuilder {
     config: ClientConfig,
     signer: Option<Arc<dyn Signer>>,
     nonce: Option<Arc<dyn NonceProvider>>,
+    no_proxy: bool,
+    no_redirects: bool,
 }
 
 impl ExchangeClientBuilder {
@@ -256,6 +258,16 @@ impl ExchangeClientBuilder {
         self.config.timeout = value;
         self
     }
+    /// 禁用系统代理，默认沿用 reqwest 的代理设置。
+    pub fn no_proxy(mut self) -> Self {
+        self.no_proxy = true;
+        self
+    }
+    /// 禁止自动跟随 HTTP 重定向，默认沿用 reqwest 的重定向策略。
+    pub fn no_redirects(mut self) -> Self {
+        self.no_redirects = true;
+        self
+    }
     pub fn signer(mut self, value: impl Signer + 'static) -> Self {
         self.signer = Some(Arc::new(value));
         self
@@ -272,12 +284,16 @@ impl ExchangeClientBuilder {
         let signer = self
             .signer
             .ok_or_else(|| ExchangeClientError::Configuration("signer is required".into()))?;
-        let http = reqwest::Client::builder()
-            .timeout(self.config.timeout)
-            .build()?;
+        let mut http = reqwest::Client::builder().timeout(self.config.timeout);
+        if self.no_proxy {
+            http = http.no_proxy();
+        }
+        if self.no_redirects {
+            http = http.redirect(reqwest::redirect::Policy::none());
+        }
         Ok(ExchangeClient {
             config: self.config,
-            http,
+            http: http.build()?,
             signer,
             nonce: self
                 .nonce
