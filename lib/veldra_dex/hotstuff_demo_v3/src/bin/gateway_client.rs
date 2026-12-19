@@ -2,78 +2,69 @@
 use std::io::Write;
 use std::time::Duration;
 
-use example_veldra_api_gateway::Network;
-use example_veldra_api_gateway::application::now;
-use example_veldra_api_gateway::endpoint::exchange_v5::signing::{digest, recover};
-use k256::ecdsa::SigningKey;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+use veldra_sdk::{
+    AssetId, Cloid, ExchangeAction, ExchangeClient, FilledOrder, LimitOrder, LocalSigner, Network,
+    NonceProvider, OrderAction, OrderGrouping, OrderRequest, OrderStatus, OrderType, Price,
+    RequestOptions, SharedNonce, Signer, Size, TimeInForce,
+};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn signed_order(buy: bool, price: &str, size: &str, nonce: u64) -> Result<(Value, String)> {
-    for amount in [price, size] {
-        if Decimal::from_str_exact(amount)? <= Decimal::ZERO {
-            return Err("价格和数量必须大于零".into());
-        }
+fn parse_positive_decimal(value: &str) -> Result<()> {
+    if Decimal::from_str_exact(value)? <= Decimal::ZERO {
+        return Err("价格和数量必须大于零".into());
     }
-    let action = json!({"type":"order","orders":[{
- "a":10000,"b":buy,"p":price,"s":size,"r":false,"t":{"limit":{"tif":"Gtc"}},
- "c":format!("0x{nonce:032x}")
- }],"grouping":"na"});
-    // 对应网关默认公开测试账户，私钥为大端整数 1。
-    let mut bytes = [0u8; 32];
-    bytes[31] = 1;
-    let key = SigningKey::from_slice(&bytes)?;
-    let hash = digest(&action, Network::Testnet, None, nonce, None)?;
-    let (sig, id) = key.sign_prehash_recoverable(&hash)?;
-    let signature = json!({"r":format!("0x{:x}",sig.r().to_bytes()),"s":format!("0x{:x}",sig.s().to_bytes()),"v":u16::from(id.to_byte())+27});
-    let user = recover(hash, &signature)?;
-    Ok((
-        json!({"action":action,"nonce":nonce,"signature":signature}),
-        user,
-    ))
+    Ok(())
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    let (buy, price, size) = match args.as_slice() {
-        [] => (true, "100", "1"),
-        [side, p, s] if matches!(side.as_str(), "buy" | "sell") => {
-            (side == "buy", p.as_str(), s.as_str())
+fn build_order_action(buy: bool, price: &str, size: &str, cloid: Cloid) -> Result<ExchangeAction> {
+    parse_positive_decimal(price)?;
+    parse_positive_decimal(size)?;
+    Ok(ExchangeAction::Order(OrderAction {
+        orders: vec![OrderRequest {
+            asset: AssetId(10000),
+            is_buy: buy,
+            price: Price(price.to_owned()),
+            size: Size(size.to_owned()),
+            reduce_only: false,
+            order_type: OrderType::Limit(LimitOrder {
+                tif: TimeInForce::Gtc,
+            }),
+            cloid: Some(cloid),
+        }],
+        grouping: OrderGrouping::Na,
+        builder: None,
+    }))
+}
+
+fn cloid_from_nonce(nonce: u64) -> Cloid {
+    let mut bytes = [0_u8; 16];
+    bytes[8..].copy_from_slice(&nonce.to_be_bytes());
+    Cloid(bytes)
+}
+
+fn order_id(status: &OrderStatus) -> Result<u64> {
+    match status {
+        OrderStatus::Resting(order) => Ok(order.oid.0),
+        OrderStatus::Filled(order) => Ok(order.oid.0),
+        OrderStatus::Error(error) => {
+            let mut message = String::from("下单被拒绝：");
+            message.push_str(error);
+            Err(message.into())
         }
-        _ => return Err("用法 gateway_client [buy|sell 价格 数量]".into()),
-    };
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(20))
-        .build()?;
-    let nonce = now();
-    let (body, user) = signed_order(buy, price, size, nonce)?;
-    writeln!(
-        std::io::stdout(),
-        "BTC/USDT {} {size} @ {price}  cloid=0x{nonce:032x}",
-        if buy { "买入" } else { "卖出" }
-    )?;
-    let receipt: Value = client
-        .post("http://127.0.0.1:39006/exchange")
-        .json(&body)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    writeln!(std::io::stdout(), "交易回执 {receipt}")?;
-    let status = receipt
-        .pointer("/response/data/statuses/0")
-        .ok_or("网关拒绝请求")?;
-    let oid = status
-        .pointer("/resting/oid")
-        .or_else(|| status.pointer("/filled/oid"))
-        .and_then(Value::as_u64)
-        .ok_or("下单未成功，请查看回执")?;
+        OrderStatus::WaitingForTrigger | OrderStatus::WaitingForFill => {
+            Err("下单未成功，请查看回执".into())
+        }
+    }
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "serde_json::json! expands internal unwrap calls in generated code"
+)]
+async fn check_order_status(client: &reqwest::Client, oid: u64, user: &str) -> Result<Value> {
     let result: Value = client
         .post("http://127.0.0.1:39006/info")
         .json(&json!({"type":"orderStatus","user":user,"oid":oid}))
@@ -85,10 +76,192 @@ async fn main() -> Result<()> {
     if result.pointer("/order/order/oid").and_then(Value::as_u64) != Some(oid) {
         return Err("未查到已提交订单，请勿重复下单".into());
     }
+    Ok(result)
+}
+
+fn receipt_order_status(statuses: Vec<OrderStatus>) -> Result<OrderStatus> {
+    statuses
+        .into_iter()
+        .next()
+        .ok_or_else(|| "下单回执缺少订单状态".into())
+}
+
+fn filled_order(status: &OrderStatus) -> Option<&FilledOrder> {
+    match status {
+        OrderStatus::Filled(order) => Some(order),
+        _ => None,
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the tokio main macro expands an internal expect call"
+)]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let (buy, price, size) = match args.as_slice() {
+        [] => (true, "100", "1"),
+        [side, p, s] if matches!(side.as_str(), "buy" | "sell") => {
+            (side == "buy", p.as_str(), s.as_str())
+        }
+        _ => return Err("用法 gateway_client [buy|sell 价格 数量]".into()),
+    };
+
+    let signer = LocalSigner::from_hex(
+        "0x0000000000000000000000000000000000000000000000000000000000000001",
+    )?;
+    let user = signer.address();
+    let nonce = SharedNonce::default().next_nonce();
+    let cloid = cloid_from_nonce(nonce);
+    let action = build_order_action(buy, price, size, cloid)?;
+    let exchange = ExchangeClient::builder()
+        .base_url("http://127.0.0.1:39006")
+        .network(Network::Testnet)
+        .timeout(Duration::from_secs(20))
+        .no_proxy()
+        .no_redirects()
+        .signer(signer)
+        .build()?;
+
+    writeln!(
+        std::io::stdout(),
+        "BTC/USDT {} {size} @ {price}  cloid={cloid}",
+        if buy { "买入" } else { "卖出" }
+    )?;
+    let receipt = exchange
+        .execute(
+            action,
+            RequestOptions {
+                nonce: Some(nonce),
+                ..Default::default()
+            },
+        )
+        .await?;
+    writeln!(std::io::stdout(), "交易回执 {receipt:?}")?;
+    let order = match receipt {
+        veldra_sdk::ExchangeResult::Order(response) => receipt_order_status(response.statuses)?,
+        _ => return Err("网关返回了意外的交易回执".into()),
+    };
+    let oid = order_id(&order)?;
+    if let Some(order) = filled_order(&order) {
+        writeln!(
+            std::io::stdout(),
+            "成交数量 {}，成交均价 {}",
+            order.total_sz.0,
+            order.avg_px.0
+        )?;
+    }
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .build()?;
+    let result = check_order_status(&client, oid, &user).await?;
     let state = result
         .pointer("/order/status")
         .and_then(Value::as_str)
         .ok_or("缺少订单状态")?;
     writeln!(std::io::stdout(), "已确认 oid={oid} status={state}")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_CLOID: Cloid = Cloid([0x12; 16]);
+
+    #[test]
+    fn builds_buy_and_sell_orders_with_requested_fields() {
+        for buy in [true, false] {
+            let action = build_order_action(buy, "100", "1", TEST_CLOID).expect("valid order");
+            let ExchangeAction::Order(action) = action else {
+                panic!("expected order action");
+            };
+            let order = action.orders.first().expect("one order");
+            assert_eq!(order.asset, AssetId(10000));
+            assert_eq!(order.is_buy, buy);
+            assert_eq!(order.price.0, "100");
+            assert_eq!(order.size.0, "1");
+            assert_eq!(order.cloid, Some(TEST_CLOID));
+            assert!(matches!(
+                order.order_type,
+                OrderType::Limit(LimitOrder {
+                    tif: TimeInForce::Gtc
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_non_positive_price_and_size() {
+        assert!(build_order_action(true, "0", "1", TEST_CLOID).is_err());
+        assert!(build_order_action(true, "-1", "1", TEST_CLOID).is_err());
+        assert!(build_order_action(true, "1", "0", TEST_CLOID).is_err());
+        assert!(build_order_action(true, "1", "-1", TEST_CLOID).is_err());
+    }
+
+    #[test]
+    fn nonce_and_cloid_have_identical_bytes() {
+        let nonce = 123_u64;
+        let cloid = cloid_from_nonce(nonce);
+        assert_eq!(&cloid.0[..8], &[0; 8]);
+        assert_eq!(&cloid.0[8..], &nonce.to_be_bytes());
+    }
+
+    #[tokio::test]
+    async fn signed_request_uses_the_cloid_nonce() {
+        let nonce = 123_u64;
+        let cloid = cloid_from_nonce(nonce);
+        let signer = LocalSigner::from_hex(
+            "0x0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .expect("public test signer key is valid");
+        let client = ExchangeClient::builder()
+            .signer(signer)
+            .build()
+            .expect("client configuration is valid");
+        let request = client
+            .sign(
+                build_order_action(true, "100", "1", cloid).expect("valid order"),
+                RequestOptions {
+                    nonce: Some(nonce),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("order signs");
+        let action: Value =
+            serde_json::from_str(request.action.get()).expect("signed action is valid JSON");
+
+        assert_eq!(request.nonce.0, nonce);
+        assert_eq!(action["orders"][0]["c"], cloid.to_string());
+    }
+
+    #[test]
+    fn extracts_resting_and_filled_ids_and_reports_rejections() {
+        let resting = OrderStatus::Resting(veldra_sdk::RestingOrder {
+            oid: veldra_sdk::OrderId(42),
+            cloid: Some(TEST_CLOID),
+            total_sz: None,
+            avg_px: None,
+        });
+        let filled = OrderStatus::Filled(FilledOrder {
+            oid: veldra_sdk::OrderId(43),
+            cloid: Some(TEST_CLOID),
+            total_sz: Size("1".into()),
+            avg_px: Price("100".into()),
+        });
+        assert_eq!(order_id(&resting).expect("resting order"), 42);
+        assert_eq!(order_id(&filled).expect("filled order"), 43);
+        assert!(order_id(&OrderStatus::Error("rejected".into())).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_and_unexpected_receipts() {
+        assert!(receipt_order_status(vec![]).is_err());
+        assert!(matches!(order_id(&OrderStatus::WaitingForFill), Err(_)));
+    }
 }

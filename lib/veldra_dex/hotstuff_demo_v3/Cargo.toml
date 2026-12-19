@@ -17,7 +17,6 @@ example_outbound_adapter = { path = "../outbound_adapter" }
 example_veldra_api_gateway = { path = "../veldra_api_gateway" }
 futures-util = "0.3"
 hotstuff_rs = { path = "../../common/hotstuff_rs" }
-k256 = "0.13"
 lob_repo_v2 = { path = "../../common/lob_repo_v2" }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
@@ -26,6 +25,7 @@ serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
 rust_decimal = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 use_case_executor = { path = "../use_case_executor" }
+veldra_sdk = { path = "../veldra_sdk" }
 
 [lints]
 workspace = true
