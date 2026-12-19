@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use hotstuff_demo_v3::{CommittedReceipt, DEFAULT_ADDR, examples};
+use hotstuff_demo_v3::{CommittedExecution, DEFAULT_ADDR, examples};
 use rand_core::{OsRng, RngCore};
 
 #[tokio::main(flavor = "current_thread")]
@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let url = format!("http://{DEFAULT_ADDR}/commands");
     for cmd in examples(OsRng.next_u64())? {
-        let receipt: CommittedReceipt = client
+        let bytes = client
             .post(&url)
             .json(&cmd)
             .send()
@@ -24,13 +24,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             })?
             .error_for_status()?
-            .json()
+            .bytes()
             .await?;
-        if receipt.request_id != cmd.request_id {
-            return Err("返回的请求 ID 不匹配".into());
-        }
-        writeln!(std::io::stdout(), "{}", serde_json::to_string(&receipt)?)?;
-        if !receipt.result.is_ok() {
+        let receipt = CommittedExecution::from_bytes(&cmd.request_id, bytes.to_vec())
+            .map_err(|_| "回执或请求 ID 无效")?;
+        writeln!(std::io::stdout(), "{}", std::str::from_utf8(&bytes)?)?;
+        if !receipt
+            .result(&common_entity::Bump::new())
+            .map_err(|_| "回执解码失败")?
+            .is_ok()
+        {
             return Err("命令执行失败".into());
         }
     }

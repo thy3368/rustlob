@@ -4,7 +4,7 @@ use example_core_use_case::BalanceV2;
 use example_outbound_adapter::database::{
     State4BuildBlock, decode_build_block_state, encode_build_block_state,
 };
-use hotstuff_demo_v3::CommandResultRef;
+use hotstuff_demo_v3::{CommandResult, CommittedReceipt};
 use hotstuff_rs::app::{
     App, ProduceBlockRequest, ProduceBlockResponse, ValidateBlockRequest, ValidateBlockResponse,
 };
@@ -22,7 +22,7 @@ use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
 
 use crate::cluster::InProcessLeaderTransport;
 use crate::storage::Store;
-use crate::{Command, CommittedReceipt};
+use crate::{Command, CommittedExecution};
 const STATE: &[u8] = b"spot";
 fn receipt_key(id: &str) -> Vec<u8> {
     [b"receipt/".as_slice(), id.as_bytes()].concat()
@@ -56,7 +56,7 @@ pub fn start(
             };
             for cmd in payload.commands {
                 let bytes = snapshot.committed_app_state(&receipt_key(&cmd.request_id));
-                let receipt = decode_receipt(&cmd.request_id, bytes.as_deref());
+                let receipt = decode_receipt(&cmd.request_id, bytes);
                 transport.committed(&cmd.request_id, receipt);
             }
         })
@@ -150,23 +150,19 @@ fn execute(
         return Err("command result count mismatch".into());
     }
     let mut updates = AppStateUpdates::new();
-    for ((cmd, entry), outcome) in commands
-        .iter()
-        .zip(&entries)
-        .zip(&execution.command_results)
-    {
+    for ((cmd, entry), outcome) in commands.iter().zip(&entries).zip(execution.command_results) {
         let result = match (&cmd.command, outcome) {
             (
                 SpotBlockCommandV2::Place(input),
                 SpotBlockCommandExecutionV3::Place { command, result },
             ) if command.lsn() == entry.lsn() && command.payload() == input => {
-                CommandResultRef::Place(result)
+                CommandResult::Place(result)
             }
             (
                 SpotBlockCommandV2::Cancel(input),
                 SpotBlockCommandExecutionV3::Cancel { command, result },
             ) if command.lsn() == entry.lsn() && command.payload() == input => {
-                CommandResultRef::Cancel(result)
+                CommandResult::Cancel(result)
             }
             _ => return Err("command result mismatch".into()),
         };
@@ -279,19 +275,11 @@ fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T>
     Ok(value)
 }
 
-fn decode_receipt(id: &str, bytes: Option<&[u8]>) -> Result<CommittedReceipt, crate::SubmitError> {
-    use std::io::Write;
-    let read = || -> crate::Result<CommittedReceipt> {
-        let receipt: CommittedReceipt = decode(bytes.ok_or("missing committed receipt")?)?;
-        if receipt.request_id != id {
-            return Err("receipt request_id mismatch".into());
-        }
-        Ok(receipt)
-    };
-    read().map_err(|error| {
-        let _ = writeln!(std::io::stderr(), "已提交回执 {id:?} 解码失败 {error}");
-        crate::SubmitError::InvalidReceipt
-    })
+fn decode_receipt(
+    id: &str,
+    bytes: Option<Vec<u8>>,
+) -> Result<CommittedExecution, crate::SubmitError> {
+    CommittedExecution::from_bytes(id, bytes.ok_or(crate::SubmitError::InvalidReceipt)?)
 }
 
 #[cfg(test)]

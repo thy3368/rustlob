@@ -1,6 +1,6 @@
 use example_core_use_case::{BalanceV2, OrderSide, OrderTif, OrderType, PartyId};
 use example_outbound_adapter::database::decode_build_block_state;
-use hotstuff_demo_v3::{CommandResult, CommittedReceipt, examples};
+use hotstuff_demo_v3::{CommandResult, CommittedExecution, examples};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
     SpotBlockCommandExecutionV3, SpotBlockCommandV2, build_block_spot_v3,
 };
@@ -58,8 +58,8 @@ fn settled_receipts_and_projections() -> crate::Result<()> {
             else {
                 return Err("receipt".into());
             };
-            let receipt = serde_json::from_value::<CommandResult>(json!({"Place":result}))?;
-            let status = serde_json::to_value(receipt_mapper::status(receipt)?)?;
+            let changes = result.as_ref().map_err(|_| "place failed")?;
+            let status = serde_json::to_value(receipt_mapper::map_place(changes)?)?;
             if i == 2 {
                 assert_eq!(status[branch]["avgPx"], "100", "{status}");
                 assert_eq!(status[branch]["totalSz"], "1");
@@ -142,10 +142,13 @@ fn batch_preserves_order_and_cancel_indexes() -> crate::Result<()> {
                     })
                 })
                 .ok_or("missing cancel receipt")?;
-                let receipt: CommittedReceipt = serde_json::from_slice(&bytes)?;
+                let receipt =
+                    CommittedExecution::from_bytes(&request_id, bytes).map_err(|_| "receipt")?;
+                let arena = common_entity::Bump::new();
+                let result = receipt.result(&arena).map_err(|_| "invalid result")?;
                 assert_eq!(receipt.request_id, request_id);
-                assert!(matches!(receipt.result, CommandResult::Cancel(_)));
-                assert_eq!(receipt.result.is_ok(), index == 1);
+                assert!(matches!(result, CommandResult::Cancel(_)));
+                assert_eq!(result.is_ok(), index == 1);
             }
         }
 

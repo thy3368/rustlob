@@ -4,12 +4,12 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, oneshot};
 
 use super::NODES;
-use crate::{Command, CommandTransport, CommittedReceipt, SubmitError};
+use crate::{Command, CommandTransport, CommittedExecution, SubmitError};
 
 #[derive(Clone, Default)]
 pub struct InProcessLeaderTransport(Arc<Mutex<Routing>>);
 
-type CommitResult = Result<CommittedReceipt, SubmitError>;
+type CommitResult = Result<CommittedExecution, SubmitError>;
 
 #[derive(Default)]
 struct Routing {
@@ -79,7 +79,7 @@ impl CommandTransport for InProcessLeaderTransport {
     async fn submit_and_wait_commit(
         &self,
         command: Command,
-    ) -> Result<CommittedReceipt, SubmitError> {
+    ) -> Result<CommittedExecution, SubmitError> {
         self.enqueue(command)
             .await?
             .await
@@ -89,6 +89,10 @@ impl CommandTransport for InProcessLeaderTransport {
 
 #[cfg(test)]
 mod tests {
+    use common_entity::ExecutionErrorV4;
+    use example_outbound_adapter::database::CancelSpotOrderBuildBlockSourceError::OrderNotFound;
+    use hotstuff_demo_v3::{CommandResult, CommittedReceipt};
+
     use super::*;
 
     #[test]
@@ -114,24 +118,25 @@ mod tests {
             first.try_recv(),
             Err(oneshot::error::TryRecvError::Empty)
         ));
-        for _ in 0..4 {
+        let expected = CommandResult::Cancel(Err(ExecutionErrorV4::LoadState(OrderNotFound)));
+        for height in 8..12 {
+            let bytes = serde_json::to_vec(&CommittedReceipt {
+                request_id: "cancel-1".into(),
+                height,
+                result: &expected,
+            })?;
             transport.committed(
                 "cancel-1",
-                Ok(CommittedReceipt {
-                    request_id: "cancel-1".into(),
-                    height: 8,
-                    result: hotstuff_demo_v3::CommandResult::Cancel(Err(serde_json::Value::from(
-                        "rejected",
-                    ))),
-                }),
+                CommittedExecution::from_bytes("cancel-1", bytes),
             );
         }
+        let receipt = second.try_recv()?.map_err(|_| "invalid receipt")?;
+        assert_eq!(receipt.request_id, "cancel-1");
+        assert_eq!(receipt.height, 8);
+        let arena = common_entity::Bump::new();
         assert_eq!(
-            second
-                .try_recv()?
-                .map_err(|_| "invalid receipt")?
-                .request_id,
-            "cancel-1"
+            receipt.result(&arena).map_err(|_| "cancel result")?,
+            expected
         );
         assert!(matches!(
             first.try_recv(),

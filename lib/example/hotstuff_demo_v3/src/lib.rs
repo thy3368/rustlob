@@ -1,3 +1,5 @@
+mod receipt;
+
 use example_core_use_case::entity::account::coin::Coin;
 use example_core_use_case::entity::account::symbol::Symbol;
 use example_core_use_case::entity::common::identifiers::OrderId;
@@ -5,6 +7,7 @@ use example_core_use_case::{
     CancelSpotOrderFsmV3Cmd, OrderGroupRelation, OrderSide, OrderTif, OrderType,
     PlaceSpotOrderPipelineV2Cmd,
 };
+pub use receipt::{CommittedExecution, SubmitError};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use use_case_executor::trading::spot::v3::build_spot_block_executor_v3::{
@@ -18,30 +21,23 @@ pub struct Command {
     pub request_id: String,
     pub command: SpotBlockCommandV2,
 }
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
-pub struct CommittedReceipt<R = CommandResult> {
+pub struct CommittedReceipt<R> {
     pub request_id: String,
     pub height: u64,
     pub result: R,
 }
 
-#[derive(Debug, Serialize)]
-pub enum CommandResultRef<'r, 'a> {
-    Place(&'r PlaceSpotBlockExecutionResult<'a>),
-    Cancel(&'r CancelSpotBlockExecutionResult<'a>),
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub enum CommandResult<'a> {
+    Place(PlaceSpotBlockExecutionResult<'a>),
+    Cancel(CancelSpotBlockExecutionResult<'a>),
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-pub enum CommandResult {
-    Place(Result<serde_json::Value, serde_json::Value>),
-    Cancel(Result<serde_json::Value, serde_json::Value>),
-}
-
-impl CommandResult {
+impl CommandResult<'_> {
     pub fn is_ok(&self) -> bool {
-        match self {
-            Self::Place(result) | Self::Cancel(result) => result.is_ok(),
-        }
+        matches!(self, Self::Place(Ok(_)) | Self::Cancel(Ok(_)))
     }
 }
 
@@ -63,13 +59,14 @@ pub fn examples(order_id: u64) -> Result<[Command; 2], Box<dyn std::error::Error
     let cancel_command = CancelSpotOrderFsmV3Cmd {
         order_id: OrderId::Cloid(cloid),
     };
+    let suffix = order_id.to_string();
     Ok([
         Command {
-            request_id: format!("place-{order_id}"),
+            request_id: ["place-", &suffix].concat(),
             command: SpotBlockCommandV2::Place(place_command),
         },
         Command {
-            request_id: format!("cancel-{order_id}"),
+            request_id: ["cancel-", &suffix].concat(),
             command: SpotBlockCommandV2::Cancel(cancel_command),
         },
     ])

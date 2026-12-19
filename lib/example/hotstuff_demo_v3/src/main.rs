@@ -14,7 +14,7 @@ use std::io::Write;
 use std::time::Duration;
 
 use command_transport::{CommandTransport, SubmitError};
-use hotstuff_demo_v3::{Command, CommittedReceipt, DEFAULT_ADDR};
+use hotstuff_demo_v3::{Command, CommittedExecution, DEFAULT_ADDR};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

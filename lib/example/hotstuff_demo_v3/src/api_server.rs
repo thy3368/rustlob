@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 
-use crate::{Command, CommandTransport, CommittedReceipt, SubmitError};
+use crate::{Command, CommandTransport, SubmitError};
 
 pub fn router<T: CommandTransport>(transport: T, limit: Duration) -> Router {
     Router::new()
@@ -16,9 +16,12 @@ pub fn router<T: CommandTransport>(transport: T, limit: Duration) -> Router {
 async fn submit<T: CommandTransport>(
     State((transport, limit)): State<(T, Duration)>,
     Json(command): Json<Command>,
-) -> Result<Json<CommittedReceipt>, (StatusCode, &'static str)> {
+) -> Result<impl axum::response::IntoResponse, (StatusCode, &'static str)> {
     match tokio::time::timeout(limit, transport.submit_and_wait_commit(command)).await {
-        Ok(Ok(receipt)) => Ok(Json(receipt)),
+        Ok(Ok(receipt)) => Ok((
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            receipt.into_bytes(),
+        )),
         Ok(Err(SubmitError::InvalidId)) => Err((StatusCode::BAD_REQUEST, "request_id 不能为空")),
         Ok(Err(SubmitError::Duplicate)) => Err((StatusCode::CONFLICT, "request_id 已使用")),
         Ok(Err(SubmitError::InvalidReceipt)) => {

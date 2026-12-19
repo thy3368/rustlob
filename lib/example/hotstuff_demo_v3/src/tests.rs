@@ -4,7 +4,12 @@ use reqwest::{Client, StatusCode};
 use tokio::time::{sleep, timeout};
 
 use crate::cluster::{self, InProcessLeaderTransport};
-use crate::{CommittedReceipt, api_server, network};
+use crate::{CommittedExecution, api_server, network};
+
+async fn read_receipt(id: &str, response: reqwest::Response) -> crate::Result<CommittedExecution> {
+    let bytes = response.error_for_status()?.bytes().await?;
+    CommittedExecution::from_bytes(id, bytes.to_vec()).map_err(|_| "invalid receipt".into())
+}
 
 async fn server(
     transport: InProcessLeaderTransport,
@@ -52,24 +57,17 @@ async fn http_waits_for_commit_and_matches_concurrent_results() -> crate::Result
 
     let nodes = tokio::task::block_in_place(|| cluster::start(network::StubNetwork, transport))?;
     assert_eq!(nodes.len(), 4);
-    let bad = rejected
-        .await??
-        .error_for_status()?
-        .json::<CommittedReceipt>()
-        .await?;
-    let good = accepted
-        .await??
-        .error_for_status()?
-        .json::<CommittedReceipt>()
-        .await?;
+    let bad = read_receipt(&cancel.request_id, rejected.await??).await?;
+    let good = read_receipt(&place.request_id, accepted.await??).await?;
+    let arena = common_entity::Bump::new();
     assert_eq!(bad.request_id, cancel.request_id);
-    assert!(!bad.result.is_ok());
+    assert!(!bad.result(&arena).map_err(|_| "result")?.is_ok());
     assert_eq!(good.request_id, place.request_id);
-    assert!(good.result.is_ok());
+    assert!(good.result(&arena).map_err(|_| "result")?.is_ok());
     assert_eq!(good.height, bad.height);
 
     assert_eq!(
-        serde_json::to_value(&bad.result)?
+        serde_json::to_value(bad.result(&arena).map_err(|_| "result")?)?
             .pointer("/Cancel/Err/LoadState")
             .and_then(serde_json::Value::as_str),
         Some("OrderNotFound")
@@ -81,16 +79,17 @@ async fn http_waits_for_commit_and_matches_concurrent_results() -> crate::Result
     )?;
     let mut retry = cancel;
     retry.request_id = "cancel-2".into();
-    let cancelled = http
+    let response = http
         .post(&url)
         .json(&retry)
         .send()
         .await?
-        .error_for_status()?
-        .json::<CommittedReceipt>()
-        .await?;
+        .error_for_status()?;
+    let cancelled = read_receipt(&retry.request_id, response).await?;
     assert_eq!(cancelled.request_id, retry.request_id);
-    assert!(cancelled.result.is_ok() && cancelled.height > good.height);
+    assert!(
+        cancelled.result(&arena).map_err(|_| "result")?.is_ok() && cancelled.height > good.height
+    );
     crate::validators::tests::compare_direct(Some(parent), &[retry], &[&cancelled])?;
     assert_eq!(
         http.post(&url).json(&place).send().await?.status(),
@@ -114,7 +113,8 @@ async fn http_waits_for_commit_and_matches_concurrent_results() -> crate::Result
             })
             .await?;
             assert_eq!(
-                &serde_json::from_slice::<CommittedReceipt>(&bytes)?,
+                &CommittedExecution::from_bytes(&receipt.request_id, bytes)
+                    .map_err(|_| "receipt")?,
                 receipt
             );
         }

@@ -7,6 +7,7 @@ use example_veldra_api_gateway::application::{
     SigningContext,
 };
 use futures_util::future::join_all;
+use hotstuff_demo_v3::CommandResult;
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
@@ -16,7 +17,7 @@ use super::{command_mapper, receipt_mapper};
 use crate::api_server_v2::committed_state::CommittedStateReader;
 use crate::api_server_v2::config::Settings;
 use crate::cluster::InProcessLeaderTransport;
-use crate::{Command, CommandTransport, CommittedReceipt};
+use crate::{Command, CommandTransport, CommittedExecution};
 pub struct HotStuffExchangeExecutor {
     transport: InProcessLeaderTransport,
     reader: CommittedStateReader,
@@ -72,7 +73,7 @@ impl HotStuffExchangeExecutor {
     async fn submit_and_wait_visible(
         &self,
         cmd: Command,
-    ) -> Result<CommittedReceipt, ExchangeError> {
+    ) -> Result<CommittedExecution, ExchangeError> {
         let receipt = self
             .transport
             .submit_and_wait_commit(cmd)
@@ -92,7 +93,17 @@ impl HotStuffExchangeExecutor {
         let pending = orders.iter().enumerate().map(|(i, order)| async move {
             let cmd = command_mapper::map(order, signer, nonce, i, &snapshot_ref.state)?;
             let receipt = self.submit_and_wait_visible(cmd).await?;
-            receipt_mapper::status(receipt.result)
+            let arena = common_entity::Bump::new();
+            let result = receipt
+                .result(&arena)
+                .map_err(|_| "Invalid place receipt")?;
+            match result {
+                CommandResult::Place(Ok(changes)) => receipt_mapper::map_place(&changes),
+                CommandResult::Place(Err(error)) => {
+                    Ok(OrderStatus::Error(receipt_mapper::error_text(&error)?))
+                }
+                CommandResult::Cancel(_) => Err("Invalid place receipt"),
+            }
         });
         let statuses = join_all(pending)
             .await
@@ -121,10 +132,14 @@ impl HotStuffExchangeExecutor {
                 let _snapshot = self.reader.latest()?;
                 let cmd = command_mapper::map_cancel(signer, nonce, i, asset, reference)?;
                 let receipt = self.submit_and_wait_visible(cmd).await?;
-                match receipt.result {
-                    hotstuff_demo_v3::CommandResult::Cancel(Ok(_)) => Ok(CancelStatus::Success),
-                    hotstuff_demo_v3::CommandResult::Cancel(Err(e)) => {
-                        Ok(CancelStatus::Error(e.to_string()))
+                let arena = common_entity::Bump::new();
+                let result = receipt
+                    .result(&arena)
+                    .map_err(|_| "Invalid cancel receipt")?;
+                match result {
+                    CommandResult::Cancel(Ok(changes)) => receipt_mapper::map_cancel(&changes),
+                    CommandResult::Cancel(Err(e)) => {
+                        Ok(CancelStatus::Error(receipt_mapper::error_text(&e)?))
                     }
                     _ => Err("Invalid cancel receipt"),
                 }

@@ -12,7 +12,7 @@ mod storage;
 mod validators;
 
 use command_transport::{CommandTransport, SubmitError};
-use hotstuff_demo_v3::{Command, CommittedReceipt};
+use hotstuff_demo_v3::{Command, CommittedExecution};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 use api_server_v2::{HotStuffBackend, Settings};

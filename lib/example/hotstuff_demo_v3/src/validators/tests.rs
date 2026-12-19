@@ -97,18 +97,22 @@ fn all_place_branches_preserve_stages_and_state_root() -> crate::Result<()> {
             let bytes = updates
                 .get_insert(&receipt_key(&cmd.request_id))
                 .ok_or("missing receipt")?;
-            let receipt: CommittedReceipt = decode(bytes)?;
-            assert_eq!(receipt.request_id, cmd.request_id);
-            assert_eq!(
-                to_value(&receipt.result)?,
-                to_value(std::collections::BTreeMap::from([("Place", result)]))?
-            );
+            // execute 已释放原 arena。恢复后连回执缓冲区也可以立即释放。
+            let receiver = common_entity::Bump::new();
+            let restored = decode_receipt(&cmd.request_id, Some(bytes.clone()))
+                .map_err(|_| "receipt")?
+                .result(&receiver)
+                .map_err(|_| "place changes")?;
+            let CommandResult::Place(actual) = &restored else {
+                return Err("wrong command".into());
+            };
+            assert_eq!(actual, result);
             let expected = if cmd.request_id == "place-3" {
                 branch
             } else {
                 "Resting"
             };
-            let data = to_value(receipt.result)?;
+            let data = to_value(restored)?;
             let changes = field(&data, "/Place/Ok")?.get(expected).ok_or(expected)?;
             assert!(
                 changes.is_object(),
@@ -183,11 +187,11 @@ fn cancel_snapshots_and_event_bytes() -> crate::Result<()> {
     Ok(())
 }
 
-// 使用与 HTTP 客户端相同的命令，独立执行并直接序列化原始 Result。
+// 使用与 HTTP 客户端相同的命令，独立执行并比较原生 Result。
 pub(crate) fn compare_direct(
     parent: Option<State4BuildBlock>,
     commands: &[Command],
-    receipts: &[&CommittedReceipt],
+    receipts: &[&CommittedExecution],
 ) -> crate::Result<State4BuildBlock> {
     let mut state = match parent {
         Some(state) => state,
@@ -198,15 +202,17 @@ pub(crate) fn compare_direct(
     let direct = build_block_spot_v3(&arena, &entries(height, commands)?, &mut state)?;
     assert_eq!(direct.command_results.len(), receipts.len());
     for (outcome, receipt) in direct.command_results.iter().zip(receipts) {
-        let expected = match outcome {
-            SpotBlockCommandExecutionV3::Place { result, .. } => {
-                to_value(std::collections::BTreeMap::from([("Place", result)]))?
+        let receiver = common_entity::Bump::new();
+        let restored = receipt.result(&receiver).map_err(|_| "invalid receipt")?;
+        match (outcome, restored) {
+            (SpotBlockCommandExecutionV3::Place { result, .. }, CommandResult::Place(actual)) => {
+                assert_eq!(&actual, result)
             }
-            SpotBlockCommandExecutionV3::Cancel { result, .. } => {
-                to_value(std::collections::BTreeMap::from([("Cancel", result)]))?
+            (SpotBlockCommandExecutionV3::Cancel { result, .. }, CommandResult::Cancel(actual)) => {
+                assert_eq!(&actual, result)
             }
+            _ => return Err("wrong command".into()),
         };
-        assert_eq!(to_value(&receipt.result)?, expected);
     }
     Ok(state)
 }
@@ -219,7 +225,7 @@ fn invalid_committed_receipts_fail_immediately() {
         Some(br#"{"request_id":"other","height":3,"result":{"Cancel":{"Ok":{}}}}"#.as_slice()),
     ] {
         assert!(matches!(
-            decode_receipt("id", bytes),
+            decode_receipt("id", bytes.map(<[u8]>::to_vec)),
             Err(crate::SubmitError::InvalidReceipt)
         ));
     }
@@ -231,7 +237,7 @@ fn structured_execution_errors() -> crate::Result<()> {
     type Failure = Error<common_entity::EntityError, &'static str, &'static str>;
     let errors = [
         (
-            Failure::Business(common_entity::EntityError::Static("rejected")),
+            Failure::Business(common_entity::EntityError::Static("rejected".into())),
             decode::<Value>(br#"{"Business":{"Static":"rejected"}}"#)?,
         ),
         (
@@ -255,31 +261,85 @@ fn structured_execution_errors() -> crate::Result<()> {
 
 #[test]
 fn owned_receipt_preserves_exact_values() -> crate::Result<()> {
-    let cloid = common_entity::Cloid::from_bytes(u128::MAX.to_be_bytes());
-    let decimal = rust_decimal::Decimal::new(1234567890123456789, 18);
-    let receipt = CommittedReceipt {
-        request_id: "exact".into(),
-        height: 7,
-        result: hotstuff_demo_v3::CommandResult::Place(Ok(Value::Object(
-            [
-                ("number".into(), to_value(u128::MAX)?),
-                ("cloid".into(), to_value(cloid)?),
-                ("price".into(), to_value(decimal)?),
-            ]
-            .into_iter()
-            .collect(),
-        ))),
+    let [mut cmd, _] = examples(u64::MAX)?;
+    let SpotBlockCommandV2::Place(order) = &mut cmd.command else {
+        return Err("place".into());
     };
-    let decoded: CommittedReceipt = decode(&serde_json::to_vec(&receipt)?)?;
-    let result = to_value(decoded.result)?;
-    let payload = field(&result, "/Place/Ok")?;
-    assert_eq!(
-        field(payload, "/number")?
-            .as_number()
-            .and_then(serde_json::Number::as_u128),
-        Some(u128::MAX)
-    );
-    assert_eq!(field(payload, "/cloid")?, cloid.to_string().as_str());
-    assert_eq!(field(payload, "/price")?, "1.234567890123456789");
+    let cloid = common_entity::Cloid::from_bytes(u128::MAX.to_be_bytes());
+    // 保留 18 位小数表示，同时确保冻结金额可用 USDT 最小单位表示。
+    let price = rust_decimal::Decimal::new(1_230_000_000_000_000_000, 18);
+    order.cloid = Some(cloid);
+    order.price = price;
+    let (_, updates) = execute(&initial_state()?, 7, std::slice::from_ref(&cmd))?;
+    let bytes = updates
+        .ok_or("no updates")?
+        .get_insert(&receipt_key(&cmd.request_id))
+        .cloned()
+        .ok_or("missing receipt")?;
+    let arena = common_entity::Bump::new();
+    let result = CommittedExecution::from_bytes(&cmd.request_id, bytes)
+        .map_err(|_| "receipt")?
+        .result(&arena)
+        .map_err(|_| "decode")?;
+    use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::PlaceSpotOrderPipelineV2Changes as Place;
+    let CommandResult::Place(Ok(Place::Resting { created_order, .. })) = &result else {
+        return Err("expected resting order".into());
+    };
+    let order = created_order.after().order_base();
+    assert_eq!(order.order_id, u64::MAX);
+    assert_eq!(order.cloid, Some(cloid));
+    assert_eq!(order.limit_px.serialize(), price.serialize());
+    Ok(())
+}
+
+#[test]
+fn business_errors_survive_receipt_and_sender_drop() -> crate::Result<()> {
+    use common_entity::{EntityError, ExecutionErrorV4};
+    use example_core_use_case::pipe::line::place_spot_order_pipeline_v2::PlaceSpotOrderPipelineV2Error;
+    let expected = CommandResult::Place(Err(ExecutionErrorV4::Business(
+        PlaceSpotOrderPipelineV2Error::Freeze(EntityError::Static("insufficient balance".into())),
+    )));
+    let arena = common_entity::Bump::new();
+    let bytes = serde_json::to_vec(&CommittedReceipt {
+        request_id: "rejected".into(),
+        height: 19,
+        result: &expected,
+    })?;
+    let restored = CommittedExecution::from_bytes("rejected", bytes)
+        .map_err(|_| "receipt")?
+        .result(&arena)
+        .map_err(|_| "business error")?;
+    assert_eq!(restored, expected);
+    Ok(())
+}
+
+#[test]
+fn cancel_round_trip_and_corrupt_event() -> crate::Result<()> {
+    let commands = examples(7)?;
+    let (_, updates) = execute(&initial_state()?, 5, &commands)?;
+    let updates = updates.ok_or("updates")?;
+    let bytes = updates
+        .get_insert(&receipt_key("cancel-7"))
+        .ok_or("receipt")?;
+    let arena = common_entity::Bump::new();
+    let result = CommittedExecution::from_bytes("cancel-7", bytes.clone())
+        .map_err(|_| "receipt")?
+        .result(&arena)
+        .map_err(|_| "cancel")?;
+    let CommandResult::Cancel(Ok(changes)) = &result else {
+        return Err("cancel failed".into());
+    };
+    assert!(changes.balance.is_some());
+    let mut wire: Value = decode(bytes)?;
+    assert_eq!(&to_value(&result)?, field(&wire, "/result")?);
+    *wire
+        .pointer_mut("/result/Cancel/Ok/order/events/0/encoded")
+        .ok_or("event")? = to_value([1, 2])?;
+    let corrupt = CommittedExecution::from_bytes("cancel-7", serde_json::to_vec(&wire)?)
+        .map_err(|_| "envelope")?;
+    assert!(matches!(
+        corrupt.result(&arena),
+        Err(crate::SubmitError::InvalidReceipt)
+    ));
     Ok(())
 }
