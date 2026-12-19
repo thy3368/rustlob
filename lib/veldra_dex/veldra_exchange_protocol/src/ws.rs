@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use crate::{BookLevel, Candle, L2BookResponse, RecentTrade};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum WsSubscription {
@@ -132,14 +134,14 @@ pub enum WsPostRequest {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WsEvent {
-    AllMids(Value),
-    L2Book(Value),
-    L2Snapshot(Value),
-    L2Increment(Value),
+    AllMids(WsAllMids),
+    L2Book(L2BookResponse),
+    L2Snapshot(L2BookResponse),
+    L2Increment(WsBookDelta),
     L2CompressedIncrement(Value),
-    Trades(Value),
-    Bbo(Value),
-    Candle(Value),
+    Trades(Vec<RecentTrade>),
+    Bbo(WsBbo),
+    Candle(Vec<Candle>),
     ActiveAssetCtx(Value),
     ActiveAssetData(Value),
     FastAssetCtxs(Value),
@@ -169,6 +171,39 @@ pub enum WsEvent {
     },
 }
 
+/// `l2` 频道增量格式。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WsBookDelta {
+    #[serde(rename = "c")]
+    pub coin: String,
+    #[serde(rename = "t")]
+    pub time: u64,
+    #[serde(rename = "l")]
+    pub levels: [Vec<WsLevelUpdate>; 2],
+    #[serde(rename = "r")]
+    pub removed: [Vec<usize>; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WsAllMids {
+    pub mids: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WsLevelUpdate {
+    #[serde(rename = "p")]
+    pub px: String,
+    #[serde(rename = "s")]
+    pub sz: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct WsBbo {
+    pub coin: String,
+    pub time: u64,
+    pub bbo: [Option<BookLevel>; 2],
+}
+
 impl WsEvent {
     pub fn from_wire(value: Value) -> Result<Self, serde_json::Error> {
         #[derive(Deserialize)]
@@ -180,17 +215,24 @@ impl WsEvent {
         let raw = value.clone();
         let Envelope { channel, data } = serde_json::from_value(value)?;
         Ok(match channel.as_str() {
-            "allMids" => Self::AllMids(data),
-            "l2Book" => Self::L2Book(data),
+            "allMids" => Self::AllMids(serde_json::from_value(data)?),
+            "l2Book" => Self::L2Book(serde_json::from_value(data)?),
             "l2" => match (data.get("s"), data.get("c"), data.get("u")) {
-                (Some(snapshot), None, None) => Self::L2Snapshot(snapshot.clone()),
+                (Some(snapshot), None, None) => {
+                    Self::L2Snapshot(serde_json::from_value(snapshot.clone())?)
+                }
                 (None, Some(compressed), None) => Self::L2CompressedIncrement(compressed.clone()),
-                (None, None, Some(diff)) => Self::L2Increment(diff.clone()),
+                (None, None, Some(diff)) => {
+                    Self::L2Increment(serde_json::from_value(diff.clone())?)
+                }
                 _ => Self::Unknown { channel, data, raw },
             },
-            "trades" => Self::Trades(data),
-            "bbo" => Self::Bbo(data),
-            "candle" => Self::Candle(data),
+            "trades" => Self::Trades(serde_json::from_value(data)?),
+            "bbo" => Self::Bbo(serde_json::from_value(data)?),
+            "candle" => Self::Candle(match data {
+                Value::Array(_) => serde_json::from_value(data)?,
+                value => vec![serde_json::from_value(value)?],
+            }),
             "activeAssetCtx" | "activeSpotAssetCtx" => Self::ActiveAssetCtx(data),
             "activeAssetData" => Self::ActiveAssetData(data),
             "fastAssetCtxs" => Self::FastAssetCtxs(data),

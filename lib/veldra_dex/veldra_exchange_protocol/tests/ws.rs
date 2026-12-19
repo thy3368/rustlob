@@ -22,12 +22,12 @@ fn fixture_subscriptions_round_trip() {
 #[test]
 fn events_discriminate_l2_forms_and_preserve_unknown_frames() {
     let snapshot = WsEvent::from_wire(serde_json::json!({
-        "channel":"l2","data":{"s":{"coin":"BTC"}}
+        "channel":"l2","data":{"s":{"coin":"BTC","time":0,"levels":[[],[]]}}
     }))
     .unwrap();
     assert!(matches!(snapshot, WsEvent::L2Snapshot(_)));
     let plain = WsEvent::from_wire(serde_json::json!({
-        "channel":"l2","data":{"u":{"c":"BTC"}}
+        "channel":"l2","data":{"u":{"c":"BTC","t":0,"l":[[],[]],"r":[[],[]]}}
     }))
     .unwrap();
     assert!(matches!(plain, WsEvent::L2Increment(_)));
@@ -65,12 +65,27 @@ fn events_discriminate_l2_forms_and_preserve_unknown_frames() {
 #[test]
 fn every_known_channel_maps_to_its_event_variant() {
     let null = serde_json::Value::Null;
+    let empty_book = veldra_exchange_protocol::L2BookResponse {
+        coin: "".into(),
+        time: veldra_exchange_protocol::TimestampMs(0),
+        levels: [Vec::new(), Vec::new()],
+    };
+    let empty_bbo = veldra_exchange_protocol::WsBbo {
+        coin: "".into(),
+        time: 0,
+        bbo: [None, None],
+    };
     let cases = [
-        ("allMids", WsEvent::AllMids(null.clone())),
-        ("l2Book", WsEvent::L2Book(null.clone())),
-        ("trades", WsEvent::Trades(null.clone())),
-        ("bbo", WsEvent::Bbo(null.clone())),
-        ("candle", WsEvent::Candle(null.clone())),
+        (
+            "allMids",
+            WsEvent::AllMids(veldra_exchange_protocol::WsAllMids {
+                mids: Default::default(),
+            }),
+        ),
+        ("l2Book", WsEvent::L2Book(empty_book.clone())),
+        ("trades", WsEvent::Trades(Vec::new())),
+        ("bbo", WsEvent::Bbo(empty_bbo)),
+        ("candle", WsEvent::Candle(Vec::new())),
         ("activeAssetCtx", WsEvent::ActiveAssetCtx(null.clone())),
         ("activeAssetData", WsEvent::ActiveAssetData(null.clone())),
         ("fastAssetCtxs", WsEvent::FastAssetCtxs(null.clone())),
@@ -111,9 +126,16 @@ fn every_known_channel_maps_to_its_event_variant() {
         ("userTwapHistory", WsEvent::UserTwapHistory(null.clone())),
     ];
     for (channel, expected) in cases {
+        let data = match channel {
+            "allMids" => serde_json::json!({"mids":{}}),
+            "l2Book" => serde_json::json!({"coin":"BTC","time":0,"levels":[[],[]]}),
+            "trades" | "candle" => serde_json::json!([]),
+            "bbo" => serde_json::json!({"coin":"BTC","time":0,"bbo":[null,null]}),
+            _ => null.clone(),
+        };
         let actual = WsEvent::from_wire(serde_json::json!({
             "channel":channel,
-            "data":null
+            "data":data
         }))
         .unwrap();
         assert_eq!(
@@ -125,12 +147,17 @@ fn every_known_channel_maps_to_its_event_variant() {
     }
     for (data, expected) in [
         (
-            serde_json::json!({"s":{"coin":"BTC"}}),
-            WsEvent::L2Snapshot(null.clone()),
+            serde_json::json!({"s":{"coin":"BTC","time":0,"levels":[[],[]]}}),
+            WsEvent::L2Snapshot(empty_book),
         ),
         (
-            serde_json::json!({"u":{"coin":"BTC"}}),
-            WsEvent::L2Increment(null.clone()),
+            serde_json::json!({"u":{"c":"BTC","t":0,"l":[[],[]],"r":[[],[]]}}),
+            WsEvent::L2Increment(veldra_exchange_protocol::WsBookDelta {
+                coin: "".into(),
+                time: 0,
+                levels: [Vec::new(), Vec::new()],
+                removed: [Vec::new(), Vec::new()],
+            }),
         ),
         (
             serde_json::json!({"c":"encoded"}),
@@ -147,7 +174,7 @@ fn every_known_channel_maps_to_its_event_variant() {
     }
     for (channel, expected) in [
         ("userEvents", WsEvent::User(null.clone())),
-        ("activeSpotAssetCtx", WsEvent::ActiveAssetCtx(null.clone())),
+        ("activeSpotAssetCtx", WsEvent::ActiveAssetCtx(null)),
     ] {
         let actual =
             WsEvent::from_wire(serde_json::json!({"channel":channel,"data":null})).unwrap();

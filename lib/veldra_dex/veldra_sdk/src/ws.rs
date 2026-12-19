@@ -59,7 +59,49 @@ enum Command {
 struct PendingControl {
     method: &'static str,
     subscription: Option<Value>,
-    reply: oneshot::Sender<Result<(), WsClientError>>,
+    reply: Option<oneshot::Sender<Result<(), WsClientError>>>,
+}
+
+async fn send_control<S>(
+    sink: &mut S,
+    pending: &PendingControl,
+) -> Result<(), tokio_tungstenite::tungstenite::Error>
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    let message = match (pending.method, pending.subscription.as_ref()) {
+        ("subscribe" | "unsubscribe", Some(subscription)) => {
+            json!({"method":pending.method,"subscription":subscription})
+        }
+        _ => json!({"method":"ping"}),
+    };
+    sink.send(Message::Text(message.to_string().into())).await
+}
+
+async fn send_queued_control<S>(sink: &mut S, controls: &VecDeque<PendingControl>) -> bool
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    match controls.front() {
+        Some(next) => send_control(sink, next).await.is_ok(),
+        None => true,
+    }
+}
+
+async fn finish_control<S>(
+    sink: &mut S,
+    controls: &mut VecDeque<PendingControl>,
+    result: Result<(), WsClientError>,
+) -> bool
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    if let Some(pending) = controls.pop_front() {
+        if let Some(reply) = pending.reply {
+            let _ = reply.send(result);
+        }
+    }
+    send_queued_control(sink, controls).await
 }
 
 #[derive(Clone)]
@@ -259,9 +301,9 @@ async fn run<S>(
         tokio::select! {
             command=commands.recv()=>match command {
                 Some(Command::Control{method,subscription,reply})=>{
-                    let msg=match (method,subscription.clone()){("subscribe",Some(v))=>json!({"method":method,"subscription":v}),("unsubscribe",Some(v))=>json!({"method":method,"subscription":v}),_=>json!({"method":"ping"})};
-                    if sink.send(Message::Text(msg.to_string().into())).await.is_err(){let _=reply.send(Err(WsClientError::Closed));break}
-                    controls.push_back(PendingControl{method,subscription,reply});
+                    let pending=PendingControl{method,subscription,reply:Some(reply)};
+                    if controls.is_empty() && send_control(&mut sink,&pending).await.is_err(){if let Some(reply)=pending.reply{let _=reply.send(Err(WsClientError::Closed));} break}
+                    controls.push_back(pending);
                 },
                 Some(Command::Post{id,request,reply})=>{
                     let msg=json!({"method":"post","id":id,"request":request});
@@ -277,12 +319,12 @@ async fn run<S>(
                     let Ok(value)=parsed else { if events.try_send(Err(WsClientError::Protocol("invalid JSON frame".into()))).is_err(){break} continue };
                     let channel=value["channel"].as_str().unwrap_or_default();
                     if channel=="subscriptionResponse" {
-                        if let Some(pos)=controls.iter().position(|p| value["data"]["method"]==p.method && p.subscription.as_ref().is_none_or(|s|s==&value["data"]["subscription"])) {
-                            if let Some(p)=controls.remove(pos){let _=p.reply.send(Ok(()));}
+                        if controls.front().is_some_and(|p| value["data"]["method"]==p.method && p.subscription.as_ref().is_none_or(|s|s==&value["data"]["subscription"])) && !finish_control(&mut sink, &mut controls, Ok(())).await {
+                            break
                         }
                         continue
                     }
-                    if channel=="pong" {if let Some(pos)=controls.iter().position(|p|p.method=="ping"){if let Some(p)=controls.remove(pos){let _=p.reply.send(Ok(()));}} continue}
+                    if channel=="pong" {if controls.front().is_some_and(|p|p.method=="ping") && !finish_control(&mut sink, &mut controls, Ok(())).await { break } continue}
                     if channel=="post" {
                         if let Some(id)=value.pointer("/data/id").and_then(Value::as_u64) {
                             if let Some(reply)=posts.remove(&id) {
@@ -293,21 +335,23 @@ async fn run<S>(
                         }
                         continue
                     }
-                    if channel=="error" {let err=WsClientError::Rejected(value["data"].as_str().unwrap_or("server error").to_owned()); if let Some(p)=controls.pop_front(){let _=p.reply.send(Err(WsClientError::Rejected(err.to_string())));} else if events.try_send(Err(err)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break} continue}
+                    if channel=="error" {let err=WsClientError::Rejected(value["data"].as_str().unwrap_or("server error").to_owned()); if controls.front().is_some(){if !finish_control(&mut sink, &mut controls, Err(WsClientError::Rejected(err.to_string()))).await { break }} else if events.try_send(Err(err)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break} continue}
                     match decode_event(value) { Ok(event)=>if events.try_send(Ok(event)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break},Err(e)=>if events.try_send(Err(e)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break} }
                 },
                 Some(Ok(Message::Ping(data)))=>{if sink.send(Message::Pong(data)).await.is_err(){break}},
                 Some(Ok(Message::Close(_)))|None|Some(Err(_))=>break,
                 _=>{}
             },
-            _=tick.tick()=>{if sink.send(Message::Text(json!({"method":"ping"}).to_string().into())).await.is_err(){break}},
+            _=tick.tick()=>{if controls.is_empty(){let pending=PendingControl{method:"ping",subscription:None,reply:None};if send_control(&mut sink,&pending).await.is_err(){break} controls.push_back(pending);}},
         }
     }
     for (_, reply) in posts {
         let _ = reply.send(Err(WsClientError::Closed));
     }
     for pending in controls {
-        let _ = pending.reply.send(Err(WsClientError::Closed));
+        if let Some(reply) = pending.reply {
+            let _ = reply.send(Err(WsClientError::Closed));
+        }
     }
 }
 
