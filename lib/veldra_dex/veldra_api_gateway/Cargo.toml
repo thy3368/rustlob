@@ -21,3 +21,5 @@ veldra_exchange_protocol = { path = "../veldra_exchange_protocol" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+
+veldra_sdk = { path = "../veldra_sdk" }

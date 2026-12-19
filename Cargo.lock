@@ -2930,6 +2930,7 @@ dependencies = [
  "tokio",
  "tower",
  "veldra_exchange_protocol",
+ "veldra_sdk",
 ]
 
 [[package]]

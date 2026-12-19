@@ -15,7 +15,8 @@ use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use veldra_exchange_protocol::{
-    ExchangeRequest, ExchangeResult, InfoRequest, InfoResponse, WsEvent, WsSubscription,
+    ExchangeRequest, ExchangeResponse, ExchangeResult, InfoRequest, InfoResponse, WsEvent,
+    WsSubscription,
 };
 
 use crate::info::decode_response;
@@ -65,6 +66,7 @@ struct PendingControl {
 pub struct WsClient {
     tx: mpsc::Sender<Command>,
     events: std::sync::Arc<tokio::sync::Mutex<mpsc::Receiver<Result<WsEvent, WsClientError>>>>,
+    overflowed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     timeout: Duration,
     next_id: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -142,18 +144,19 @@ impl WsClient {
         let response = self
             .post(json!({"type":"action","payload":serde_json::to_value(request)?}))
             .await?;
-        if response["status"] == "err" {
-            return Err(WsClientError::Rejected(response["response"].to_string()));
+        match serde_json::from_value::<ExchangeResponse>(response)? {
+            ExchangeResponse::Ok(result) => Ok(result),
+            ExchangeResponse::Err(error) => Err(WsClientError::Rejected(error)),
         }
-        serde_json::from_value(response["response"].clone()).map_err(Into::into)
     }
     pub async fn next_event(&self) -> Result<WsEvent, WsClientError> {
-        self.events
-            .lock()
-            .await
-            .recv()
-            .await
-            .unwrap_or(Err(WsClientError::Closed))
+        match self.events.lock().await.recv().await {
+            Some(event) => event,
+            None if self.overflowed.load(std::sync::atomic::Ordering::Relaxed) => {
+                Err(WsClientError::QueueOverflow)
+            }
+            None => Err(WsClientError::Closed),
+        }
     }
     pub async fn close(&self) -> Result<(), WsClientError> {
         let (reply, rx) = oneshot::channel();
@@ -218,10 +221,18 @@ impl WsClientBuilder {
         let (socket, _) = connect_async(&url).await?;
         let (tx, rx) = mpsc::channel(128);
         let (event_tx, event_rx) = mpsc::channel(self.event_capacity);
-        tokio::spawn(run(socket, rx, event_tx, self.heartbeat));
+        let overflowed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        tokio::spawn(run(
+            socket,
+            rx,
+            event_tx,
+            self.heartbeat,
+            std::sync::Arc::clone(&overflowed),
+        ));
         Ok(WsClient {
             tx,
             events: std::sync::Arc::new(tokio::sync::Mutex::new(event_rx)),
+            overflowed,
             timeout: self.request_timeout,
             next_id: Default::default(),
         })
@@ -233,6 +244,7 @@ async fn run<S>(
     mut commands: mpsc::Receiver<Command>,
     events: mpsc::Sender<Result<WsEvent, WsClientError>>,
     heartbeat: Duration,
+    overflowed: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) where
     S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
         + futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error>
@@ -281,8 +293,8 @@ async fn run<S>(
                         }
                         continue
                     }
-                    if channel=="error" {let err=WsClientError::Rejected(value["data"].as_str().unwrap_or("server error").to_owned()); if let Some(p)=controls.pop_front(){let _=p.reply.send(Err(WsClientError::Rejected(err.to_string())));} else if events.try_send(Err(err)).is_err(){break} continue}
-                    match decode_event(value) { Ok(event)=>if events.try_send(Ok(event)).is_err(){let _=events.try_send(Err(WsClientError::QueueOverflow));break},Err(e)=>if events.try_send(Err(e)).is_err(){break} }
+                    if channel=="error" {let err=WsClientError::Rejected(value["data"].as_str().unwrap_or("server error").to_owned()); if let Some(p)=controls.pop_front(){let _=p.reply.send(Err(WsClientError::Rejected(err.to_string())));} else if events.try_send(Err(err)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break} continue}
+                    match decode_event(value) { Ok(event)=>if events.try_send(Ok(event)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break},Err(e)=>if events.try_send(Err(e)).is_err(){overflowed.store(true,std::sync::atomic::Ordering::Relaxed);break} }
                 },
                 Some(Ok(Message::Ping(data)))=>{if sink.send(Message::Pong(data)).await.is_err(){break}},
                 Some(Ok(Message::Close(_)))|None|Some(Err(_))=>break,
@@ -306,14 +318,14 @@ fn decode_event(mut value: Value) -> Result<WsEvent, WsClientError> {
         .to_owned();
     if channel == "l2" {
         if let Some(encoded) = value.pointer("/data/c").and_then(Value::as_str) {
-            value["data"] = json!({"u": decode_compressed(encoded)?});
+            return Ok(WsEvent::L2CompressedIncrement(decode_compressed(encoded)?));
         }
     } else if matches!(channel.as_str(), "pac" | "sac" | "fastAssetCtxs") {
         if let Some(encoded) = value["data"].as_str() {
             value["data"] = decode_compressed(encoded)?;
         }
     }
-    serde_json::from_value(value).map_err(Into::into)
+    WsEvent::from_wire(value).map_err(Into::into)
 }
 
 fn decode_compressed(encoded: &str) -> Result<Value, WsClientError> {
@@ -402,6 +414,7 @@ mod tests {
             for id in ids.into_iter().rev() {
                 socket.send(Message::Text(json!({"channel":"post","data":{"id":id,"response":{"type":"info","payload":{"BTC":id.to_string()}}}}).to_string().into())).await.unwrap();
             }
+            let _ = socket.next().await;
         });
         let client = WsClient::builder()
             .base_url(format!("ws://{address}"))
@@ -413,7 +426,7 @@ mod tests {
             .subscribe(WsSubscription::Trades { coin: "BTC".into() })
             .await
             .unwrap();
-        assert_eq!(client.next_event().await.unwrap().channel, "trades");
+        assert_eq!(client.next_event().await.unwrap().channel(), "trades");
         let one = client.clone();
         let two = client.clone();
         let (a, b) = tokio::join!(
@@ -423,6 +436,55 @@ mod tests {
         assert!(a.is_ok());
         assert!(b.is_ok());
         client.close().await.unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn reports_bounded_event_queue_overflow() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            let subscribe = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let request: Value = serde_json::from_str(&subscribe).unwrap();
+            socket
+                .send(Message::Text(
+                    json!({
+                        "channel":"subscriptionResponse",
+                        "data":{"method":"subscribe","subscription":request["subscription"]}
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                socket
+                    .send(Message::Text(
+                        json!({"channel":"trades","data":[]}).to_string().into(),
+                    ))
+                    .await
+                    .unwrap();
+            }
+            let _ = socket.next().await;
+        });
+        let client = WsClient::builder()
+            .base_url(format!("ws://{address}"))
+            .heartbeat_interval(Duration::from_secs(3600))
+            .event_capacity(1)
+            .connect()
+            .await
+            .unwrap();
+        client
+            .subscribe(WsSubscription::Trades { coin: "BTC".into() })
+            .await
+            .unwrap();
+        assert_eq!(client.next_event().await.unwrap().channel(), "trades");
+        assert!(matches!(
+            client.next_event().await,
+            Err(WsClientError::QueueOverflow)
+        ));
         server.await.unwrap();
     }
 }

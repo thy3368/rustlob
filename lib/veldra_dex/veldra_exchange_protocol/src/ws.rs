@@ -130,11 +130,124 @@ pub enum WsPostRequest {
     Info(Box<RawValue>),
     Action(Box<RawValue>),
 }
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct WsEvent {
-    pub channel: String,
-    #[serde(default)]
-    pub data: Value,
-    #[serde(default)]
-    pub headers: Option<Value>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WsEvent {
+    AllMids(Value),
+    L2Book(Value),
+    L2Snapshot(Value),
+    L2Increment(Value),
+    L2CompressedIncrement(Value),
+    Trades(Value),
+    Bbo(Value),
+    Candle(Value),
+    ActiveAssetCtx(Value),
+    ActiveAssetData(Value),
+    FastAssetCtxs(Value),
+    Pac(Value),
+    Sac(Value),
+    AllDexsAssetCtxs(Value),
+    OutcomeMetaUpdates(Value),
+    WebData2(Value),
+    WebData3(Value),
+    ClearinghouseState(Value),
+    SpotState(Value),
+    AllDexsClearinghouseState(Value),
+    OpenOrders(Value),
+    OrderUpdates(Value),
+    User(Value),
+    UserFills(Value),
+    UserFundings(Value),
+    UserNonFundingLedgerUpdates(Value),
+    Notification(Value),
+    TwapStates(Value),
+    UserTwapSliceFills(Value),
+    UserTwapHistory(Value),
+    Unknown {
+        channel: String,
+        data: Value,
+        raw: Value,
+    },
+}
+
+impl WsEvent {
+    pub fn from_wire(value: Value) -> Result<Self, serde_json::Error> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            channel: String,
+            #[serde(default)]
+            data: Value,
+        }
+        let raw = value.clone();
+        let Envelope { channel, data } = serde_json::from_value(value)?;
+        Ok(match channel.as_str() {
+            "allMids" => Self::AllMids(data),
+            "l2Book" => Self::L2Book(data),
+            "l2" => match (data.get("s"), data.get("c"), data.get("u")) {
+                (Some(snapshot), None, None) => Self::L2Snapshot(snapshot.clone()),
+                (None, Some(compressed), None) => Self::L2CompressedIncrement(compressed.clone()),
+                (None, None, Some(diff)) => Self::L2Increment(diff.clone()),
+                _ => Self::Unknown { channel, data, raw },
+            },
+            "trades" => Self::Trades(data),
+            "bbo" => Self::Bbo(data),
+            "candle" => Self::Candle(data),
+            "activeAssetCtx" | "activeSpotAssetCtx" => Self::ActiveAssetCtx(data),
+            "activeAssetData" => Self::ActiveAssetData(data),
+            "fastAssetCtxs" => Self::FastAssetCtxs(data),
+            "pac" => Self::Pac(data),
+            "sac" => Self::Sac(data),
+            "allDexsAssetCtxs" => Self::AllDexsAssetCtxs(data),
+            "outcomeMetaUpdates" => Self::OutcomeMetaUpdates(data),
+            "webData2" => Self::WebData2(data),
+            "webData3" => Self::WebData3(data),
+            "clearinghouseState" => Self::ClearinghouseState(data),
+            "spotState" => Self::SpotState(data),
+            "allDexsClearinghouseState" => Self::AllDexsClearinghouseState(data),
+            "openOrders" => Self::OpenOrders(data),
+            "orderUpdates" => Self::OrderUpdates(data),
+            "user" | "userEvents" => Self::User(data),
+            "userFills" => Self::UserFills(data),
+            "userFundings" => Self::UserFundings(data),
+            "userNonFundingLedgerUpdates" => Self::UserNonFundingLedgerUpdates(data),
+            "notification" => Self::Notification(data),
+            "twapStates" => Self::TwapStates(data),
+            "userTwapSliceFills" => Self::UserTwapSliceFills(data),
+            "userTwapHistory" => Self::UserTwapHistory(data),
+            _ => Self::Unknown { channel, data, raw },
+        })
+    }
+
+    pub fn channel(&self) -> &str {
+        match self {
+            Self::AllMids(_) => "allMids",
+            Self::L2Book(_) => "l2Book",
+            Self::L2Snapshot(_) | Self::L2Increment(_) | Self::L2CompressedIncrement(_) => "l2",
+            Self::Trades(_) => "trades",
+            Self::Bbo(_) => "bbo",
+            Self::Candle(_) => "candle",
+            Self::ActiveAssetCtx(_) => "activeAssetCtx",
+            Self::ActiveAssetData(_) => "activeAssetData",
+            Self::FastAssetCtxs(_) => "fastAssetCtxs",
+            Self::Pac(_) => "pac",
+            Self::Sac(_) => "sac",
+            Self::AllDexsAssetCtxs(_) => "allDexsAssetCtxs",
+            Self::OutcomeMetaUpdates(_) => "outcomeMetaUpdates",
+            Self::WebData2(_) => "webData2",
+            Self::WebData3(_) => "webData3",
+            Self::ClearinghouseState(_) => "clearinghouseState",
+            Self::SpotState(_) => "spotState",
+            Self::AllDexsClearinghouseState(_) => "allDexsClearinghouseState",
+            Self::OpenOrders(_) => "openOrders",
+            Self::OrderUpdates(_) => "orderUpdates",
+            Self::User(_) => "user",
+            Self::UserFills(_) => "userFills",
+            Self::UserFundings(_) => "userFundings",
+            Self::UserNonFundingLedgerUpdates(_) => "userNonFundingLedgerUpdates",
+            Self::Notification(_) => "notification",
+            Self::TwapStates(_) => "twapStates",
+            Self::UserTwapSliceFills(_) => "userTwapSliceFills",
+            Self::UserTwapHistory(_) => "userTwapHistory",
+            Self::Unknown { channel, .. } => channel,
+        }
+    }
 }
