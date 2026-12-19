@@ -3,12 +3,12 @@
     reason = "兼容性测试使用断言和 JSON fixture"
 )]
 
-use example_veldra_api_gateway::application::exchange::{
-    ExchangeResult, OrderId, OrderResponse, OrderStatus, RestingOrder,
+use example_veldra_api_gateway::application::exchange::result::{
+    OrderId, OrderResponse, OrderStatus, RestingOrder,
 };
-use example_veldra_api_gateway::endpoint::exchange_v5::{
-    ExchangeAction, ExchangeRequest, ExchangeResponse,
-};
+use example_veldra_api_gateway::endpoint::exchange_v5::response::ExchangeSuccess;
+use example_veldra_api_gateway::endpoint::exchange_v5::wire::ExchangeAction;
+use example_veldra_api_gateway::endpoint::exchange_v5::{ExchangeRequest, ExchangeResponse};
 use serde_json::json;
 
 #[test]
@@ -47,7 +47,7 @@ fn request_types_preserve_decimal_text_and_signature_format() {
 
 #[test]
 fn typed_response_matches_hyperliquid_status_shape() {
-    let response = ExchangeResponse::Ok(ExchangeResult::Order(OrderResponse {
+    let response = ExchangeResponse::Ok(ExchangeSuccess::Order(OrderResponse {
         statuses: vec![OrderStatus::Resting(RestingOrder {
             oid: OrderId(9),
             cloid: None,

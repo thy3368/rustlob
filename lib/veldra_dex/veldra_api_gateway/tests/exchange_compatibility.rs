@@ -285,3 +285,26 @@ fn user_signed_multisig_checks_inner_digest_and_rejects_vault() {
     );
     assert!(calls.try_recv().is_err());
 }
+
+#[test]
+fn signatures_are_bound_to_the_network() {
+    let (ex, calls) = recording_exchange();
+    let n = now();
+    let action = json!({"type":"noop"});
+    let id = action_hash(&action, None, n, None).unwrap();
+    let signature = sign_hash(agent_digest(id, Network::Mainnet));
+    assert_ne!(
+        recover(agent_digest(id, Network::Testnet), &signature).unwrap(),
+        USER
+    );
+
+    let transfer = json!({"type":"usdSend","destination":USER,"time":n,"amount":"1",
+        "signatureChainId":"0x66eee","hyperliquidChain":"Mainnet"});
+    let signature = sign_hash(digest(&transfer, Network::Mainnet, None, n, None).unwrap());
+    let request = json!({"action":transfer,"signature":signature,"nonce":n});
+    assert_eq!(
+        send(&ex, &request),
+        json!({"status":"err","response":"Invalid chain or nonce"})
+    );
+    assert!(calls.try_recv().is_err());
+}

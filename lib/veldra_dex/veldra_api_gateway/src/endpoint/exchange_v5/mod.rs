@@ -1,8 +1,13 @@
 mod error;
 mod http;
-pub mod response;
+pub mod response {
+    pub use veldra_exchange_protocol::{ExchangeResponse, ExchangeResult};
+    pub type ExchangeSuccess = ExchangeResult;
+}
 pub mod signing;
-pub mod wire;
+pub mod wire {
+    pub use veldra_exchange_protocol::*;
+}
 
 use std::sync::Arc;
 

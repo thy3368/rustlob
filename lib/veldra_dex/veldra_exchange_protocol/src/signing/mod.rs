@@ -110,7 +110,8 @@ pub fn recover(digest: Word, s: &Value) -> Result<String> {
     recover_typed(digest, &signature)
 }
 use serde::Deserialize;
-fn recover_typed(digest: Word, s: &ProtocolSignature) -> Result<String> {
+/// 根据签名摘要和已解析的签名恢复签名者地址。
+pub fn recover_typed(digest: Word, s: &ProtocolSignature) -> Result<String> {
     let v = s.v.parity();
     let signature = K256Signature::from_scalars(s.r.0, s.s.0).map_err(|_| BAD)?;
     if signature.normalize_s().is_some() {
@@ -175,7 +176,8 @@ fn schema(kind: &str) -> Option<(&'static str, &'static str)> {
 pub(crate) fn is_user(kind: &str) -> bool {
     schema(kind).is_some()
 }
-fn chain_name(net: Network) -> &'static str {
+/// 返回签名消息中 hyperliquidChain 使用的网络名。
+pub fn chain_name(net: Network) -> &'static str {
     if net == Network::Mainnet {
         "Mainnet"
     } else {

@@ -1,5 +1,6 @@
-#[path = "exchange/result.rs"]
-pub mod result;
+pub mod result {
+    pub use veldra_exchange_protocol::{ExchangeResult, *};
+}
 pub use veldra_exchange_protocol::*;
 
 pub struct SigningContext {

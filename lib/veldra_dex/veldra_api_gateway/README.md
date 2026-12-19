@@ -38,3 +38,7 @@ python3 -m venv /tmp/veldra-test
 ```
 
 [兼容性矩阵](docs/compatibility.md) 标明逐项测试、模拟范围与未核实行为。替换后端时实现 `ExchangeExecutor`、`InfoProvider` 和 `EventSource`，在启动器注入端点。通用网关只处理路由组合和服务生命周期。
+
+## 协议与网关的职责
+
+Gateway 和 Rust SDK 都依赖 `veldra_exchange_protocol`。协议类型、序列化、Exchange 动作校验和签名算法在该 crate 中维护。Gateway 保留原有 Rust 导出路径，负责 HTTP 接入、验签流程、Info 请求检查、WebSocket 会话和业务分发。详见[网关设计](src/设计.md)。
