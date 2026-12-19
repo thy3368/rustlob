@@ -26,7 +26,7 @@ Veldra DEX 是一个使用 Rust 开发的去中心化交易所（DEX），以中
 
 [协议兼容性矩阵](lib/veldra_dex/veldra_api_gateway/docs/compatibility.md)分别记录了协议类型和离线测试覆盖范围。协议建模表示能解析请求，离线模拟器可返回模拟结果。只有上表中的三种交易动作接入了共识执行。例如，离线模拟器支持 `modify`，共识网关尚未支持改单。
 
-限价单支持 `Gtc`、`Ioc` 和 `Alo`。默认只有一个授权账户，结算拒绝自成交，因此本地演示适合验证挂单和撤单。更多限制、签名配置和超时处理见[共识网关说明](lib/veldra_dex/hotstuff_demo_v3/API_SERVER_V2.md)。
+限价单支持 `Gtc`、`Ioc` 和 `Alo`。默认只有一个授权账户，结算拒绝自成交，因此本地演示适合验证挂单和撤单。更多限制、签名配置和超时处理见[共识网关说明](lib/veldra_dex/hotstuff_demo_v3/API_SERVER.md)。
 
 ## 系统架构
 
@@ -96,11 +96,11 @@ curl -sS http://127.0.0.1:39006/info \
 
 ### 用 Python SDK 验证交易
 
-保持默认网关运行，在尚未挂单的初始状态下执行[兼容性脚本](lib/veldra_dex/hotstuff_demo_v3/src/api_server_v2/tests/sdk.py)。在已激活的 Python 虚拟环境中运行以下命令。
+保持默认网关运行，在尚未挂单的初始状态下执行[兼容性脚本](lib/veldra_dex/hotstuff_demo_v3/src/api_server/tests/sdk.py)。在已激活的 Python 虚拟环境中运行以下命令。
 
 ```bash
 python3 -m pip install hyperliquid-python-sdk==0.24.0 websocket-client
-python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server_v2/tests/sdk.py
+python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server/tests/sdk.py
 ```
 
 脚本会向本地网关提交测试订单并撤单。验证结束后，在第一个终端按 `Ctrl+C` 停止网关。

@@ -3293,7 +3293,6 @@ dependencies = [
 name = "hotstuff_demo_v3"
 version = "0.1.0"
 dependencies = [
- "axum 0.7.9",
  "base_types_v2",
  "bumpalo",
  "ed25519-dalek",
@@ -3305,7 +3304,6 @@ dependencies = [
  "hotstuff_rs",
  "lob_repo_v2",
  "rand_core 0.6.4",
- "reqwest",
  "rust_decimal",
  "serde",
  "serde_json",

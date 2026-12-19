@@ -173,7 +173,7 @@ mod tests {
     #[tokio::test]
     async fn uses_default_info_path_and_decodes_order_status() {
         let url = server(
-            r#"{"status":"order","order":{"status":"open","order":{"coin":"BTC","oid":1}}}"#,
+            r#"{"status":"order","order":{"status":"open","order":{"coin":"BTC","oid":1,"orderType":"Limit","tif":"Gtc","reduceOnly":false,"children":[]}}}"#,
             "/info",
         )
         .await;
@@ -192,7 +192,10 @@ mod tests {
             panic!("unexpected response");
         };
         assert_eq!(value.status, "order");
-        assert_eq!(value.order.expect("order").order.oid.0, 1);
+        let order = value.order.expect("order");
+        assert_eq!(order.order.oid.0, 1);
+        assert_eq!(order.order.extra["orderType"], "Limit");
+        assert_eq!(order.order.extra["reduceOnly"], false);
     }
 
     #[tokio::test]

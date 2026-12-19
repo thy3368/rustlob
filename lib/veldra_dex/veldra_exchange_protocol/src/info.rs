@@ -263,7 +263,7 @@ pub struct OrderDetails {
     #[serde(default)]
     pub reduce_only: Option<bool>,
     #[serde(flatten)]
-    pub extra: BTreeMap<String, Box<serde_json::value::RawValue>>,
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookLevel {
