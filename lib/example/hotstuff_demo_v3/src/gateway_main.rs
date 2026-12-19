@@ -6,11 +6,12 @@ use std::io::Write;
 use std::sync::Arc;
 mod api_server_v2;
 mod cluster;
+mod command_transport;
 mod network;
 mod storage;
 mod validators;
 
-use api_server_v2::transport::{CommandTransport, SubmitError};
+use command_transport::{CommandTransport, SubmitError};
 use hotstuff_demo_v3::{Command, CommittedReceipt};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

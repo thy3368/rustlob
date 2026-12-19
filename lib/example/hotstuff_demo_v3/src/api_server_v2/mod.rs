@@ -3,7 +3,6 @@ mod committed_state;
 mod config;
 mod exchange;
 mod info;
-pub(crate) mod transport;
 mod ws;
 pub use backend::HotStuffBackend;
 pub use config::Settings;

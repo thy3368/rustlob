@@ -13,10 +13,10 @@ use tokio::time::timeout;
 
 use super::authorization::Nonces;
 use super::{command_mapper, receipt_mapper};
-use crate::CommandTransport;
 use crate::api_server_v2::committed_state::CommittedStateReader;
 use crate::api_server_v2::config::Settings;
 use crate::cluster::InProcessLeaderTransport;
+use crate::{Command, CommandTransport, CommittedReceipt};
 pub struct HotStuffExchangeExecutor {
     transport: InProcessLeaderTransport,
     reader: CommittedStateReader,
@@ -69,6 +69,18 @@ impl HotStuffExchangeExecutor {
             _ => Err("Unsupported consensus action or grouping"),
         }
     }
+    async fn submit_and_wait_visible(
+        &self,
+        cmd: Command,
+    ) -> Result<CommittedReceipt, ExchangeError> {
+        let receipt = self
+            .transport
+            .submit_and_wait_commit(cmd)
+            .await
+            .map_err(|_| "Consensus submission failed")?;
+        self.reader.visible(receipt.height).await?;
+        Ok(receipt)
+    }
     async fn submit_orders(
         &self,
         signer: Address,
@@ -79,12 +91,7 @@ impl HotStuffExchangeExecutor {
         let snapshot_ref = &snapshot;
         let pending = orders.iter().enumerate().map(|(i, order)| async move {
             let cmd = command_mapper::map(order, signer, nonce, i, &snapshot_ref.state)?;
-            let receipt = self
-                .transport
-                .submit_and_wait_commit(cmd)
-                .await
-                .map_err(|_| "Consensus submission failed")?;
-            self.reader.visible(receipt.height).await?;
+            let receipt = self.submit_and_wait_visible(cmd).await?;
             receipt_mapper::status(receipt.result)
         });
         let statuses = join_all(pending)
@@ -113,12 +120,7 @@ impl HotStuffExchangeExecutor {
                 };
                 let _snapshot = self.reader.latest()?;
                 let cmd = command_mapper::map_cancel(signer, nonce, i, asset, reference)?;
-                let receipt = self
-                    .transport
-                    .submit_and_wait_commit(cmd)
-                    .await
-                    .map_err(|_| "Consensus submission failed")?;
-                self.reader.visible(receipt.height).await?;
+                let receipt = self.submit_and_wait_visible(cmd).await?;
                 match receipt.result {
                     hotstuff_demo_v3::CommandResult::Cancel(Ok(_)) => Ok(CancelStatus::Success),
                     hotstuff_demo_v3::CommandResult::Cancel(Err(e)) => {

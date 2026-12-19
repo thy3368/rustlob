@@ -1,4 +1,5 @@
-use crate::{Command, CommittedReceipt};
+use hotstuff_demo_v3::{Command, CommittedReceipt};
+
 #[derive(Debug)]
 pub(crate) enum SubmitError {
     InvalidId,

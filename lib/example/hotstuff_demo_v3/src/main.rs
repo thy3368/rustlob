@@ -5,6 +5,7 @@
 
 mod api_server;
 mod cluster;
+mod command_transport;
 mod network;
 mod storage;
 mod validators;
@@ -12,6 +13,7 @@ mod validators;
 use std::io::Write;
 use std::time::Duration;
 
+use command_transport::{CommandTransport, SubmitError};
 use hotstuff_demo_v3::{Command, CommittedReceipt, DEFAULT_ADDR};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -34,21 +36,6 @@ async fn run(transport: impl CommandTransport) -> Result<()> {
     )?;
     axum::serve(listener, router).await?;
     Ok(())
-}
-
-#[derive(Debug)]
-enum SubmitError {
-    InvalidId,
-    Duplicate,
-    Unavailable,
-    InvalidReceipt,
-}
-
-trait CommandTransport: Clone + Send + Sync + 'static {
-    fn submit_and_wait_commit(
-        &self,
-        command: Command,
-    ) -> impl std::future::Future<Output = std::result::Result<CommittedReceipt, SubmitError>> + Send;
 }
 
 #[cfg(test)]
