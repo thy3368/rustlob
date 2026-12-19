@@ -1,10 +1,6 @@
-#![expect(
-    clippy::disallowed_methods,
-    reason = "离线协议层使用 JSON 编解码、Tokio 宏与同步内存状态，未进入撮合热路径"
-)]
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 
@@ -17,13 +13,9 @@ impl crate::Endpoint for ExchangeV5 {
             .with_state(self)
     }
 }
-async fn handle(
-    State(service): State<ExchangeV5>,
-    body: Bytes,
-) -> Result<Json<serde_json::Value>, Response> {
-    serde_json::from_slice(&body)
-        .map_err(|_| crate::endpoint::INVALID)
-        .and_then(|value| service.handle(&value))
-        .map(Json)
-        .map_err(super::error::reject)
+async fn handle(State(service): State<ExchangeV5>, body: Bytes) -> Response {
+    match service.handle_bytes(&body) {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => super::error::reject(error),
+    }
 }

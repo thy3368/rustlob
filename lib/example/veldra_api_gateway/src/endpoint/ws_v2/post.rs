@@ -13,7 +13,10 @@ pub fn post(ws: &WsV2, v: &Value) -> Output {
     let payload = &r["payload"];
     let result = match r["type"].as_str() {
         Some("info") => ws.info.handle(payload),
-        Some("action") => ws.exchange.handle(payload),
+        Some("action") => {
+            let body = serde_json::to_vec(payload).map_err(|_| "Invalid post payload")?;
+            ws.exchange.handle_bytes(&body)
+        }
         _ => Err("Invalid post request"),
     };
     let response = match result {

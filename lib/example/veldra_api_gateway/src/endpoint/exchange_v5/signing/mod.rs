@@ -245,24 +245,28 @@ pub fn digest(
 }
 /// 原始对象仅用于签名摘要，字段顺序及数字文本不能经过 DTO 重排。
 pub(super) fn verify(
-    r: wire::ExchangeRequest,
-    raw: &Value,
+    request: wire::ExchangeRequest,
+    action: ExchangeAction,
     net: Network,
 ) -> Result<VerifiedAction> {
-    let nonce = r.nonce.0;
-    let expires = r.expires_after.map(|x| x.0);
-    let vault_text = r.vault_address.map(|v| v.to_string());
+    let raw: Value = serde_json::from_str(request.action.get()).map_err(|_| BAD)?;
+    let nonce = request.nonce.0;
+    let expires = request.expires_after.map(|x| x.0);
+    let vault_text = request.vault_address.map(|v| v.to_string());
     let vault = vault_text.as_deref();
     if expires.is_some_and(|e| e <= now()) {
         return Err("Action expired");
     }
     let mut cosigners = Vec::new();
-    let (signer, action) = if let ExchangeAction::MultiSig(m) = r.action {
+    let (signer, action) = if let ExchangeAction::MultiSig(m) = action {
         let mut body = raw.clone();
         body.as_object_mut().ok_or(BAD)?.shift_remove("type");
         let h = action_hash(&body, vault, nonce, expires)?;
         let envelope = json!({"type":"multiSig","hyperliquidChain":chain_name(net),"signatureChainId":m.signature_chain_id,"nonce":nonce,"multiSigActionHash":format!("0x{}",hex::encode(h))});
-        let outer = recover_typed(user_digest(&envelope, net, nonce, false)?, &r.signature)?;
+        let outer = recover_typed(
+            user_digest(&envelope, net, nonce, false)?,
+            &request.signature,
+        )?;
         let user = m.payload.multi_sig_user;
         if m.payload.outer_signer.to_string() != outer {
             return Err(BAD);
@@ -296,23 +300,23 @@ pub(super) fn verify(
         }
         (user, m.payload.action)
     } else {
-        let hash = match r.action.signing_kind() {
+        let hash = match action.signing_kind() {
             SigningKind::UserSigned => {
                 if vault.is_some() || expires.is_some() {
                     return Err("User-signed actions do not support vault or expiry");
                 }
-                user_digest(raw, net, nonce, false)?
+                user_digest(&raw, net, nonce, false)?
             }
-            SigningKind::L1 => agent_digest(action_hash(raw, vault, nonce, expires)?, net),
+            SigningKind::L1 => agent_digest(action_hash(&raw, vault, nonce, expires)?, net),
             SigningKind::MultiSig => return Err(BAD),
         };
-        (recover_typed(hash, &r.signature)?.parse()?, r.action)
+        (recover_typed(hash, &request.signature)?.parse()?, action)
     };
     Ok(VerifiedAction {
         signer,
         action: action.into_command()?,
-        nonce: r.nonce,
-        vault: r.vault_address,
+        nonce: request.nonce,
+        vault: request.vault_address,
         cosigners,
     })
 }

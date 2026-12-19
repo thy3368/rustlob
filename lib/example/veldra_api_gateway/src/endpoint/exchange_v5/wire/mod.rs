@@ -1,19 +1,26 @@
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 pub use crate::application::exchange::*;
 mod action;
 pub use action::*;
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExchangeRequest {
-    pub action: ExchangeAction,
+    pub action: Box<RawValue>,
     pub nonce: Nonce,
     pub signature: Signature,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_address: Option<Address>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_after: Option<TimestampMs>,
 }
+
+impl ExchangeRequest {
+    pub fn parse_action(&self) -> Result<ExchangeAction, &'static str> {
+        serde_json::from_str(self.action.get()).map_err(|_| crate::endpoint::INVALID)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Signature {
     pub r: SignatureScalar,
