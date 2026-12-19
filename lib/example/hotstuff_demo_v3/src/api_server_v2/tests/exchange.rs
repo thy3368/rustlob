@@ -124,7 +124,11 @@ fn batch_preserves_order_and_cancel_indexes() -> crate::Result<()> {
             assert_eq!(statuses.len(), 3, "{r}");
             assert_eq!(statuses[0]["error"], "Unsupported asset", "{r}");
             assert_eq!(statuses[1], "success", "{r}");
-            assert!(statuses[2]["error"].is_string(), "{r}");
+            assert_eq!(
+                statuses[2]["error"],
+                json!({"LoadState":"OrderNotFound"}).to_string(),
+                "{r}"
+            );
 
             // 本地拒绝的第 0 项不提交，但后续请求 ID 仍使用原批次索引。
             for index in 1..=2 {
