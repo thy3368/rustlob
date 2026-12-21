@@ -65,8 +65,6 @@ lib/veldra_dex/
 ├── outbound_adapter/        状态存取与外部依赖适配
 ├── veldra_api_gateway/      HTTP、WebSocket 协议与离线模拟
 ├── hotstuff_demo_v3/        四验证节点与共识网关
-├── hotstuff_use_case_demo/  HotStuff 用例示例
-└── raft_use_case_demo/      Raft 用例示例
 ```
 
 ## 快速开始

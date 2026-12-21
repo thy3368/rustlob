@@ -132,17 +132,14 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/inbound_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/other/hyperliquid-python-sdk" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/entity/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/entity/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra/use_case/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/dex_inbound_adapter/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/hotstuff_use_case_demo/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/lob_repo_v2/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/lob_repo_v2/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/lob_repo_v2/src" isTestSource="false" />
@@ -154,7 +151,6 @@
       <sourceFolder url="file://$MODULE_DIR$/study/hyperliquid_node/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/hyperliquid_node/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/base_types_v2/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/raft_use_case_demo/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/common/fin_proto_example/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_sbe_adapter/src" isTestSource="false" />
@@ -163,7 +159,6 @@
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/entity/benches" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/hotstuff_demo_v3/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/use_case_executor/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_inbound_adapter/examples" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/study/anneal_withdraw/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/lib/veldra_dex/veldra_api_gateway/src" isTestSource="false" />

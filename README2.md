@@ -47,7 +47,6 @@ Command + GivenState -> Changes -> ReplayableEvents
 
 ### Infra 与演示
 
-- [`lib/veldra_dex/hotstuff_use_case_demo/`](lib/veldra_dex/hotstuff_use_case_demo/)：HotStuff 网络/节点演示与交易用例结合的实验入口。
 - `inbound_adapter` 和 `outbound_adapter` 内部使用的 Axum、Actix Web、Tokio、MySQL、broker 等具体技术属于外围机制，由最外层入口装配。
 
 ## 依赖方向
@@ -109,7 +108,6 @@ rustlob/
 │   │   ├── use_case_executor/   # 用例执行编排
 │   │   ├── outbound_adapter/    # 状态、事件、broker、MySQL 等 outbound
 │   │   ├── dex_inbound_adapter/
-│   │   └── hotstuff_use_case_demo/
 │   ├── common/                  # 基础类型、命令处理、LOB、仓储和 HotStuff 通用能力
 │   ├── core/                    # L1 与底层核心能力，当前作为基础/实验模块
 │   └── veldra/                  # 独立 bounded context
