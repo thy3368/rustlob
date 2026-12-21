@@ -1,0 +1,2033 @@
+{
+  "exchange": {
+    "CSignerAction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "CValidatorAction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "agentEnableDexAbstraction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "agentSendAsset": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "agentSetAbstraction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "approveAgent": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "approveBuilderFee": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "authorizeAqav2Role": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "batchModify": [
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "resting": {
+                  "oid": "int"
+                }
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      }
+    ],
+    "cDeposit": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "cDeposit2": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "cWithdraw": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "cancel": [
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              "str"
+            ]
+          },
+          "type": "=cancel"
+        },
+        "status": "=ok"
+      }
+    ],
+    "cancelByCloid": [
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              "str"
+            ]
+          },
+          "type": "=cancel"
+        },
+        "status": "=ok"
+      }
+    ],
+    "claimRewards": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "convertToMultiSigUser": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "createSubAccount": [
+      {
+        "response": {
+          "data": "str",
+          "type": "=createSubAccount"
+        },
+        "status": "=ok"
+      }
+    ],
+    "evmUserModify": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "gossipPriorityBid": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "hip3LiquidatorTransfer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "modify": [
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "resting": {
+                  "oid": "int"
+                }
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      }
+    ],
+    "multiSig": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "noop": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "order": [
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "resting": {
+                  "oid": "int"
+                }
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "filled": {
+                  "avgPx": "decimal",
+                  "oid": "int",
+                  "totalSz": "decimal"
+                }
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "resting": {
+                  "oid": "int"
+                }
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "error": "str"
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              {
+                "resting": {
+                  "oid": "int"
+                }
+              },
+              {
+                "error": "str"
+              }
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              "str"
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "data": {
+            "statuses": [
+              "str"
+            ]
+          },
+          "type": "=order"
+        },
+        "status": "=ok"
+      }
+    ],
+    "perpDeploy": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "reserveRequestWeight": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "scheduleCancel": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "sendAsset": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "sendToEvmWithData": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "setReferrer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "spotDeploy": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "spotSend": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "subAccountSpotTransfer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "subAccountTransfer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "tokenDelegate": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "topUpIsolatedOnlyMargin": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "trailingStop": [
+      {
+        "response": {
+          "data": {
+            "oid": "int"
+          },
+          "type": "=trailingStop"
+        },
+        "status": "=ok"
+      }
+    ],
+    "twapCancel": [
+      {
+        "response": {
+          "data": {
+            "status": "=success"
+          },
+          "type": "=twapCancel"
+        },
+        "status": "=ok"
+      }
+    ],
+    "twapOrder": [
+      {
+        "response": {
+          "data": {
+            "status": {
+              "running": {
+                "twapId": "int"
+              }
+            }
+          },
+          "type": "=twapOrder"
+        },
+        "status": "=ok"
+      }
+    ],
+    "updateIsolatedMargin": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "updateLeverage": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "usdClassTransfer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "usdSend": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "userDexAbstraction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "userOutcome": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      },
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "userSetAbstraction": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "validatorL1Stream": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "vaultTransfer": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ],
+    "withdraw3": [
+      {
+        "response": {
+          "type": "=default"
+        },
+        "status": "=ok"
+      }
+    ]
+  },
+  "info": {
+    "activeAssetData": [
+      {
+        "availableToTrade": [
+          "decimal"
+        ],
+        "coin": "str",
+        "leverage": {
+          "type": "=cross",
+          "value": "int"
+        },
+        "markPx": "decimal",
+        "maxTradeSzs": [
+          "decimal"
+        ],
+        "user": "str"
+      }
+    ],
+    "allBorrowLendReserveStates": [
+      [
+        [
+          "int",
+          {
+            "balance": "decimal",
+            "borrowYearlyRate": "decimal",
+            "ltv": "decimal",
+            "oraclePx": "decimal",
+            "supplyYearlyRate": "decimal",
+            "totalBorrowed": "decimal",
+            "totalSupplied": "decimal",
+            "utilization": "decimal"
+          }
+        ]
+      ]
+    ],
+    "allMids": [
+      {
+        "@0": "decimal",
+        "BTC": "decimal",
+        "ETH": "decimal"
+      }
+    ],
+    "allPerpMetas": [
+      [
+        {
+          "collateralToken": "int",
+          "marginTables": [
+            [
+              "int",
+              {
+                "description": "str",
+                "marginTiers": [
+                  {
+                    "lowerBound": "decimal",
+                    "maxLeverage": "int"
+                  }
+                ]
+              }
+            ]
+          ],
+          "universe": [
+            {
+              "marginTableId": "int",
+              "maxLeverage": "int",
+              "name": "str",
+              "szDecimals": "int"
+            }
+          ]
+        }
+      ]
+    ],
+    "approvedBuilders": [
+      [],
+      [
+        "str"
+      ]
+    ],
+    "borrowLendReserveState": [
+      {
+        "balance": "decimal",
+        "borrowYearlyRate": "decimal",
+        "ltv": "decimal",
+        "oraclePx": "decimal",
+        "supplyYearlyRate": "decimal",
+        "totalBorrowed": "decimal",
+        "totalSupplied": "decimal",
+        "utilization": "decimal"
+      }
+    ],
+    "borrowLendUserState": [
+      {
+        "health": "NoneType",
+        "tokenToState": []
+      }
+    ],
+    "candleSnapshot": [
+      [
+        {
+          "T": "int",
+          "c": "decimal",
+          "h": "decimal",
+          "i": "str",
+          "l": "decimal",
+          "n": "int",
+          "o": "decimal",
+          "s": "str",
+          "t": "int",
+          "v": "decimal"
+        }
+      ]
+    ],
+    "clearinghouseState": [
+      {
+        "assetPositions": [],
+        "crossMaintenanceMarginUsed": "decimal",
+        "crossMarginSummary": {
+          "accountValue": "decimal",
+          "totalMarginUsed": "decimal",
+          "totalNtlPos": "decimal",
+          "totalRawUsd": "decimal"
+        },
+        "marginSummary": {
+          "accountValue": "decimal",
+          "totalMarginUsed": "decimal",
+          "totalNtlPos": "decimal",
+          "totalRawUsd": "decimal"
+        },
+        "time": "int",
+        "withdrawable": "decimal"
+      }
+    ],
+    "delegations": [
+      [],
+      [
+        {
+          "amount": "decimal",
+          "lockedUntilTimestamp": "int",
+          "validator": "str"
+        }
+      ]
+    ],
+    "delegatorHistory": [
+      []
+    ],
+    "delegatorRewards": [
+      []
+    ],
+    "delegatorSummary": [
+      {
+        "delegated": "decimal",
+        "nPendingWithdrawals": "int",
+        "totalPendingWithdrawal": "decimal",
+        "undelegated": "decimal"
+      }
+    ],
+    "exchangeStatus": [
+      {
+        "specialStatuses": []
+      }
+    ],
+    "extraAgents": [
+      [],
+      [
+        {
+          "address": "str",
+          "name": "str",
+          "validUntil": "int"
+        }
+      ]
+    ],
+    "frontendOpenOrders": [
+      [
+        {
+          "children": [],
+          "coin": "str",
+          "isPositionTpsl": "bool",
+          "isTrigger": "bool",
+          "limitPx": "decimal",
+          "oid": "int",
+          "orderType": "str",
+          "origSz": "decimal",
+          "reduceOnly": "bool",
+          "side": "=B",
+          "sz": "decimal",
+          "tif": "str",
+          "timestamp": "int",
+          "triggerCondition": "str",
+          "triggerPx": "decimal"
+        }
+      ],
+      []
+    ],
+    "fundingHistory": [
+      [
+        {
+          "coin": "str",
+          "fundingRate": "decimal",
+          "premium": "decimal",
+          "time": "int"
+        }
+      ]
+    ],
+    "historicalOrders": [
+      [
+        {
+          "order": {
+            "children": [],
+            "coin": "str",
+            "isPositionTpsl": "bool",
+            "isTrigger": "bool",
+            "limitPx": "decimal",
+            "oid": "int",
+            "orderType": "str",
+            "origSz": "decimal",
+            "reduceOnly": "bool",
+            "side": "=B",
+            "sz": "decimal",
+            "tif": "str",
+            "timestamp": "int",
+            "triggerCondition": "str",
+            "triggerPx": "decimal"
+          },
+          "status": "=filled",
+          "statusTimestamp": "int"
+        },
+        {
+          "order": {
+            "children": [],
+            "coin": "str",
+            "isPositionTpsl": "bool",
+            "isTrigger": "bool",
+            "limitPx": "decimal",
+            "oid": "int",
+            "orderType": "str",
+            "origSz": "decimal",
+            "reduceOnly": "bool",
+            "side": "=B",
+            "sz": "decimal",
+            "tif": "str",
+            "timestamp": "int",
+            "triggerCondition": "str",
+            "triggerPx": "decimal"
+          },
+          "status": "=canceled",
+          "statusTimestamp": "int"
+        },
+        {
+          "order": {
+            "children": [],
+            "coin": "str",
+            "isPositionTpsl": "bool",
+            "isTrigger": "bool",
+            "limitPx": "decimal",
+            "oid": "int",
+            "orderType": "str",
+            "origSz": "decimal",
+            "reduceOnly": "bool",
+            "side": "=B",
+            "sz": "decimal",
+            "tif": "str",
+            "timestamp": "int",
+            "triggerCondition": "str",
+            "triggerPx": "decimal"
+          },
+          "status": "=canceled",
+          "statusTimestamp": "int"
+        }
+      ]
+    ],
+    "l2Book": [
+      {
+        "coin": "str",
+        "levels": [
+          [
+            {
+              "n": "int",
+              "px": "decimal",
+              "sz": "decimal"
+            }
+          ]
+        ],
+        "time": "int"
+      }
+    ],
+    "maxBuilderFee": [
+      "int"
+    ],
+    "meta": [
+      {
+        "collateralToken": "int",
+        "marginTables": [
+          [
+            "int",
+            {
+              "description": "str",
+              "marginTiers": [
+                {
+                  "lowerBound": "decimal",
+                  "maxLeverage": "int"
+                }
+              ]
+            }
+          ]
+        ],
+        "universe": [
+          {
+            "marginTableId": "int",
+            "maxLeverage": "int",
+            "name": "str",
+            "szDecimals": "int"
+          }
+        ]
+      }
+    ],
+    "metaAndAssetCtxs": [
+      [
+        {
+          "collateralToken": "int",
+          "marginTables": [
+            [
+              "int",
+              {
+                "description": "str",
+                "marginTiers": [
+                  {
+                    "lowerBound": "decimal",
+                    "maxLeverage": "int"
+                  }
+                ]
+              }
+            ]
+          ],
+          "universe": [
+            {
+              "marginTableId": "int",
+              "maxLeverage": "int",
+              "name": "str",
+              "szDecimals": "int"
+            }
+          ]
+        },
+        [
+          {
+            "dayBaseVlm": "decimal",
+            "dayNtlVlm": "decimal",
+            "funding": "decimal",
+            "impactPxs": [
+              "decimal"
+            ],
+            "markPx": "decimal",
+            "midPx": "decimal",
+            "openInterest": "decimal",
+            "oraclePx": "decimal",
+            "premium": "decimal",
+            "prevDayPx": "decimal"
+          }
+        ]
+      ]
+    ],
+    "openOrders": [
+      [
+        {
+          "coin": "str",
+          "limitPx": "decimal",
+          "oid": "int",
+          "origSz": "decimal",
+          "reduceOnly": "bool",
+          "side": "=B",
+          "sz": "decimal",
+          "timestamp": "int"
+        }
+      ],
+      []
+    ],
+    "orderStatus": [
+      {
+        "order": {
+          "order": {
+            "children": [],
+            "coin": "str",
+            "isPositionTpsl": "bool",
+            "isTrigger": "bool",
+            "limitPx": "decimal",
+            "oid": "int",
+            "orderType": "str",
+            "origSz": "decimal",
+            "reduceOnly": "bool",
+            "side": "=B",
+            "sz": "decimal",
+            "tif": "str",
+            "timestamp": "int",
+            "triggerCondition": "str",
+            "triggerPx": "decimal"
+          },
+          "status": "=canceled",
+          "statusTimestamp": "int"
+        },
+        "status": "=order"
+      }
+    ],
+    "outcomeDeployerLimits": [
+      {
+        "nActiveOutcomesRemaining": "int",
+        "nDailyOutcomesRemaining": "int"
+      }
+    ],
+    "outcomeMeta": [
+      {
+        "outcomes": [],
+        "questions": []
+      }
+    ],
+    "outcomeTemplates": [
+      []
+    ],
+    "perpAnnotation": [
+      {
+        "category": "str",
+        "description": "str"
+      }
+    ],
+    "perpCategories": [
+      [
+        [
+          "str"
+        ]
+      ]
+    ],
+    "perpConciseAnnotations": [
+      [
+        [
+          "str",
+          {
+            "category": "str",
+            "keywords": []
+          }
+        ]
+      ]
+    ],
+    "perpDeployAuctionStatus": [
+      {
+        "currentGas": "decimal",
+        "durationSeconds": "int",
+        "endGas": "NoneType",
+        "startGas": "decimal",
+        "startTimeSeconds": "int"
+      }
+    ],
+    "perpDexLimits": [
+      {
+        "coinToOiCap": [],
+        "maxTransferNtl": "decimal",
+        "oiSzCapPerPerp": "decimal",
+        "totalOiCap": "decimal"
+      }
+    ],
+    "perpDexStatus": [
+      {
+        "totalNetDeposit": "decimal"
+      }
+    ],
+    "perpDexs": [
+      [
+        "NoneType",
+        {
+          "assetToStreamingOiCap": [],
+          "deployer": "str",
+          "feeRecipient": "NoneType",
+          "fullName": "str",
+          "name": "str",
+          "oracleUpdater": "NoneType",
+          "subDeployers": []
+        }
+      ]
+    ],
+    "perpsAtOpenInterestCap": [
+      []
+    ],
+    "portfolio": [
+      [
+        [
+          "str",
+          {
+            "accountValueHistory": [
+              [
+                "int",
+                "decimal"
+              ]
+            ],
+            "pnlHistory": [
+              [
+                "int",
+                "decimal"
+              ]
+            ],
+            "vlm": "decimal"
+          }
+        ]
+      ]
+    ],
+    "predictedFundings": [
+      [
+        [
+          "str",
+          [
+            [
+              "str",
+              {
+                "fundingRate": "decimal",
+                "nextFundingTime": "int"
+              }
+            ]
+          ]
+        ]
+      ]
+    ],
+    "recentTrades": [
+      [
+        {
+          "coin": "str",
+          "hash": "str",
+          "px": "decimal",
+          "side": "=B",
+          "sz": "decimal",
+          "tid": "int",
+          "time": "int",
+          "users": [
+            "str"
+          ]
+        }
+      ]
+    ],
+    "referral": [
+      {
+        "claimedRewards": "decimal",
+        "cumVlm": "decimal",
+        "referredBy": "NoneType",
+        "referrerState": {
+          "stage": "str"
+        },
+        "rewardHistory": [],
+        "unclaimedRewards": "decimal"
+      }
+    ],
+    "settledOutcome": [
+      "NoneType"
+    ],
+    "spotClearinghouseState": [
+      {
+        "balances": []
+      }
+    ],
+    "spotDeployState": [
+      {
+        "gasAuction": {
+          "currentGas": "decimal",
+          "durationSeconds": "int",
+          "endGas": "NoneType",
+          "startGas": "decimal",
+          "startTimeSeconds": "int"
+        },
+        "states": []
+      }
+    ],
+    "spotMeta": [
+      {
+        "tokens": [
+          {
+            "deployerTradingFeeShare": "decimal",
+            "evmContract": "NoneType",
+            "fullName": "str",
+            "index": "int",
+            "isCanonical": "bool",
+            "name": "str",
+            "szDecimals": "int",
+            "tokenId": "str",
+            "weiDecimals": "int"
+          }
+        ],
+        "universe": [
+          {
+            "index": "int",
+            "isCanonical": "bool",
+            "name": "str",
+            "tokens": [
+              "int"
+            ]
+          }
+        ]
+      }
+    ],
+    "spotMetaAndAssetCtxs": [
+      [
+        {
+          "tokens": [
+            {
+              "deployerTradingFeeShare": "decimal",
+              "evmContract": "NoneType",
+              "fullName": "str",
+              "index": "int",
+              "isCanonical": "bool",
+              "name": "str",
+              "szDecimals": "int",
+              "tokenId": "str",
+              "weiDecimals": "int"
+            }
+          ],
+          "universe": [
+            {
+              "index": "int",
+              "isCanonical": "bool",
+              "name": "str",
+              "tokens": [
+                "int"
+              ]
+            }
+          ]
+        },
+        [
+          {
+            "circulatingSupply": "decimal",
+            "coin": "str",
+            "dayBaseVlm": "decimal",
+            "dayNtlVlm": "decimal",
+            "markPx": "decimal",
+            "midPx": "decimal",
+            "prevDayPx": "decimal",
+            "totalSupply": "decimal"
+          }
+        ]
+      ]
+    ],
+    "spotPairDeployAuctionStatus": [
+      {
+        "currentGas": "decimal",
+        "durationSeconds": "int",
+        "endGas": "NoneType",
+        "startGas": "decimal",
+        "startTimeSeconds": "int"
+      }
+    ],
+    "subAccounts": [
+      "NoneType"
+    ],
+    "tokenDetails": [
+      {
+        "circulatingSupply": "decimal",
+        "deployGas": "NoneType",
+        "deployTime": "NoneType",
+        "deployer": "NoneType",
+        "genesis": "NoneType",
+        "maxSupply": "decimal",
+        "name": "str",
+        "nonCirculatingUserBalances": [],
+        "szDecimals": "int",
+        "totalSupply": "decimal",
+        "weiDecimals": "int"
+      }
+    ],
+    "twapHistory": [
+      []
+    ],
+    "userAbstraction": [
+      "str"
+    ],
+    "userDexAbstraction": [
+      "bool"
+    ],
+    "userFees": [
+      {
+        "activeReferralDiscount": "decimal",
+        "dailyUserVlm": [],
+        "feeSchedule": {
+          "add": "decimal",
+          "cross": "decimal",
+          "referralDiscount": "decimal",
+          "spotAdd": "decimal",
+          "spotCross": "decimal",
+          "stakingDiscountTiers": [],
+          "tiers": {
+            "mm": [],
+            "vip": []
+          }
+        },
+        "feeTrialReward": "decimal",
+        "nextTrialAvailableTimestamp": "NoneType",
+        "stakingLink": "NoneType",
+        "trial": "NoneType",
+        "userAddRate": "decimal",
+        "userCrossRate": "decimal",
+        "userSpotAddRate": "decimal",
+        "userSpotCrossRate": "decimal"
+      }
+    ],
+    "userFills": [
+      [
+        {
+          "closedPnl": "decimal",
+          "coin": "str",
+          "crossed": "bool",
+          "dir": "=Open Long",
+          "fee": "decimal",
+          "feeToken": "str",
+          "hash": "str",
+          "oid": "int",
+          "px": "decimal",
+          "side": "=B",
+          "startPosition": "decimal",
+          "sz": "decimal",
+          "tid": "int",
+          "time": "int"
+        }
+      ]
+    ],
+    "userFillsByTime": [
+      [
+        {
+          "closedPnl": "decimal",
+          "coin": "str",
+          "crossed": "bool",
+          "dir": "=Open Long",
+          "fee": "decimal",
+          "feeToken": "str",
+          "hash": "str",
+          "oid": "int",
+          "px": "decimal",
+          "side": "=B",
+          "startPosition": "decimal",
+          "sz": "decimal",
+          "tid": "int",
+          "time": "int"
+        }
+      ]
+    ],
+    "userFunding": [
+      []
+    ],
+    "userNonFundingLedgerUpdates": [
+      [
+        {
+          "delta": {
+            "destination": "str",
+            "fee": "decimal",
+            "type": "=internalTransfer",
+            "usdc": "decimal",
+            "user": "str"
+          },
+          "hash": "str",
+          "time": "int"
+        }
+      ]
+    ],
+    "userRateLimit": [
+      {
+        "cumVlm": "decimal",
+        "nRequestsCap": "int",
+        "nRequestsSurplus": "int",
+        "nRequestsUsed": "int"
+      }
+    ],
+    "userRole": [
+      {
+        "role": "str"
+      }
+    ],
+    "userToMultiSigSigners": [
+      "NoneType"
+    ],
+    "userTwapSliceFills": [
+      []
+    ],
+    "userTwapSliceFillsByTime": [
+      []
+    ],
+    "userVaultEquities": [
+      []
+    ],
+    "validatorStats": [
+      []
+    ],
+    "vaultDetails": [
+      "NoneType"
+    ]
+  },
+  "ws": {
+    "activeAssetCtx": [
+      {
+        "channel": "=activeAssetCtx",
+        "data": {
+          "coin": "str",
+          "ctx": {
+            "dayBaseVlm": "decimal",
+            "dayNtlVlm": "decimal",
+            "funding": "decimal",
+            "impactPxs": [
+              "decimal"
+            ],
+            "markPx": "decimal",
+            "midPx": "decimal",
+            "openInterest": "decimal",
+            "oraclePx": "decimal",
+            "premium": "decimal",
+            "prevDayPx": "decimal"
+          }
+        }
+      }
+    ],
+    "activeAssetData": [
+      {
+        "channel": "=activeAssetData",
+        "data": {
+          "availableToTrade": [
+            "decimal"
+          ],
+          "coin": "str",
+          "leverage": {
+            "type": "=cross",
+            "value": "int"
+          },
+          "markPx": "decimal",
+          "maxTradeSzs": [
+            "decimal"
+          ],
+          "user": "str"
+        }
+      }
+    ],
+    "allDexsAssetCtxs": [
+      {
+        "channel": "=allDexsAssetCtxs",
+        "data": {
+          "ctxs": [
+            [
+              "str",
+              [
+                {
+                  "dayBaseVlm": "decimal",
+                  "dayNtlVlm": "decimal",
+                  "funding": "decimal",
+                  "impactPxs": [
+                    "decimal"
+                  ],
+                  "markPx": "decimal",
+                  "midPx": "decimal",
+                  "openInterest": "decimal",
+                  "oraclePx": "decimal",
+                  "premium": "decimal",
+                  "prevDayPx": "decimal"
+                }
+              ]
+            ]
+          ]
+        }
+      }
+    ],
+    "allDexsClearinghouseState": [
+      {
+        "channel": "=allDexsClearinghouseState",
+        "data": {
+          "clearinghouseStates": [
+            [
+              "str",
+              {
+                "assetPositions": [],
+                "crossMaintenanceMarginUsed": "decimal",
+                "crossMarginSummary": {
+                  "accountValue": "decimal",
+                  "totalMarginUsed": "decimal",
+                  "totalNtlPos": "decimal",
+                  "totalRawUsd": "decimal"
+                },
+                "marginSummary": {
+                  "accountValue": "decimal",
+                  "totalMarginUsed": "decimal",
+                  "totalNtlPos": "decimal",
+                  "totalRawUsd": "decimal"
+                },
+                "time": "int",
+                "withdrawable": "decimal"
+              }
+            ]
+          ],
+          "user": "str"
+        }
+      }
+    ],
+    "allMids": [
+      {
+        "channel": "=allMids",
+        "data": {
+          "mids": {
+            "@0": "decimal",
+            "BTC": "decimal",
+            "ETH": "decimal"
+          }
+        }
+      }
+    ],
+    "bbo": [
+      {
+        "channel": "=bbo",
+        "data": {
+          "bbo": [
+            {
+              "n": "int",
+              "px": "decimal",
+              "sz": "decimal"
+            }
+          ],
+          "coin": "str",
+          "time": "int"
+        }
+      }
+    ],
+    "candle": [
+      {
+        "channel": "=candle",
+        "data": {
+          "T": "int",
+          "c": "decimal",
+          "h": "decimal",
+          "i": "str",
+          "l": "decimal",
+          "n": "int",
+          "o": "decimal",
+          "s": "str",
+          "t": "int",
+          "v": "decimal"
+        }
+      }
+    ],
+    "clearinghouseState": [
+      {
+        "channel": "=clearinghouseState",
+        "data": {
+          "clearinghouseState": {
+            "assetPositions": [],
+            "crossMaintenanceMarginUsed": "decimal",
+            "crossMarginSummary": {
+              "accountValue": "decimal",
+              "totalMarginUsed": "decimal",
+              "totalNtlPos": "decimal",
+              "totalRawUsd": "decimal"
+            },
+            "marginSummary": {
+              "accountValue": "decimal",
+              "totalMarginUsed": "decimal",
+              "totalNtlPos": "decimal",
+              "totalRawUsd": "decimal"
+            },
+            "time": "int",
+            "withdrawable": "decimal"
+          },
+          "dex": "str",
+          "user": "str"
+        }
+      }
+    ],
+    "fastAssetCtxs": [
+      {
+        "channel": "=fastAssetCtxs",
+        "data": {
+          "@0": {
+            "markPx": "decimal",
+            "midPx": "decimal"
+          },
+          "BTC": {
+            "markPx": "decimal",
+            "midPx": "decimal"
+          },
+          "ETH": {
+            "markPx": "decimal",
+            "midPx": "decimal"
+          },
+          "xyz:XYZ": {
+            "markPx": "decimal",
+            "midPx": "decimal"
+          }
+        }
+      }
+    ],
+    "l2": [
+      {
+        "channel": "=l2",
+        "data": {
+          "s": {
+            "coin": "str",
+            "levels": [
+              [
+                {
+                  "n": "int",
+                  "px": "decimal",
+                  "sz": "decimal"
+                }
+              ]
+            ],
+            "time": "int"
+          }
+        }
+      }
+    ],
+    "l2Book": [
+      {
+        "channel": "=l2Book",
+        "data": {
+          "coin": "str",
+          "levels": [
+            [
+              {
+                "n": "int",
+                "px": "decimal",
+                "sz": "decimal"
+              }
+            ]
+          ],
+          "time": "int"
+        }
+      }
+    ],
+    "notification": [
+      {
+        "channel": "=notification",
+        "data": {
+          "notification": "str"
+        }
+      }
+    ],
+    "openOrders": [
+      {
+        "channel": "=openOrders",
+        "data": {
+          "dex": "str",
+          "orders": [
+            {
+              "children": [],
+              "coin": "str",
+              "isPositionTpsl": "bool",
+              "isTrigger": "bool",
+              "limitPx": "decimal",
+              "oid": "int",
+              "orderType": "str",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "tif": "str",
+              "timestamp": "int",
+              "triggerCondition": "str",
+              "triggerPx": "decimal"
+            }
+          ],
+          "user": "str"
+        }
+      }
+    ],
+    "orderUpdates": [
+      {
+        "channel": "=orderUpdates",
+        "data": [
+          {
+            "order": {
+              "children": [],
+              "coin": "str",
+              "isPositionTpsl": "bool",
+              "isTrigger": "bool",
+              "limitPx": "decimal",
+              "oid": "int",
+              "orderType": "str",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "tif": "str",
+              "timestamp": "int",
+              "triggerCondition": "str",
+              "triggerPx": "decimal"
+            },
+            "status": "=open",
+            "statusTimestamp": "int"
+          },
+          {
+            "order": {
+              "children": [],
+              "coin": "str",
+              "isPositionTpsl": "bool",
+              "isTrigger": "bool",
+              "limitPx": "decimal",
+              "oid": "int",
+              "orderType": "str",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "tif": "str",
+              "timestamp": "int",
+              "triggerCondition": "str",
+              "triggerPx": "decimal"
+            },
+            "status": "=filled",
+            "statusTimestamp": "int"
+          },
+          {
+            "order": {
+              "children": [],
+              "coin": "str",
+              "isPositionTpsl": "bool",
+              "isTrigger": "bool",
+              "limitPx": "decimal",
+              "oid": "int",
+              "orderType": "str",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "tif": "str",
+              "timestamp": "int",
+              "triggerCondition": "str",
+              "triggerPx": "decimal"
+            },
+            "status": "=canceled",
+            "statusTimestamp": "int"
+          },
+          {
+            "order": {
+              "children": [],
+              "coin": "str",
+              "isPositionTpsl": "bool",
+              "isTrigger": "bool",
+              "limitPx": "decimal",
+              "oid": "int",
+              "orderType": "str",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "tif": "str",
+              "timestamp": "int",
+              "triggerCondition": "str",
+              "triggerPx": "decimal"
+            },
+            "status": "=canceled",
+            "statusTimestamp": "int"
+          }
+        ]
+      }
+    ],
+    "outcomeMetaUpdates": [
+      {
+        "channel": "=outcomeMetaUpdates",
+        "data": []
+      }
+    ],
+    "pac": [
+      {
+        "channel": "=pac",
+        "data": [
+          [
+            "str",
+            [
+              {
+                "dayBaseVlm": "decimal",
+                "dayNtlVlm": "decimal",
+                "funding": "decimal",
+                "impactPxs": [
+                  "decimal"
+                ],
+                "markPx": "decimal",
+                "midPx": "decimal",
+                "openInterest": "decimal",
+                "oraclePx": "decimal",
+                "premium": "decimal",
+                "prevDayPx": "decimal"
+              }
+            ]
+          ]
+        ]
+      }
+    ],
+    "sac": [
+      {
+        "channel": "=sac",
+        "data": {
+          "@0": {
+            "circulatingSupply": "decimal",
+            "coin": "str",
+            "dayBaseVlm": "decimal",
+            "dayNtlVlm": "decimal",
+            "markPx": "decimal",
+            "midPx": "decimal",
+            "prevDayPx": "decimal",
+            "totalSupply": "decimal"
+          }
+        }
+      }
+    ],
+    "spotState": [
+      {
+        "channel": "=spotState",
+        "data": {
+          "spotState": {
+            "balances": []
+          },
+          "user": "str"
+        }
+      }
+    ],
+    "trades": [
+      {
+        "channel": "=trades",
+        "data": [
+          {
+            "coin": "str",
+            "hash": "str",
+            "px": "decimal",
+            "side": "=B",
+            "sz": "decimal",
+            "tid": "int",
+            "time": "int",
+            "users": [
+              "str"
+            ]
+          }
+        ]
+      }
+    ],
+    "twapStates": [
+      {
+        "channel": "=twapStates",
+        "data": {
+          "dex": "str",
+          "states": [],
+          "user": "str"
+        }
+      }
+    ],
+    "userEvents": [
+      {
+        "channel": "=user",
+        "data": {
+          "fills": [
+            {
+              "closedPnl": "decimal",
+              "coin": "str",
+              "crossed": "bool",
+              "dir": "=Open Long",
+              "fee": "decimal",
+              "feeToken": "str",
+              "hash": "str",
+              "oid": "int",
+              "px": "decimal",
+              "side": "=B",
+              "startPosition": "decimal",
+              "sz": "decimal",
+              "tid": "int",
+              "time": "int"
+            }
+          ]
+        }
+      }
+    ],
+    "userFills": [
+      {
+        "channel": "=userFills",
+        "data": {
+          "fills": [
+            {
+              "closedPnl": "decimal",
+              "coin": "str",
+              "crossed": "bool",
+              "dir": "=Open Long",
+              "fee": "decimal",
+              "feeToken": "str",
+              "hash": "str",
+              "oid": "int",
+              "px": "decimal",
+              "side": "=B",
+              "startPosition": "decimal",
+              "sz": "decimal",
+              "tid": "int",
+              "time": "int"
+            }
+          ],
+          "isSnapshot": "bool",
+          "user": "str"
+        }
+      }
+    ],
+    "userFundings": [
+      {
+        "channel": "=userFundings",
+        "data": {
+          "fundings": [],
+          "isSnapshot": "bool",
+          "user": "str"
+        }
+      }
+    ],
+    "userNonFundingLedgerUpdates": [
+      {
+        "channel": "=userNonFundingLedgerUpdates",
+        "data": {
+          "isSnapshot": "bool",
+          "nonFundingLedgerUpdates": [
+            {
+              "delta": {
+                "destination": "str",
+                "fee": "decimal",
+                "type": "=internalTransfer",
+                "usdc": "decimal",
+                "user": "str"
+              },
+              "hash": "str",
+              "time": "int"
+            }
+          ],
+          "user": "str"
+        }
+      }
+    ],
+    "userTwapHistory": [
+      {
+        "channel": "=userTwapHistory",
+        "data": {
+          "history": [],
+          "isSnapshot": "bool",
+          "user": "str"
+        }
+      }
+    ],
+    "userTwapSliceFills": [
+      {
+        "channel": "=userTwapSliceFills",
+        "data": {
+          "isSnapshot": "bool",
+          "twapSliceFills": [],
+          "user": "str"
+        }
+      }
+    ],
+    "webData2": [
+      {
+        "channel": "=webData2",
+        "data": {
+          "clearinghouseState": {
+            "assetPositions": [],
+            "crossMaintenanceMarginUsed": "decimal",
+            "crossMarginSummary": {
+              "accountValue": "decimal",
+              "totalMarginUsed": "decimal",
+              "totalNtlPos": "decimal",
+              "totalRawUsd": "decimal"
+            },
+            "marginSummary": {
+              "accountValue": "decimal",
+              "totalMarginUsed": "decimal",
+              "totalNtlPos": "decimal",
+              "totalRawUsd": "decimal"
+            },
+            "time": "int",
+            "withdrawable": "decimal"
+          },
+          "openOrders": [
+            {
+              "coin": "str",
+              "limitPx": "decimal",
+              "oid": "int",
+              "origSz": "decimal",
+              "reduceOnly": "bool",
+              "side": "=B",
+              "sz": "decimal",
+              "timestamp": "int"
+            }
+          ],
+          "user": "str"
+        }
+      }
+    ],
+    "webData3": [
+      {
+        "channel": "=webData3",
+        "data": {
+          "userState": {
+            "agentAddress": "NoneType",
+            "agentValidUntil": "NoneType",
+            "cumLedger": "decimal",
+            "isVault": "bool",
+            "serverTime": "int",
+            "user": "str"
+          }
+        }
+      }
+    ]
+  }
+}

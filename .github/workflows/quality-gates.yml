@@ -16,8 +16,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-08-22
@@ -27,6 +25,13 @@ jobs:
           cache: pip
           cache-dependency-path: lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility/requirements.txt
       - run: bash scripts/check_veldra_hyperliquid_compatibility.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hyperliquid-compatibility
+          path: target/hyperliquid-compatibility.json
+          if-no-files-found: error
 
   hard-gates:
     name: Hard gates

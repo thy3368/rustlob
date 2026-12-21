@@ -48,7 +48,6 @@ impl EventSource for Replay {
                 let mut rows = query("recentTrades")?;
                 rows[0]["time"] = json!(t);
                 rows[0]["tid"] = json!(n + 1);
-                rows[0]["users"] = json!([format!("0x{:040x}", 1), format!("0x{:040x}", 2)]);
                 rows
             }
             "candle" => {

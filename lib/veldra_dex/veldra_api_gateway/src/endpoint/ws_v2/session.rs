@@ -19,8 +19,16 @@ fn handle(c: &mut Connection, input: &str) -> Result<Vec<Value>, &'static str> {
         Some("post") => Ok(vec![post(&c.ws, &v)?]),
         Some("subscribe" | "unsubscribe") => {
             let first = c.change(&v["subscription"], v["method"] == "subscribe")?;
+            let mut subscription = v["subscription"].clone();
+            if subscription["type"] == "l2Book" {
+                if let Some(fields) = subscription.as_object_mut() {
+                    fields.entry("nSigFigs").or_insert(Value::Null);
+                    fields.entry("mantissa").or_insert(Value::Null);
+                    fields.entry("fast").or_insert(Value::Bool(false));
+                }
+            }
             let mut frames = vec![
-                json!({"channel":"subscriptionResponse","data":{"method":v["method"],"subscription":v["subscription"]}}),
+                json!({"channel":"subscriptionResponse","data":{"method":v["method"],"subscription":subscription}}),
             ];
             frames.extend(first);
             Ok(frames)

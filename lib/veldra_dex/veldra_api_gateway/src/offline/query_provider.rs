@@ -244,7 +244,7 @@ impl InfoProvider for Snapshots {
 "allPerpMetas"=>json!([meta(""),meta("xyz")]),
 "spotMeta"=>self.spot.clone(),"spotMetaAndAssetCtxs"=>json!([self.spot,[context(25,true)]]),
 "l2Book"=>return book(q,0),"candleSnapshot"=>return candles(&q["req"]),
-"recentTrades"=>json!([{"coin":coin,"time":TIME,"px":market(coin)?.1.to_string(),"sz":"1","side":"B","tid":1,"hash":format!("0x{:064x}",1)}]),
+"recentTrades"=>json!([{"coin":coin,"time":TIME,"px":market(coin)?.1.to_string(),"sz":"1","side":"B","tid":1,"users":[format!("0x{:040x}",1),format!("0x{:040x}",2)],"hash":format!("0x{:064x}",1)}]),
 "fundingHistory"=>{market(coin)?;let start=q["startTime"].as_u64().ok_or(INVALID)?;let end=q["endTime"].as_u64().unwrap_or(TIME);
 Value::Array((0..500).rev().map(|n|TIME-n*3600000).filter(|t|(start..=end).contains(t)).map(|t|json!({"coin":coin,"time":t,"fundingRate":"0.00001","premium":"0"})).collect())}
 "predictedFundings"=>Value::Array(["BTC","ETH","xyz:XYZ"].iter().map(|c|json!([c,[["HlPerp",{"fundingRate":"0.00001","nextFundingTime":TIME+3600000}]]])).collect()),

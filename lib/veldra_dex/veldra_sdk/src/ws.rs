@@ -56,6 +56,23 @@ enum Command {
     },
     Close(oneshot::Sender<()>),
 }
+// 官方 l2Book 确认帧会回填省略的默认参数。仍须匹配币种和显式参数。
+fn matches_subscription(request: &Value, ack: &Value) -> bool {
+    if request == ack {
+        return true;
+    }
+    if request["type"] != "l2Book" {
+        return false;
+    }
+    let mut expected = request.clone();
+    if let Some(fields) = expected.as_object_mut() {
+        fields.entry("nSigFigs").or_insert(Value::Null);
+        fields.entry("mantissa").or_insert(Value::Null);
+        fields.entry("fast").or_insert(Value::Bool(false));
+    }
+    expected == *ack
+}
+
 struct PendingControl {
     method: &'static str,
     subscription: Option<Value>,
@@ -319,7 +336,7 @@ async fn run<S>(
                     let Ok(value)=parsed else { if events.try_send(Err(WsClientError::Protocol("invalid JSON frame".into()))).is_err(){break} continue };
                     let channel=value["channel"].as_str().unwrap_or_default();
                     if channel=="subscriptionResponse" {
-                        if controls.front().is_some_and(|p| value["data"]["method"]==p.method && p.subscription.as_ref().is_none_or(|s|s==&value["data"]["subscription"])) && !finish_control(&mut sink, &mut controls, Ok(())).await {
+                        if controls.front().is_some_and(|p| value["data"]["method"]==p.method && p.subscription.as_ref().is_none_or(|s|matches_subscription(s, &value["data"]["subscription"]))) && !finish_control(&mut sink, &mut controls, Ok(())).await {
                             break
                         }
                         continue

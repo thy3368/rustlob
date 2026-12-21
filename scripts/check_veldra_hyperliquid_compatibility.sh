@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 gateway=lib/veldra_dex/veldra_api_gateway
 suite="$gateway/tests/sdk_compatibility"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+mkdir -p "$CARGO_TARGET_DIR"
+export CARGO_TARGET_DIR="$(cd "$CARGO_TARGET_DIR" && pwd)"
+report="$CARGO_TARGET_DIR/hyperliquid-compatibility.json"
+printf '{"result":"FAIL","reason":"gate did not complete"}\n' > "$report"
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export PYTHONDONTWRITEBYTECODE=1
 unset PYTHONPATH
@@ -55,17 +59,19 @@ else
     "$python" -m pip check
 fi
 "$python" "$suite/test_contracts.py"
-cargo build --locked -p example_veldra_api_gateway --bins
+"$python" "$suite/workspace.py" "$tmp/workspace"
+manifest="$tmp/workspace/Cargo.toml"
+cargo build --manifest-path "$manifest" --locked -p example_veldra_api_gateway --bins
 "$python" "$suite/vectors.py" "$tmp/sdk.json"
 diff -u "$gateway/fixtures/exchange/sdk.json" "$tmp/sdk.json"
 echo '[PASS] SDK signing vectors'
 
-cargo test --locked -p example_veldra_api_gateway -p veldra_exchange_protocol -p veldra_sdk \
+cargo test --manifest-path "$manifest" --locked -p example_veldra_api_gateway -p veldra_exchange_protocol -p veldra_sdk \
     | tee "$tmp/rust.log"
 if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' "$tmp/rust.log"; then
     echo 'Rust tests skipped' >&2
     exit 1
 fi
 echo '[PASS] Rust regression tests'
-"$python" "$suite/blackbox.py"
+"$python" "$suite/blackbox.py" --report "$report"
 echo '[PASS] Hyperliquid compatibility'
