@@ -1,0 +1,32 @@
+{
+  "source": "wss://api.hyperliquid.xyz/ws",
+  "request": {
+    "method": "subscribe",
+    "subscription": {
+      "type": "bbo",
+      "coin": "BTC"
+    }
+  },
+  "status": 101,
+  "response": {
+    "channel": "bbo",
+    "data": {
+      "coin": "BTC",
+      "time": 1797819173721,
+      "bbo": [
+        {
+          "px": "46140.0",
+          "sz": "1.36094",
+          "n": 5
+        },
+        {
+          "px": "46141.0",
+          "sz": "15.52904",
+          "n": 46
+        }
+      ]
+    }
+  },
+  "captured_at": "2026-12-21T02:12:53.782246+00:00",
+  "sha256": "a4250c6cef603690b72c659ec3895fea06b6d6f8b56b26647c8f7c959ad13779"
+}

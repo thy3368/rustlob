@@ -449,6 +449,20 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn l2_ack_matches_only_the_requested_book_and_defaults() {
+        let request = json!({"type":"l2Book","coin":"BTC"});
+        let mut ack =
+            json!({"type":"l2Book","coin":"BTC","nSigFigs":null,"mantissa":null,"fast":false});
+        assert!(matches_subscription(&request, &request));
+        assert!(matches_subscription(&request, &ack));
+        ack["fast"] = json!(true);
+        assert!(!matches_subscription(&request, &ack));
+        ack["fast"] = json!(false);
+        ack["coin"] = json!("ETH");
+        assert!(!matches_subscription(&request, &ack));
+    }
+
     #[tokio::test]
     async fn multiplexes_subscription_events_and_concurrent_posts() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

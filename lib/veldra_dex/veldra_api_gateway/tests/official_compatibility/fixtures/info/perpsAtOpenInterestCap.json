@@ -1,0 +1,12 @@
+{
+  "source": "https://api.hyperliquid.xyz/info",
+  "request": {
+    "type": "perpsAtOpenInterestCap"
+  },
+  "status": 200,
+  "response": [
+    "CANTO"
+  ],
+  "captured_at": "2026-12-21T02:19:44.464004+00:00",
+  "sha256": "1c44297c36d10c42534cef0333efb0027af132cded63231be5ce109c4bc80696"
+}

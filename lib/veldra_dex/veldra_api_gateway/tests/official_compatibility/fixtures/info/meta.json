@@ -1,0 +1,34 @@
+{
+  "source": "https://api.hyperliquid.xyz/info",
+  "request": {
+    "type": "meta"
+  },
+  "status": 200,
+  "response": {
+    "universe": [
+      {
+        "szDecimals": 5,
+        "name": "BTC",
+        "maxLeverage": 40,
+        "marginTableId": 56
+      }
+    ],
+    "marginTables": [
+      [
+        50,
+        {
+          "description": "",
+          "marginTiers": [
+            {
+              "lowerBound": "0.0",
+              "maxLeverage": 50
+            }
+          ]
+        }
+      ]
+    ],
+    "collateralToken": 0
+  },
+  "captured_at": "2026-12-21T02:12:14.138713+00:00",
+  "sha256": "39bc80eb1dcbf5231936bedc31ab75b44e915fad0fb8ccd87430f0b432cd364b"
+}

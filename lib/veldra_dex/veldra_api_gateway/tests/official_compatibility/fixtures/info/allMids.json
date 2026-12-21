@@ -1,0 +1,12 @@
+{
+  "source": "https://api.hyperliquid.xyz/info",
+  "request": {
+    "type": "allMids"
+  },
+  "status": 200,
+  "response": {
+    "BTC": "46179.5"
+  },
+  "captured_at": "2026-12-21T02:12:13.442752+00:00",
+  "sha256": "d5f623a63230a1cf2b19f00f49a2c5ed48367279cb8d20559d6c01b339283563"
+}

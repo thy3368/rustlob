@@ -1,0 +1,85 @@
+{
+  "variants": {
+    "userOutcome": [
+      "splitOutcome",
+      "mergeOutcome",
+      "negateOutcome",
+      "mergeQuestion"
+    ],
+    "spotDeploy": [
+      "registerSpot",
+      "registerToken2",
+      "userGenesis",
+      "enableFreezePrivilege",
+      "freezeUser",
+      "revokeFreezePrivilege",
+      "enableQuoteToken",
+      "genesis",
+      "registerHyperliquidity",
+      "setDeployerTradingFeeShare"
+    ],
+    "perpDeploy": [
+      "setOracle",
+      "registerAsset"
+    ],
+    "CSignerAction": [
+      "unjailSelf",
+      "jailSelf"
+    ],
+    "CValidatorAction": [
+      "unregister",
+      "register",
+      "changeProfile"
+    ]
+  },
+  "scenarios": {
+    "order": [
+      "Gtc.resting",
+      "Ioc.filled",
+      "Gtc.resting",
+      "Alo.error",
+      "batch",
+      "trigger.tp",
+      "trigger.sl"
+    ],
+    "scheduleCancel": [
+      "set",
+      "clear"
+    ],
+    "multiSig": [
+      "noop",
+      "usdSend"
+    ]
+  },
+  "stateful": [
+    "openOrders",
+    "frontendOpenOrders",
+    "approvedBuilders",
+    "extraAgents",
+    "delegations"
+  ],
+  "fixtures": {
+    "exchange/cancel": "ed96765528b01a2b95e74f2c7c6fc7cb7cdd25ff2879972a411887fb5f64041b",
+    "exchange/error": "1160cdf627810a08b09e759abefc7d23d45524f9cbd79012c58a76e7d4ec0255",
+    "exchange/filled": "e025c9db038238a7e088e5fa1bd2cd7df3690933fb55db3885b63e48c7d02825",
+    "exchange/resting": "007236b250f1a9ff1ceaf484c5a94846dfdef13a0b92c2b5650f83f2db583c86",
+    "info/allMids": "4d4ff38335f51e2eb92e0dc4ccc9da19a580648d3dd8dcb3e1d8905a9970715c",
+    "info/delegatorHistory": "636ab2b6b1d63050883142ba3c58d40a24d15b9dbca5c1513ac91eedb43df5c5",
+    "info/delegatorRewards": "f373b1884e91350020e9a915af9e67aaf56a39c4cd70e0cee2d118e1dc3a44c9",
+    "info/l2Book": "5e31bdaddee437a49a1e3b9d5f284a715a624f35352ff34ec5895c2942f6a9df",
+    "info/meta": "cd783446a99d9ef44e09ebb953b67f5625f567d813ec5e76285f3889e1823127",
+    "info/metaAndAssetCtxs": "c034e91378c02c19139e945ab7cf9ec5cd2c61d5e1d67ca03380f4ec09f6ddf4",
+    "info/recentTrades": "bb6be5f42433452cc4f4201988bd33c39fd1352092a59e8c23851ec7058a0128",
+    "info/spotMeta": "fa9584a94fe907c4728eeecb7c39c1ff1e2fa9c88da95688ac40a9d1efc6df1e",
+    "info/userTwapSliceFills": "5a490932fb48ac6e7391d7b1f6e2ffaa1bf5683909bfb4381a25738827ee585d",
+    "info/userVaultEquities": "64aa577decdcff8777f92cdc32b06436f23cc6543a015529632454eb6d28fc32",
+    "ws/allMids": "ee9e46aed5bc0ab86c43f4c1fdb187ef70528ef792e4f9aa59e693cbe358feae",
+    "ws/bbo": "6551abc400f39e280f0adca69a60e0f34dbdf948d3c31fd4345f4417c9af7546",
+    "ws/l2Book": "67cb58cc0c9f169ca5a9198c9d6e0fad403759667a457dd6f0f13627134c4933",
+    "ws/subscribe": "0de253c8a48b48cba5a58061abf642b4c65aa8ffb85bfad70dbc1d1f1b83df54",
+    "ws/trades": "730295d20989f0b5db0151d3690045f0abd971b703b84c533171406b2fcec8e4",
+    "ws/unsubscribe": "048f2bc2e41bdd663bfca89289451fa9d85d03cb5b8f4964cf94d8d9834693a2",
+    "info/outcomeTemplates": "40722e166c9e490d83c5eabbc9142342fc43aa6a7c0746c246786be72398cd9c",
+    "info/perpsAtOpenInterestCap": "ed43b4e2176a7bb2bfeb0e1e74aee6f433e32dfed119253fe3122b35738ffae1"
+  }
+}

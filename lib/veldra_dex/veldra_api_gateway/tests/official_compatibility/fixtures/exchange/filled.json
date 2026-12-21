@@ -1,0 +1,27 @@
+{
+  "source": "design/myskill/\u7ade\u54c1\u5206\u6790/hyperliquid/api/exchange-endpoint.md",
+  "revision": "8e99be4143ad2231cfe684c5277dd9d7ce3e9d66",
+  "snapshot_commit_time": "2026-06-17T10:22:43+08:00",
+  "request": {
+    "type": "order"
+  },
+  "status": 200,
+  "response": {
+    "status": "ok",
+    "response": {
+      "type": "order",
+      "data": {
+        "statuses": [
+          {
+            "filled": {
+              "totalSz": "0.02",
+              "avgPx": "1891.4",
+              "oid": 77747314
+            }
+          }
+        ]
+      }
+    }
+  },
+  "sha256": "29fdfb04dc893431c48e0b3fd6c1bc5fc1639bd75d585b1373da64c818470fd3"
+}

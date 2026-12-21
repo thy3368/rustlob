@@ -1,0 +1,31 @@
+{
+  "source": "wss://api.hyperliquid.xyz/ws",
+  "request": {
+    "method": "subscribe",
+    "subscription": {
+      "type": "trades",
+      "coin": "BTC"
+    }
+  },
+  "status": 101,
+  "response": {
+    "channel": "trades",
+    "data": [
+      {
+        "coin": "BTC",
+        "side": "A",
+        "px": "46143.0",
+        "sz": "0.7482",
+        "time": 1797819162473,
+        "hash": "0x0b61dc70cb2184150cdb044b6bad9c02024e00566624a2e7af2a87c38a255dff",
+        "tid": 473864666295808,
+        "users": [
+          "0x4e60e3a4a32d63d245aa4e4ce304b4254b088f95",
+          "0x3ff54fd26855db3758d0b5ae7aed47440c47f705"
+        ]
+      }
+    ]
+  },
+  "captured_at": "2026-12-21T02:12:54.866889+00:00",
+  "sha256": "4ce214788fc3160b71232c9eebcca325e522f3d5c89414c03359255acbba33da"
+}

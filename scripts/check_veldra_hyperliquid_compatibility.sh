@@ -8,14 +8,18 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
 mkdir -p "$CARGO_TARGET_DIR"
 export CARGO_TARGET_DIR="$(cd "$CARGO_TARGET_DIR" && pwd)"
 report="$CARGO_TARGET_DIR/hyperliquid-compatibility.json"
-printf '{"result":"FAIL","reason":"gate did not complete"}\n' > "$report"
+stage=environment
+failure_report() {
+    printf '{"result":"FAIL","stage":"%s"}\n' "$stage" > "$report"
+}
+failure_report
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export PYTHONDONTWRITEBYTECODE=1
 unset PYTHONPATH
 venv="${HL_COMPAT_VENV:-$CARGO_TARGET_DIR/hl-compat-venv}"
 python="$venv/bin/python"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'if [[ $? -ne 0 ]]; then failure_report; fi; rm -rf "$tmp"' EXIT
 
 check_sdk() {
     "$python" - "$suite/requirements.txt" <<'PY'
@@ -58,14 +62,18 @@ else
     fi
     "$python" -m pip check
 fi
+stage=contracts
 "$python" "$suite/test_contracts.py"
+stage=build
 "$python" "$suite/workspace.py" "$tmp/workspace"
 manifest="$tmp/workspace/Cargo.toml"
 cargo build --manifest-path "$manifest" --locked -p example_veldra_api_gateway --bins
+stage=vectors
 "$python" "$suite/vectors.py" "$tmp/sdk.json"
 diff -u "$gateway/fixtures/exchange/sdk.json" "$tmp/sdk.json"
 echo '[PASS] SDK signing vectors'
 
+stage=rust
 cargo test --manifest-path "$manifest" --locked -p example_veldra_api_gateway -p veldra_exchange_protocol -p veldra_sdk \
     | tee "$tmp/rust.log"
 if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' "$tmp/rust.log"; then
@@ -73,5 +81,6 @@ if grep -Eq '[1-9][0-9]* ignored|[1-9][0-9]* filtered out' "$tmp/rust.log"; then
     exit 1
 fi
 echo '[PASS] Rust regression tests'
+stage=blackbox
 "$python" "$suite/blackbox.py" --report "$report"
 echo '[PASS] Hyperliquid compatibility'

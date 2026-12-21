@@ -51,6 +51,29 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "one child"):
             scenario(dict(action, mergeOutcome={}), {})
 
+    def test_missing_deploy_variant_and_order_cardinality(self):
+        evidence = Evidence()
+        evidence.observed = {**evidence.plan["variants"], **evidence.plan["scenarios"]}
+        evidence.observed["spotDeploy"] = evidence.observed["spotDeploy"][:-1]
+        with self.assertRaisesRegex(AssertionError, "spotDeploy"):
+            evidence.finish({})
+        with self.assertRaisesRegex(AssertionError, "status count"):
+            scenario({"type": "order", "orders": [{}, {}]},
+                     {"response": {"data": {"statuses": ["success"]}}})
+
+    def test_official_book_and_order_fields(self):
+        evidence = Evidence()
+        book = evidence.samples["ws/l2Book"]["response"]
+        actual = json.loads(json.dumps(book))
+        actual["data"]["levels"].pop()
+        with self.assertRaisesRegex(AssertionError, "levels"):
+            compare(book, actual, "ws/l2Book")
+        order = evidence.samples["exchange/resting"]["response"]
+        actual = json.loads(json.dumps(order))
+        del actual["response"]["data"]["statuses"][0]["resting"]["oid"]
+        with self.assertRaisesRegex(AssertionError, "oid"):
+            compare(order, actual, "exchange/resting")
+
     def test_nonempty_required(self):
         baseline = json.loads(BASE.read_text())
         for name in Evidence().plan["stateful"]:

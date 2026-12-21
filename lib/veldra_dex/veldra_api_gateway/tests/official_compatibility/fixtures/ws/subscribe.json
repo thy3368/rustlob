@@ -1,0 +1,26 @@
+{
+  "source": "wss://api.hyperliquid.xyz/ws",
+  "request": {
+    "method": "subscribe",
+    "subscription": {
+      "type": "l2Book",
+      "coin": "BTC"
+    }
+  },
+  "status": 101,
+  "response": {
+    "channel": "subscriptionResponse",
+    "data": {
+      "method": "subscribe",
+      "subscription": {
+        "type": "l2Book",
+        "coin": "BTC",
+        "nSigFigs": null,
+        "mantissa": null,
+        "fast": false
+      }
+    }
+  },
+  "captured_at": "2026-12-21T02:12:52.618426+00:00",
+  "sha256": "a7708bd7ad5919be53f1da5c2ef496452b6e59dabaffb0766559c40114260fa7"
+}

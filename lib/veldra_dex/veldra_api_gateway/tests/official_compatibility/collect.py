@@ -11,7 +11,8 @@ import websocket
 
 HTTP = "https://api.hyperliquid.xyz/info"
 WS = "wss://api.hyperliquid.xyz/ws"
-INFO = ("allMids", "meta", "metaAndAssetCtxs", "spotMeta", "l2Book", "recentTrades")
+INFO = ("allMids", "meta", "metaAndAssetCtxs", "spotMeta", "l2Book", "recentTrades",
+        "perpsAtOpenInterestCap", "outcomeTemplates")
 CHANNELS = ("l2Book", "bbo", "trades", "allMids")
 
 

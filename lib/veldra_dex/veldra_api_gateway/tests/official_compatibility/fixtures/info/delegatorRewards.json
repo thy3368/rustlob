@@ -1,0 +1,17 @@
+{
+  "source": "design/myskill/\u7ade\u54c1\u5206\u6790/hyperliquid/api/info-endpoint.md",
+  "revision": "8e99be4143ad2231cfe684c5277dd9d7ce3e9d66",
+  "snapshot_commit_time": "2026-06-17T10:22:43+08:00",
+  "request": {
+    "type": "delegatorRewards"
+  },
+  "status": 200,
+  "response": [
+    {
+      "time": 1736726400073,
+      "source": "delegation",
+      "totalAmount": "0.73117184"
+    }
+  ],
+  "sha256": "8ea187c3519c87a95d5a8b7719ae6dbfcce6d0e7def42f15879d62cb13cbd2c8"
+}

@@ -1,0 +1,53 @@
+{
+  "source": "https://api.hyperliquid.xyz/info",
+  "request": {
+    "type": "metaAndAssetCtxs"
+  },
+  "status": 200,
+  "response": [
+    {
+      "universe": [
+        {
+          "szDecimals": 5,
+          "name": "BTC",
+          "maxLeverage": 40,
+          "marginTableId": 56
+        }
+      ],
+      "marginTables": [
+        [
+          50,
+          {
+            "description": "",
+            "marginTiers": [
+              {
+                "lowerBound": "0.0",
+                "maxLeverage": 50
+              }
+            ]
+          }
+        ]
+      ],
+      "collateralToken": 0
+    },
+    [
+      {
+        "funding": "0.0000050065",
+        "openInterest": "46041.33874",
+        "prevDayPx": "46790.0",
+        "dayNtlVlm": "2650054935.9088716507",
+        "premium": "-0.0004308861",
+        "oraclePx": "46183.9",
+        "markPx": "46161.9",
+        "midPx": "46163.5",
+        "impactPxs": [
+          "46163.0",
+          "46164.0"
+        ],
+        "dayBaseVlm": "56985.27863"
+      }
+    ]
+  ],
+  "captured_at": "2026-12-21T02:12:14.768422+00:00",
+  "sha256": "7885055228074a0aa5bacfe574a4f1a96b54c3b59c11579bb06284514b2a9f11"
+}

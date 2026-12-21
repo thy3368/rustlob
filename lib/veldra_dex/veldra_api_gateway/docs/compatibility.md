@@ -1,5 +1,12 @@
 # 本地协议兼容性矩阵
 
+## V2 独立证据（2026-12-21）
+
+- 公开行情样例覆盖 Info 的 allMids、meta、metaAndAssetCtxs、spotMeta、l2Book、recentTrades，以及 WS 的 allMids、trades、bbo、l2Book 和 l2Book 订阅、退订确认。已对齐 recentTrades 的 users、spotMeta 的 deployerTradingFeeShare 以及确认帧中的 nSigFigs、mantissa、fast 默认值。
+- 文档样例核对 order 的 resting、filled、error 和 cancel 的 success。5 组嵌套动作的 21 个已建模变体均验证本地受理，未确认真实部署或验证者业务执行。
+- openOrders、frontendOpenOrders、approvedBuilders、extraAgents、delegations 同时覆盖本地空集合和有数据的响应。
+- 仅本地空集合且有非空参照的 6 项为 perpsAtOpenInterestCap、outcomeTemplates（公开服务），userTwapSliceFills、userVaultEquities、delegatorHistory、delegatorRewards（文档）。userFunding、userTwapSliceFillsByTime、twapHistory、validatorStats 无独立非空参照。官方对仅含 type 的 validatorStats 请求返回 422，本地为 200 空数组，列为已知差异。
+
 ## 强类型协议状态
 
 Exchange V5 的 HTTP Request Envelope、Signature、49 个顶层 Action、已建模嵌套命令及主要响应状态已提供 Serde 类型。验签按类型化动作分类，并从原始有序 JSON 读取签名数据，以保持 MessagePack 与 Action Hash 的输入顺序和字符串数值精度。Gateway 的 ExchangeExecutor 与离线模拟器使用强类型命令和结果。HotStuff 执行器使用强类型命令，但仅执行 order、cancel 和 cancelByCloid。部署、验证者子操作及所有可选字段仍需用固定 SDK 的全量变体样例核对，不能据顶层 Action 覆盖宣称所有子变体均已验证。离线账户投影和 ledger 仍以 JSON 值存储。
@@ -63,10 +70,10 @@ Exchange V5 的 HTTP Request Envelope、Signature、49 个顶层 Action、已建
 |validatorL1Stream|成功受理|actions|
 |authorizeAqav2Role|成功受理|actions|
 |gossipPriorityBid|成功受理|actions|
-|spotDeploy|成功受理，未穷举变体|actions 各一个变体|
-|perpDeploy|成功受理，未穷举变体|actions 各一个变体|
-|CSignerAction|成功受理，未穷举变体|actions 各一个变体|
-|CValidatorAction|成功受理，未穷举变体|actions 各一个变体|
+|spotDeploy|模拟受理|actions 10 个已建模变体|
+|perpDeploy|模拟受理|actions 2 个已建模变体|
+|CSignerAction|模拟受理|actions 2 个已建模变体|
+|CValidatorAction|模拟受理|actions 3 个已建模变体|
 |userOutcome|成功受理|actions 四种变体|
 |sendToEvmWithData|签名字段推定，账本模拟|actions 自定义 typed data，未获官方向量|
 

@@ -1,0 +1,25 @@
+{
+  "source": "https://api.hyperliquid.xyz/info",
+  "request": {
+    "type": "recentTrades",
+    "coin": "BTC"
+  },
+  "status": 200,
+  "response": [
+    {
+      "coin": "BTC",
+      "side": "B",
+      "px": "46164.0",
+      "sz": "0.02164",
+      "time": 1797819135513,
+      "hash": "0x9e7eb9fcc751d8a49ff8044b6bac2802024d00e26254f7764247654f8655b28f",
+      "tid": 313032566506173,
+      "users": [
+        "0x5ad96a3986b9d2cfab1d39c68002edd17263f5ef",
+        "0xecb63caa47c7c4e77f60f1ce858cf28dc2b82b00"
+      ]
+    }
+  ],
+  "captured_at": "2026-12-21T02:12:16.424425+00:00",
+  "sha256": "db23e53044ac1afd13afb74c91e5f65b4b4aad866183832e70dbd7936280a0da"
+}
