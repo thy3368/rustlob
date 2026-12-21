@@ -1,5 +1,6 @@
 """离线生成公开测试向量。仅使用测试密钥。"""
 from pathlib import Path
+import argparse
 import json
 import msgpack
 from eth_account import Account
@@ -27,5 +28,7 @@ for main in (False, True):
     digest = wallet.sign_message(encode_typed_data(full_message=data)).message_hash
     vectors.append(dict(main=main, action=action, nonce=nonce, signature=signature,
                         digest=digest.hex(), signer=wallet.address.lower()))
-(Path(__file__).resolve().parents[2] / "fixtures/exchange/sdk.json").write_text(
-    json.dumps(vectors, indent=2) + "\n")
+parser = argparse.ArgumentParser()
+parser.add_argument("output", type=Path)
+with parser.parse_args().output.open("x") as output:
+    output.write(json.dumps(vectors, indent=2) + "\n")

@@ -35,6 +35,8 @@ cargo test --release -p use_case_executor --test v4_perf -- --ignored --nocaptur
 
 ### 合并前门控
 
+每次 push 和 PR 独立运行 `Hyperliquid Compatibility`。本地执行 `bash scripts/check_veldra_hyperliquid_compatibility.sh`。固定 SDK 签名向量、网关协议场景或三个相关 crate 的测试失败均阻断该检查。该任务不加入提交前 hook。受保护分支需将此检查列为必需项。基线范围与升级流程见 [Gateway README](lib/veldra_dex/veldra_api_gateway/README.md)。
+
 Pull request 和受保护分支还必须通过 CI 中的慢速或基线相关检查：`cargo crap`、`cargo dupes`、`cargo mutants` 及覆盖率检查。它们不塞入每次提交，避免把不稳定或耗时检查伪装成提交级门控。
 
 ### 发布前门控

@@ -4,7 +4,7 @@
 
 Exchange V5 的 HTTP Request Envelope、Signature、49 个顶层 Action、已建模嵌套命令及主要响应状态已提供 Serde 类型。验签按类型化动作分类，并从原始有序 JSON 读取签名数据，以保持 MessagePack 与 Action Hash 的输入顺序和字符串数值精度。Gateway 的 ExchangeExecutor 与离线模拟器使用强类型命令和结果。HotStuff 执行器使用强类型命令，但仅执行 order、cancel 和 cancelByCloid。部署、验证者子操作及所有可选字段仍需用固定 SDK 的全量变体样例核对，不能据顶层 Action 覆盖宣称所有子变体均已验证。离线账户投影和 ledger 仍以 JSON 值存储。
 
-2026-12-19 核对 [官方 API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api) 与 [Python SDK 0.24.0](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/tree/d49a2e6e7032760a5051e4e17f716bf120f461c4)。官方页面不带独立版本号，以下标识为本次读取的 Markdown 内容 SHA-256。
+2026-12-19 核对 [官方 API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api) 与 [Python SDK 0.24.0](https://github.com/hyperliquid-dex/hyperliquid-python-sdk/tree/2fdb18f9517675ea03695a0962bd19eece9c83f0)。官方页面不带独立版本号，以下标识为本次读取的 Markdown 内容 SHA-256。
 
 - [exchange-endpoint](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint) `812ecf7e87ec0470428faa824ab74581907e228c317ff5beb6ef96177ab773ed`
 - [info-endpoint](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) `eb109e17003dd00c36cbdfd3afe58cdc649224b450180f331a9a07ea6f412b10`

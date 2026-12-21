@@ -23,21 +23,35 @@ curl -sS http://127.0.0.1:8080/info -H 'Content-Type: application/json' -d '{"ty
 
 **市场**　BTC、ETH、HYPE/USDC（@0）和 xyz:XYZ 的资产编号依次为 0、1、10000 和 110000。历史行情截止 2026-01-01 00:00 UTC，交易和过期校验使用系统时间。没有主网数据、实际资金结算或撮合引擎。
 
-## 复现
+## Hyperliquid 兼容性门禁
 
-从仓库根目录执行。黑盒测试会启动和关闭两个临时进程，需要回环端口。可用独立 venv 安装固定提交，或使用相同提交的本地 SDK。
+从仓库根目录执行，需 Rust、Git、Python 3.11 或 3.12 和本地回环端口。
 
 ```sh
-cargo build -p example_veldra_api_gateway --bins
-cargo test -p example_veldra_api_gateway
-cargo clippy -p example_veldra_api_gateway --all-targets -- -D warnings
-python3 -m venv /tmp/veldra-test
-/tmp/veldra-test/bin/python -m pip install -r lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility/requirements.txt
-/tmp/veldra-test/bin/python lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility/vectors.py
-/tmp/veldra-test/bin/python lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility/blackbox.py
+bash scripts/check_veldra_hyperliquid_compatibility.sh
 ```
 
-[兼容性矩阵](docs/compatibility.md) 标明逐项测试、模拟范围与未核实行为。替换后端时实现 `ExchangeExecutor`、`InfoProvider` 和 `EventSource`，在启动器注入端点。通用网关只处理路由组合和服务生命周期。
+首次执行会在 Cargo 目标目录创建 `hl-compat-venv` 并下载依赖。已有独立环境可设置 `HL_COMPAT_VENV` 指向虚拟环境根目录，门禁只读使用该环境。两种运行方式都检查 SDK 版本及 Python 源码摘要。黑盒测试只连接本地临时网关，不需要真实钱包。
+
+门禁逐字节比较 6 条 SDK 签名向量，运行三个 crate 的测试，再通过两个启动器检查实际请求和响应。`tests/sdk_compatibility/contracts.json` 按接口名称记录 49 种交易动作、63 种查询和 28 种订阅。每个名称下的数组按执行顺序保存场景。字段允许扩展，已有字段必须保留。标记 `=ok` 等表示固定枚举值，`decimal` 表示十进制字符串。同构数组验证每个元素，异构数组按位置验证，空样例只验证空数组。
+
+### 审查和更新基线
+
+固定官方 SDK 0.24.0 标签对应的提交 `2fdb18f9517675ea03695a0962bd19eece9c83f0`。升级时同时审查 requirements、脚本中的版本及源码摘要、协议矩阵和新增测试场景。源码摘要按相对路径排序，对每个 Python 文件依次拼接相对路径、零字节、文件内容、零字节后计算 SHA-256。
+
+在构建网关并准备好对应 SDK 后，可单独生成候选文件。以下命令只创建新文件。
+
+```sh
+suite=lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility
+python_bin="${HL_COMPAT_VENV:-${CARGO_TARGET_DIR:-target}/hl-compat-venv}/bin/python"
+candidate=$(mktemp -d)
+"$python_bin" "$suite/vectors.py" "$candidate/sdk.json"
+"$python_bin" "$suite/blackbox.py" --candidate "$candidate/contracts.json"
+diff -u "$suite/../../fixtures/exchange/sdk.json" "$candidate/sdk.json"
+diff -u "$suite/contracts.json" "$candidate/contracts.json"
+```
+
+签名向量来自官方 SDK。响应结构来自本地模拟器，代表已验证场景的回归基线。逐项对照官方接口和 SDK 审查差异，确认后才替换相应文件并重新运行门禁。空样例、模拟受理和未验证行为见[兼容性矩阵](docs/compatibility.md)。替换后端时实现 `ExchangeExecutor`、`InfoProvider` 和 `EventSource`，在启动器注入端点。通用网关只处理路由组合和服务生命周期。
 
 ## 协议与网关的职责
 

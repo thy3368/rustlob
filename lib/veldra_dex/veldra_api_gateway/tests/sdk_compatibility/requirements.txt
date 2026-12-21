@@ -1,2 +1,2 @@
-hyperliquid-python-sdk @ git+https://github.com/hyperliquid-dex/hyperliquid-python-sdk.git@d49a2e6e7032760a5051e4e17f716bf120f461c4
+hyperliquid-python-sdk @ git+https://github.com/hyperliquid-dex/hyperliquid-python-sdk.git@2fdb18f9517675ea03695a0962bd19eece9c83f0
 websocket-client==1.9.2

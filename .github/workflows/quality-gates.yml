@@ -8,6 +8,26 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  hyperliquid-compatibility:
+    name: Hyperliquid Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-08-22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: lib/veldra_dex/veldra_api_gateway/tests/sdk_compatibility/requirements.txt
+      - run: bash scripts/check_veldra_hyperliquid_compatibility.sh
+
   hard-gates:
     name: Hard gates
     runs-on: ubuntu-latest

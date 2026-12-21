@@ -1,5 +1,7 @@
 """仅连接临时回环地址，两个进程均在结束时关闭。"""
+import argparse
 import base64
+import signal
 import json
 import os
 from queue import Queue
@@ -13,7 +15,9 @@ from pathlib import Path
 import requests
 import websocket
 from eth_account import Account
+from hyperliquid.api import API
 from hyperliquid.exchange import Exchange
+from contracts import Contracts
 from hyperliquid.info import Info
 from hyperliquid.utils import signing
 
@@ -52,7 +56,11 @@ def server(name):
         yield url
     finally:
         proc.terminate()
-        proc.wait(timeout=5)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 def signed(action, key=wallet, expiry=None, main=False):
@@ -90,6 +98,7 @@ def ws_suite(url, info):
     assert call(method="subscribe", subscription={"type": "bad"})["channel"] == "error"
     for q in json.loads((root / "fixtures/info/queries.json").read_text()):
         result = info.post("/info", q)
+        contracts.observe("info", q["type"], result)
         reply = call(method="post", id=nonce(), request=dict(type="info", payload=q))
         assert reply["data"]["id"] == last
         assert reply["data"]["response"] == dict(type="info", payload=result), (q, reply)
@@ -104,7 +113,9 @@ def ws_suite(url, info):
         frame = json.loads(ws.recv())
         assert frame["channel"] == ("user" if sub["type"] == "userEvents" else sub["type"]), frame
         if sub["type"] in ("pac", "sac", "fastAssetCtxs"):
-            assert decode(frame["data"])
+            frame["data"] = decode(frame["data"])
+            assert frame["data"]
+        contracts.observe("ws", sub["type"], frame)
         if sub["type"] == "l2":
             assert call(method="subscribe", subscription=sub)["channel"] == "error"
             book = frame["data"]["s"]
@@ -227,9 +238,12 @@ def check(url):
     limit = {"limit": {"tif": "Gtc"}}
     first = ex.order("BTC", True, .01, 62000, limit)
     oid = first["response"]["data"]["statuses"][0]["resting"]["oid"]
-    assert info.open_orders(user)[0]["oid"] == oid
+    resting = info.open_orders(user)[0]
+    assert resting["oid"] == oid and resting["timestamp"] > 0
+    assert (resting["limitPx"], resting["sz"]) == ("62000", "0.01"), resting
     mod = ex.modify_order(oid, "BTC", True, .02, 63000, limit)
     new_id = mod["response"]["data"]["statuses"][0]["resting"]["oid"]
+    assert new_id != oid
     assert ex.cancel("BTC", new_id)["response"]["data"]["statuses"] == ["success"]
     assert info.open_orders(user) == []
     assert ex.update_leverage(4, "BTC")["status"] == "ok"
@@ -241,8 +255,10 @@ def check(url):
     invalid = signed({"type": "noop"})
     invalid["signature"]["s"] = "0x0"
     assert info.post("/exchange", invalid)["status"] == "err"
-    assert requests.post(url+"/exchange", json={}, timeout=3).status_code == 422
-    assert requests.post(url+"/info-v3", json={"type": "openOrders"}, timeout=3).status_code == 422
+    for path, data in [("/exchange", {}), ("/info-v3", {"type": "openOrders"})]:
+        invalid_response = requests.post(url + path, json=data, timeout=3)
+        assert invalid_response.status_code == 422, path
+        assert invalid_response.text == "Failed to deserialize the JSON body into the target type", path
     assert info.post("/exchange-v5", signed({"type": "noop"}))["status"] == "ok"
     ws_suite(url, info)
     actions(info, ex)
@@ -252,7 +268,32 @@ def check(url):
     print("100 allMids requests (ms)", round((time.perf_counter()-started)*1000, 2))
 
 
+def timeout(signum, frame):
+    raise TimeoutError("SDK blackbox timed out or interrupted")
+
+
 if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Python assertions disabled")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate", type=Path)
+    contracts = Contracts(parser.parse_args().candidate)
+    signal.signal(signal.SIGALRM, timeout)
+    signal.signal(signal.SIGTERM, timeout)
+    signal.alarm(120)
+    # SDK 的高层方法和手工签名请求都经由同一 HTTP 入口。
+    sdk_post = API.post
+
+    def checked_post(self, url_path, payload=None):
+        result = sdk_post(self, url_path, payload)
+        if url_path == "/exchange":
+            if result["status"] == "ok":
+                contracts.observe("exchange", payload["action"]["type"], result)
+            else:
+                assert result["status"] == "err" and isinstance(result["response"], str), result
+        return result
+
+    API.post = checked_post
     with server("gateway_all") as base:
         check(base)
     with server("gateway_exchange") as base:
@@ -260,4 +301,6 @@ if __name__ == "__main__":
             assert requests.request("GET" if path == "/ws" else "POST", base+path, timeout=3).status_code == 404
         for path in ["/exchange", "/exchange-v5"]:
             assert requests.post(base+path, json=signed({"type": "noop"}), timeout=3).json()["status"] == "ok"
+    contracts.finish()
+    signal.alarm(0)
     print("SDK and frame tests passed")
