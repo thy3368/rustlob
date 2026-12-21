@@ -262,9 +262,24 @@ pub struct OrderDetails {
     pub timestamp: Option<TimestampMs>,
     #[serde(default)]
     pub reduce_only: Option<bool>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, serde_json::Value>,
+    #[serde(flatten, deserialize_with = "decode_order_extra")]
+    pub extra: BTreeMap<String, Box<serde_json::value::RawValue>>,
 }
+
+// flatten 缓冲的字段不能直接解码为 RawValue。仅对扩展字段重建 JSON，保留 SDK 的公开类型。
+fn decode_order_extra<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Box<serde_json::value::RawValue>>, D::Error> {
+    BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(name, value)| {
+            serde_json::value::to_raw_value(&value)
+                .map(|raw| (name, raw))
+                .map_err(serde::de::Error::custom)
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BookLevel {
     pub px: String,

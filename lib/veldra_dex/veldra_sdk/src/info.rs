@@ -194,8 +194,11 @@ mod tests {
         assert_eq!(value.status, "order");
         let order = value.order.expect("order");
         assert_eq!(order.order.oid.0, 1);
-        assert_eq!(order.order.extra["orderType"], "Limit");
-        assert_eq!(order.order.extra["reduceOnly"], false);
+        assert_eq!(
+            order.order.extra.get("orderType").map(|v| v.get()),
+            Some(r#""Limit""#)
+        );
+        assert_eq!(order.order.reduce_only, Some(false));
     }
 
     #[tokio::test]

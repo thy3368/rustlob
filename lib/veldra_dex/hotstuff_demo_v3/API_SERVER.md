@@ -1,5 +1,7 @@
 # HotStuff V3 共识网关
 
+完整的下单、订阅和撤单示例见 [HotStuff 现货 DEX 接入指南](HYPERLIQUID_DEX.md)。
+
 从工作区根目录启动独立的四节点内存集群。
 
 ```bash

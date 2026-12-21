@@ -2,6 +2,8 @@
 
 本 crate 提供统一的四节点 HotStuff 共识网关和 Rust SDK 演示客户端。服务端创建四个等权验证节点、进程内 `StubNetwork` 和现货状态读取器，默认监听 `127.0.0.1:39006`。
 
+首次接入请阅读[兼容 Hyperliquid API 的 HotStuff 现货 DEX](HYPERLIQUID_DEX.md)，从签名下单、订阅盘口到撤单，了解交易回执与已提交快照的关系。
+
 ## 启动
 
 ```bash
@@ -23,8 +25,10 @@ cargo run -p hotstuff_demo_v3 --bin gateway_client
 
 ## Python SDK 兼容性
 
+重启网关以获得全新的内存集群。在仓库根目录使用已安装 hyperliquid-python-sdk 和 websocket-client 的环境运行脚本。
+
 ```bash
-python3 src/api_server/tests/sdk.py
+python3 lib/veldra_dex/hotstuff_demo_v3/src/api_server/tests/sdk.py
 ```
 
 脚本验证签名下单、信息查询、WebSocket 订阅、撤单和余额恢复。完整接口范围见 [API_SERVER.md](API_SERVER.md)，部署边界见 [DEX_DEPLOYMENT.md](DEX_DEPLOYMENT.md)。

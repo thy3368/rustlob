@@ -5,6 +5,8 @@ use hotstuff_rs::replica::{Configuration, Replica};
 use hotstuff_rs::types::data_types::{BufferSize, ChainID, EpochLength, Power};
 use hotstuff_rs::types::validator_set::{ValidatorSet, ValidatorSetState};
 
+#[cfg(test)]
+mod tests;
 mod transport;
 pub use transport::InProcessLeaderTransport;
 

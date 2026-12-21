@@ -29,8 +29,8 @@ fn concurrent_orders_visible_and_all_nodes_converge() -> crate::Result<()> {
             assert_eq!(order.status, "open", "{r}");
             assert_eq!(Some(order.order.oid.0), oid.as_u64());
             assert_eq!(
-                order.order.extra.get("orderType").and_then(|v| v.as_str()),
-                Some("Limit")
+                order.order.extra.get("orderType").map(|v| v.get()),
+                Some(r#""Limit""#)
             );
         }
         crate::Result::Ok(())
